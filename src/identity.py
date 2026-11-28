@@ -29,13 +29,14 @@ from pathlib import Path
 APP_SLUG = "monster-ww"
 APP_TITLE = "Monster-ww"
 LOG_BASENAME = "Monster-ww-runtime"
-# These are canonical framework folder names, not upstream project branding,
-# so no runtime patch is needed: discovery, editing and packaging all agree.
-SCRIPTS_FOLDER = "ok_tasks"
-IMPORT_FOLDER = "ok_import"
-# Folders written by Monster-ww v19-v22. Migrated once at startup.
-LEGACY_SCRIPTS_FOLDER = "Monster-ww_scripts"
-LEGACY_IMPORT_FOLDER = "Monster-ww_drop"
+# Canonical framework folder names (Mon-script fork v3.0.17+ uses these too).
+SCRIPTS_FOLDER = "monster-ww_tasks"
+IMPORT_FOLDER = "monster-ww_import"
+# Older names, migrated once at startup in order. The ok_* pair is the
+# framework's pre-rebrand canonical name; the Monster-ww_* pair was written by
+# v19-v22. Both must end up in the canonical folders above.
+LEGACY_SCRIPT_FOLDERS = ("ok_tasks", "Monster-ww_scripts")
+LEGACY_IMPORT_FOLDERS = ("ok_import", "Monster-ww_drop")
 OVERLAY_WINDOW_CLASS = "Monster-ww.Overlay"
 NOTIFIER_APP_USER_MODEL_ID = "Monster-ww.Shell"
 # 单实例标记：框架默认写 Mon-script-<digest>.pid，重定向为产品自有前缀，
@@ -215,16 +216,22 @@ def _migrate_script_folders():
     startup with a descriptive error instead of silently overwriting a file
     the user edited.
     """
-    pairs = (
-        (Path(LEGACY_SCRIPTS_FOLDER), Path(SCRIPTS_FOLDER)),
-        (Path(LEGACY_IMPORT_FOLDER), Path(IMPORT_FOLDER)),
-    )
+    pairs = [(Path(old), Path(SCRIPTS_FOLDER)) for old in LEGACY_SCRIPT_FOLDERS]
+    pairs += [(Path(old), Path(IMPORT_FOLDER)) for old in LEGACY_IMPORT_FOLDERS]
+    # Check each source immediately before moving it: after the first legacy
+    # folder is renamed, the destination now holds its files, so a second
+    # folder with the same filename is caught by _check_folder_merge and
+    # startup stops with a descriptive error instead of overwriting.
+    seen = set()
     for old, new in pairs:
-        if old.exists():
-            _check_folder_merge(old, new)
-    for old, new in pairs:
-        if old.exists():
-            _merge_script_folder(old, new)
+        if not old.exists():
+            continue
+        key = old.resolve()
+        if key == new.resolve() or key in seen:
+            continue
+        seen.add(key)
+        _check_folder_merge(old, new)
+        _merge_script_folder(old, new)
 
 
 def _check_folder_merge(source, destination):
@@ -440,8 +447,8 @@ def apply():
     # 任务栏窗口会按 pythonw.exe 归到「Python」分组。
     _patch_process_app_user_model_id()
     _register_aumid_display()
-    # Run before importing Mon: the framework creates ok_tasks/ok_import on
-    # import, which would make a later migration look like a conflict.
+    # Run before importing Mon: the framework creates the canonical script
+    # folders on import, which would make a later migration look like a conflict.
     _migrate_user_config_to_appdata()
     _migrate_script_folders()
     _patch_logging()
