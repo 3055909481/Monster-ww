@@ -9,6 +9,7 @@ while a user stop (TaskDisabledException) always propagates immediately.
 
 import importlib
 import os
+import re
 from contextlib import contextmanager
 
 from Mon import Config as _Config, Logger, PostMessageInteraction, TaskDisabledException
@@ -600,6 +601,57 @@ class CustomFlowTask(WWOneTimeTask, BaseCombatTask):
             logger.warning('game state detection failed: %s', error)
         return 'unknown'
 
+    # 启动器「记住账号」直达页: 右侧菜单「退出/公告/工具/账号/设置」, 中间「点击连接」。
+    # 此状态下原生登录框(#32770 ComboBox)还不存在, 必须点右侧「账号」-> 确认登出
+    # -> 右侧变「登入」-> 点「登入」, 才会出现账号选择框, 否则选账号必然失败。
+    _LOGOUT_CONFIRM_TEXT = re.compile(r'确认登出账号|確認登出帳號')
+    _LAUNCHER_CONNECT_TEXT = re.compile(r'点击连接|點擊連接|Click to Connect', re.IGNORECASE)
+    _LAUNCHER_LOGIN_TEXT = re.compile(r'^登入$|^登录$', re.IGNORECASE)
+    # 「点击连接」是底部艺术字, OCR 常漏识; 右侧竖排菜单(公告/工具/账号/设置)
+    # 是更可靠的启动器特征。
+    _LAUNCHER_MENU_TEXT = re.compile(r'公告|工具|账号|帳號|设置|設定', re.IGNORECASE)
+
+    def _handle_launcher_login_gate(self):
+        """推进启动器直达页 -> 账号选择框, 返回本次是否执行了动作。
+
+        截图路径: 「点击连接」页(右侧有「账号」按钮) -> 点账号 -> 「确认登出账号?」
+        弹窗 -> 点确认登出 -> 右侧变「登入」 -> 点登入 -> 出现账号框。每轮只做一步，
+        靠外层 wait_until 反复调用直到原生登录框(_login_combo)出现。
+        """
+        texts = self.ocr()
+        # ① 登出确认弹窗: 点「确认登出」(右侧按钮)。
+        if self.find_boxes(texts, match=self._LOGOUT_CONFIRM_TEXT):
+            self.log_info(self.tr('Confirming logout of remembered account'))
+            confirm = self.find_boxes(texts, match=["确认登出", "確認登出"])
+            if confirm:
+                self.click(confirm)
+            else:
+                self.click(0.64, 0.63)  # 弹窗右侧确认按钮兜底
+            self.sleep(3)
+            return True
+
+        # ② 登出后右侧变「登入」: 点它打开原生账号框。
+        if self.find_boxes(texts, match=self._LAUNCHER_LOGIN_TEXT):
+            self.log_info(self.tr('Opening account selector via launcher 登入'))
+            self.click(0.92, 0.20, after_sleep=2)  # 右侧「登入」
+            return True
+
+        # ③ 「点击连接」直达页: 点右侧「账号」按钮(模板优先, 坐标兜底)。
+        # 「点击连接」OCR 常漏识, 用右侧菜单任一文字判定即可。
+        if self._login_combo():
+            return False
+        if not (self.find_boxes(texts, match=self._LAUNCHER_CONNECT_TEXT)
+                or self.find_boxes(texts, match=self._LAUNCHER_MENU_TEXT)):
+            return False
+        self.log_info(self.tr('Remembered-account launcher screen; clicking 账号 to log out'))
+        from src.Labels import Labels
+        switch = self.find_one(Labels.switch_account, vertical_variance=0.1, threshold=0.7)
+        if switch:
+            self.click(switch, after_sleep=1)
+        else:
+            self.click(0.92, 0.51, after_sleep=1)  # 右侧「账号」按钮兜底
+        return True
+
     def _login_step(self, params, from_game=False):
         server = params.get('服务器', SERVER_FOLLOW)
         account_key = resolve_flow_account(params)
@@ -635,6 +687,13 @@ class CustomFlowTask(WWOneTimeTask, BaseCombatTask):
                 self.logged_in = False
                 self.ensure_main(time_out=180)
                 self._switch_to_login()
+
+        # 启动器可能停在「记住账号」的直达页(点击连接)，此时没有账号选择框。
+        # 反复执行登出->点登入，直到原生登录框出现，否则下面选账号必然失败。
+        if not self._login_combo():
+            self.wait_until(
+                lambda: bool(self._login_combo()) or self._handle_launcher_login_gate(),
+                time_out=120, settle_time=2, raise_if_not_found=False)
         # 客户端可能停在"上次登录账号"的直达界面（没有账号选择列表），
         # 先点「切换账号」把列表调出来，再选目标账号。
         self._ensure_account_list_visible(account_key)
