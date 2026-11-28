@@ -604,11 +604,17 @@ class CustomFlowTask(WWOneTimeTask, BaseCombatTask):
     # 启动器「记住账号」直达页: 右侧菜单「退出/公告/工具/账号/设置」, 中间「点击连接」。
     # 此状态下原生登录框(#32770 ComboBox)还不存在, 必须点右侧「账号」-> 确认登出
     # -> 右侧变「登入」-> 点「登入」, 才会出现账号选择框, 否则选账号必然失败。
+    #
+    # 国服(CN_Windows_Product)与国际服(OS_Windows_Product)右侧菜单布局不同:
+    # 国际服菜单整体偏上且有「Asia」服务器按钮, 国服菜单整体下移且没有 Asia。
+    # 因此一律优先用 OCR 文本框定位按钮, 坐标仅作漏识时的最后兜底, 避免点偏。
     _LOGOUT_CONFIRM_TEXT = re.compile(r'确认登出账号|確認登出帳號')
     _LAUNCHER_CONNECT_TEXT = re.compile(r'点击连接|點擊連接|Click to Connect', re.IGNORECASE)
-    _LAUNCHER_LOGIN_TEXT = re.compile(r'^登入$|^登录$', re.IGNORECASE)
+    # 用全匹配避免误中底部「登录状态: 0」(两服都有)——那不是可点的登入按钮。
+    _LAUNCHER_LOGIN_TEXT = re.compile(r'^\s*(登入|登录)\s*$')
+    _LAUNCHER_ACCOUNT_TEXT = re.compile(r'^\s*(账号|帳號)\s*$')
     # 「点击连接」是底部艺术字, OCR 常漏识; 右侧竖排菜单(公告/工具/账号/设置)
-    # 是更可靠的启动器特征。
+    # 是更可靠的启动器特征, 且两服共有。
     _LAUNCHER_MENU_TEXT = re.compile(r'公告|工具|账号|帳號|设置|設定', re.IGNORECASE)
 
     def _handle_launcher_login_gate(self):
@@ -617,9 +623,11 @@ class CustomFlowTask(WWOneTimeTask, BaseCombatTask):
         截图路径: 「点击连接」页(右侧有「账号」按钮) -> 点账号 -> 「确认登出账号?」
         弹窗 -> 点确认登出 -> 右侧变「登入」 -> 点登入 -> 出现账号框。每轮只做一步，
         靠外层 wait_until 反复调用直到原生登录框(_login_combo)出现。
+
+        国服/国际服菜单位置不同, 每一步都先用 OCR 文本框中心定位, 再用模板/坐标兜底。
         """
         texts = self.ocr()
-        # ① 登出确认弹窗: 点「确认登出」(右侧按钮)。
+        # ① 登出确认弹窗: 点「确认登出」(弹窗右侧按钮)。
         if self.find_boxes(texts, match=self._LOGOUT_CONFIRM_TEXT):
             self.log_info(self.tr('Confirming logout of remembered account'))
             confirm = self.find_boxes(texts, match=["确认登出", "確認登出"])
@@ -631,25 +639,36 @@ class CustomFlowTask(WWOneTimeTask, BaseCombatTask):
             return True
 
         # ② 登出后右侧变「登入」: 点它打开原生账号框。
-        if self.find_boxes(texts, match=self._LAUNCHER_LOGIN_TEXT):
+        # 国际服「登入」在右侧第二项(约 0.30), 国服位置不同, 不能用固定坐标。
+        login_boxes = self.find_boxes(texts, match=self._LAUNCHER_LOGIN_TEXT)
+        if login_boxes:
             self.log_info(self.tr('Opening account selector via launcher 登入'))
-            self.click(0.92, 0.20, after_sleep=2)  # 右侧「登入」
+            self.click(login_boxes, after_sleep=2)
             return True
 
-        # ③ 「点击连接」直达页: 点右侧「账号」按钮(模板优先, 坐标兜底)。
-        # 「点击连接」OCR 常漏识, 用右侧菜单任一文字判定即可。
+        # ③ 确认找不到账号选择框 -> 选择「切换账号」。
+        # 启动器「点击连接」页右侧的「账号」按钮、游戏内「切换账号」入口共用
+        # Labels.switch_account 模板; 只要没有原生账号框(_login_combo)就优先点它,
+        # 不依赖页面文字判定, 国服(无 Asia)与国际服(有 Asia)都能覆盖。
         if self._login_combo():
             return False
+        from src.Labels import Labels
+        switch = self.find_one(Labels.switch_account, vertical_variance=0.1, threshold=0.7)
+        if switch:
+            self.log_info(self.tr('No account selector found; clicking switch-account'))
+            self.click(switch, after_sleep=1)
+            return True
+        # 模板未中: 仅在启动器页面特征明确时按文字点「账号」。
+        # 「点击连接」OCR 常漏识, 用右侧菜单任一文字判定即可。
         if not (self.find_boxes(texts, match=self._LAUNCHER_CONNECT_TEXT)
                 or self.find_boxes(texts, match=self._LAUNCHER_MENU_TEXT)):
             return False
         self.log_info(self.tr('Remembered-account launcher screen; clicking 账号 to log out'))
-        from src.Labels import Labels
-        switch = self.find_one(Labels.switch_account, vertical_variance=0.1, threshold=0.7)
-        if switch:
-            self.click(switch, after_sleep=1)
+        account_boxes = self.find_boxes(texts, match=self._LAUNCHER_ACCOUNT_TEXT)
+        if account_boxes:
+            self.click(account_boxes, after_sleep=1)
         else:
-            self.click(0.92, 0.51, after_sleep=1)  # 右侧「账号」按钮兜底
+            self.click(0.92, 0.54, after_sleep=1)  # 两服菜单中间值兜底
         return True
 
     def _login_step(self, params, from_game=False):

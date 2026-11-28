@@ -42,11 +42,41 @@ class TestLauncherLoginGate(unittest.TestCase):
         src = _src('_handle_launcher_login_gate')
         self.assertIn('self.find_boxes(texts, match=self._LAUNCHER_MENU_TEXT)', src)
 
-    def test_coordinate_fallbacks(self):
+    def test_switch_account_is_first_priority_without_combo(self):
+        """确认找不到账号选择框(_login_combo)就先点「切换账号」, 不依赖页面文字。"""
         src = _src('_handle_launcher_login_gate')
-        self.assertIn('self.click(0.64, 0.63)', src)  # 确认登出
-        self.assertIn('self.click(0.92, 0.20', src)   # 登入
-        self.assertIn('self.click(0.92, 0.51', src)   # 账号
+        self.assertIn('if self._login_combo():\n            return False', src)
+        self.assertIn('switch = self.find_one(Labels.switch_account', src)
+        self.assertIn("self.click(switch, after_sleep=1)", src)
+        # 模板分支必须在「页面文字判定」之前, 保证找不到账号框就能切换
+        self.assertLess(src.index('Labels.switch_account'),
+                        src.index('self._LAUNCHER_CONNECT_TEXT'),
+                        '切换账号必须先于页面文字判定')
+
+    def test_coordinate_fallbacks(self):
+        """坐标只作最后兜底, 且取国服/国际服菜单中间值而非国际服固定值。"""
+        src = _src('_handle_launcher_login_gate')
+        self.assertIn('self.click(0.64, 0.63)', src)  # 确认登出弹窗
+        self.assertNotIn('self.click(0.92, 0.20', src)  # 国际服「登入」硬编码已移除
+        self.assertNotIn('self.click(0.92, 0.51', src)  # 国际服「账号」硬编码已移除
+        self.assertIn('self.click(0.92, 0.54', src)   # 两服折中兜底
+
+    def test_cn_global_both_located_by_ocr(self):
+        """国服(CN_)/国际服(OS_)菜单位置不同, 按钮必须按 OCR 文本框定位。"""
+        cls = next(n for n in TREE.body
+                   if isinstance(n, ast.ClassDef) and n.name == 'CustomFlowTask')
+        attrs = {t.id for n in cls.body if isinstance(n, ast.Assign)
+                 for t in n.targets if isinstance(t, ast.Name)}
+        self.assertIn('_LAUNCHER_ACCOUNT_TEXT', attrs, '国服「账号」文字定位')
+        src = _src('_handle_launcher_login_gate')
+        self.assertIn('self.click(login_boxes, after_sleep=2)', src)  # 登入不点固定坐标
+        self.assertIn('self.click(account_boxes, after_sleep=1)', src)  # 账号模板未中时按 OCR
+        # 「登录状态: 0」在两服底部常驻, 登入正则必须全匹配避免误点
+        pattern_src = next(n.value.args[0].value for n in cls.body
+                           if isinstance(n, ast.Assign)
+                           and any(isinstance(t, ast.Name)
+                                   and t.id == '_LAUNCHER_LOGIN_TEXT' for t in n.targets))
+        self.assertIn('^\\s*(登入|登录)\\s*$', pattern_src)
 
     def test_login_step_waits_for_combo(self):
         src = _src('_login_step')
