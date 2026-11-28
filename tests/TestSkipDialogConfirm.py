@@ -1,5 +1,5 @@
 import unittest
-from unittest.mock import Mock, call
+from unittest.mock import Mock, call, patch
 
 from src.task.BaseWWTask import BaseWWTask
 
@@ -42,8 +42,9 @@ class TestSkipDialogConfirm(unittest.TestCase):
         # No checkbox -> wide-template fallback also misses; confirm_btn must
         # never be searched (otherwise an unrelated dialog floods warnings).
         self.task.get_feature_by_name = Mock(return_value=Mock(mat=object()))
-
-        clicked = self.task.click_skip_dialog_confirm()
+        self.task.box_of_screen = Mock(return_value=object())
+        with patch('src.task.BaseWWTask.cv2.resize', return_value=object()):
+            clicked = self.task.click_skip_dialog_confirm()
 
         self.assertFalse(clicked)
         self.task.click.assert_not_called()
