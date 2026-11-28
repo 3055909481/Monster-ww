@@ -32,6 +32,10 @@ class FakeLoginTask:
     def find_one(self, *args, **kwargs):
         return None
 
+    def handle_game_update_restart(self, texts=None):
+        # Scripted frames never contain the update-restart dialog.
+        return False
+
     def box_of_screen(self, *args, **kwargs):
         return args
 

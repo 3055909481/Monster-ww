@@ -940,11 +940,49 @@ class BaseWWTask(BaseTask):
         self.wait_until(self.wait_login, time_out=CLOUD_RELOGIN_TIMEOUT, raise_if_not_found=True, settle_time=1)
         return True
 
+    # 游戏启动时的热更新弹窗：「更新完成，游戏即将重启。」
+    _GAME_UPDATE_RESTART_TEXT = [re.compile("游戏即将重启"), re.compile('遊戲即將重啟')]
+
+    def handle_game_update_restart(self, texts=None):
+        """处理启动阶段「更新完成，游戏即将重启」弹窗。
+
+        返回 True 表示当前确实处于该弹窗（调用方应返回 False 继续等登录）。
+        `_update_restart_pending` 防止弹窗在关闭前持续可见时被反复点击/反复
+        start_device；进入游戏世界后（wait_login）会清除该标记，以便日后再次
+        遇到更新时还能处理。供 wait_login 与自定义工作流 start_game 复用。
+        """
+        texts = texts if texts is not None else self.ocr(log=self.debug)
+        if not self.find_boxes(texts, match=self._GAME_UPDATE_RESTART_TEXT):
+            return False
+        if getattr(self, '_update_restart_pending', False):
+            return True
+        self._update_restart_pending = True
+        self.log_info(self.tr('Game update completed; the game will restart'), notify=True)
+        confirm = self.find_boxes(texts, match=["确认", "確認"])
+        if confirm:
+            self.click(confirm, after_sleep=2)
+        else:
+            # OCR may miss the button while the dialog is still rendering;
+            # fall back to its center instead of clicking an empty list.
+            self.click(0.62, 0.62, after_sleep=2)
+        # The game may already be restarting (device still reports connected),
+        # so start_device() may be a no-op; callers keep polling and will pick
+        # up the fresh login screen once the restart finishes.
+        try:
+            result = self.start_device()
+            self.log_info(self.tr('start_device end {result}').format(result=result))
+        except Exception as error:
+            self.log_warning(self.tr('start_device after update failed: {error}').format(error=error))
+        return True
+
     def wait_login(self):
         self.login_screen_visible = False
         if not self.logged_in:
             if self.in_team_and_world():
                 self.logged_in = True
+                # Back in the world after an update restart: allow a future
+                # restart dialog to be handled again.
+                self._update_restart_pending = False
                 return True
             self.handle_monthly_card()
             if login_close := self.find_one('login_close', horizontal_variance=0.15, vertical_variance=0.1):
@@ -977,13 +1015,7 @@ class BaseWWTask(BaseTask):
                     self.click(agree, after_sleep=1)
                     self.log_info(self.tr('Click the Agree button!'))
                 return False
-            if self.find_boxes(texts, match=[re.compile("游戏即将重启"), re.compile('遊戲即將重啟')]):
-                self.sleep(0.2)
-                self.log_info(self.tr('Game update completed; the game will restart'))
-                self.click(self.find_boxes(texts, match=["确认", "確認"]), after_sleep=60)
-                result = self.start_device()
-                self.log_info(self.tr('start_device end {result}').format(result=result))
-                self.sleep(30)
+            if self.handle_game_update_restart(texts):
                 return False
 
             if start := self.find_boxes(texts, boundary='bottom_right', match=["开始游戏", re.compile("进入游戏")]):

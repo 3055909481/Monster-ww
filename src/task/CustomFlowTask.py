@@ -369,10 +369,16 @@ class CustomFlowTask(WWOneTimeTask, BaseCombatTask):
         """After a client launch, wait until a login screen or game world appears."""
         def ready():
             texts = self.ocr()
+            # A hot update may pop "更新完成，游戏即将重启" during launch. Handle
+            # it (confirm + re-launch), then keep waiting for the login screen;
+            # otherwise this wait times out and the login step fails.
+            if self.handle_game_update_restart(texts):
+                return False
             if self._login_combo() or self.find_boxes(texts, LOGIN_TEXTS):
                 return True
             if self.in_team_and_world():
                 self.logged_in = True
+                self._update_restart_pending = False
                 return True
             return False
 
@@ -581,6 +587,11 @@ class CustomFlowTask(WWOneTimeTask, BaseCombatTask):
         """
         try:
             texts = self.ocr()
+            if self.handle_game_update_restart(texts):
+                # Hot-update restart dialog: confirm it, then wait for the
+                # restarted client to reach login/world before deciding state.
+                self._wait_for_login_or_main()
+                texts = self.ocr()
             if self._login_combo() or self.find_boxes(texts, LOGIN_TEXTS):
                 return 'login'
             if self.in_team_and_world():
