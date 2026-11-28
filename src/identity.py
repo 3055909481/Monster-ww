@@ -139,15 +139,33 @@ def _patch_thread_names():
 
 
 def _patch_logger_file():
-    """Rename the framework log: config_logger(config, name='Mon-script')."""
+    """Rename the framework log and encrypt what the file handler writes.
+
+    The file handler is the only output that must be encrypted; stdout, stderr
+    and the GUI signal stay plaintext. We wrap ``config_logger`` so that after
+    the framework builds its handler, the handler's formatter is swapped for
+    ``EncryptedFormatter``. The GUI log page decrypts on read (see
+    ``_patch_log_page``).
+    """
     from Mon.util import logger as logger_module
+    from src.log_crypto import EncryptedFormatter
 
     original = logger_module.config_logger
     if getattr(original, "_monster_ww_patched", False):
         return original
 
     def config_logger(config=None, name=LOG_BASENAME, _original=original):
-        return _original(config, name)
+        result = _original(config, name)
+        try:
+            handler = getattr(logger_module, '_file_handler', None)
+            if handler is not None:
+                fmt = getattr(getattr(handler, 'formatter', None), '_fmt', None) \
+                    or '%(asctime)s %(levelname)s %(threadName)s %(message)s'
+                handler.setFormatter(EncryptedFormatter(fmt))
+        except Exception as exc:
+            logging.getLogger("Mon").warning(
+                "log encryption patch skipped: %s", exc)
+        return result
 
     config_logger._monster_ww_patched = True
     logger_module.config_logger = config_logger
@@ -278,6 +296,7 @@ def _patch_notifications():
 
 def _patch_log_page():
     from Mon.ui.qt.shell import log_page as page
+    from src.log_crypto import decrypt_line
 
     original_init = page.LogPage.__init__
     if getattr(original_init, "_monster_ww_patched", False):
@@ -293,9 +312,17 @@ def _patch_log_page():
         translated = sanitize_text(_original(text))
         return translated.replace("Mon-script.log", LOG_BASENAME + ".log")
 
+    # GUI 展示必须明文：首屏 tail 与增量 tail 都经过 LogBuffer.append，
+    # 在这一层解密一次即可覆盖两条路径，不动框架的 offset/轮转逻辑。
+    original_append = page.LogBuffer.append
+
+    def append(self, line, _original=original_append):
+        return _original(self, decrypt_line(line))
+
     __init__._monster_ww_patched = True
     page.LogPage.__init__ = __init__
     page._t = _t
+    page.LogBuffer.append = append
 
 
 def _patch_process_app_user_model_id():
