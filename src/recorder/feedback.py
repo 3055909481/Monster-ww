@@ -116,11 +116,19 @@ def log_excerpt(log_path, wall0, wall1, margin=LOG_MARGIN):
     """日志里开打前 margin 秒到结束后 margin 秒的行; 异常堆栈这种没时间戳的行跟着上一行走。"""
     lo, hi = _stamp(wall0 - margin), _stamp(wall1 + margin)
     lines = []
+    try:
+        from src.log_crypto import decrypt_line
+    except Exception:
+        decrypt_line = None
     for path in log_files(log_path, wall0, wall1):
         keep = False
         try:
             with open(path, encoding='utf-8', errors='replace') as f:
                 for line in f:
+                    # 日志文件是加密落盘的，先解密再做时间窗筛选；
+                    # 反馈包里导出的是明文，开发者才能直接看。
+                    if decrypt_line is not None:
+                        line = decrypt_line(line)
                     if LOG_STAMP.match(line):
                         stamp = line[:23]
                         if stamp > hi:

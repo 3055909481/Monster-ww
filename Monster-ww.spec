@@ -44,7 +44,7 @@ if (root / 'config.cp312-win_amd64.pyd').is_file():
 # This list mirrors setup.py EXCLUDE_FILES so the offline build keeps exactly the
 # same source modules the online slim build keeps.
 for name in ('__init__.py', 'identity.py', 'schedule_patch.py', 'adaptive_interval.py',
-             'team_overlay.py', 'click_jitter.py'):
+             'team_overlay.py', 'click_jitter.py', 'log_crypto.py'):
     src = root / 'src' / name
     if src.is_file():
         datas.append((str(src), 'src'))
@@ -60,7 +60,7 @@ if recorder_source.is_file():
 # （xjtu 同款模式）。patch 模块是源码，显式列出确保被记录。
 hiddenimports = collect_submodules('src')
 hiddenimports += ['src.identity', 'src.schedule_patch', 'src.adaptive_interval',
-                  'src.team_overlay', 'src.click_jitter']
+                  'src.team_overlay', 'src.click_jitter', 'src.log_crypto']
 # config.py (compiled to config.pyd) imports this pure helper; PyInstaller
 # cannot see through the .pyd, so name it explicitly.
 hiddenimports += ['adb_probe']
@@ -99,6 +99,15 @@ try:
     datas += pw_data
     binaries += pw_bin
     hiddenimports += list(pw_imports)
+except Exception:
+    pass
+# 日志加密用 cryptography 的 Fernet；50.x 带 Rust 扩展二进制，显式收集避免
+# 离线包运行时报 "No module named cryptography.hazmat.bindings._rust"。
+try:
+    cg_data, cg_bin, cg_imports = collect_all('cryptography')
+    datas += cg_data
+    binaries += cg_bin
+    hiddenimports += list(cg_imports)
 except Exception:
     pass
 
