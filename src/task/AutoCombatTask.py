@@ -37,6 +37,12 @@ class AutoCombatTask(BaseCombatTask, TriggerTask):
         self.char_features_warmed_up = False
 
     def disable(self):
+        # Diagnostic: log who turned this trigger off. The switch can go grey
+        # without any UI click; a stack trace on the next occurrence pinpoints
+        # the caller (UI switch / stop-all / config reload / internal reset).
+        if getattr(self, '_enabled', False):
+            import traceback
+            logger.info('AutoCombat disabled from:\n' + ''.join(traceback.format_stack(limit=8)))
         # The UI thread only invalidates state; the executor performs the reset.
         self._reset_combat_on_run = True
         super().disable()
