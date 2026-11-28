@@ -1,7 +1,8 @@
 """守卫：日志「文件加密、软件内明文」。
 
-覆盖：机器码派生密钥、行级加解密往返、跨机器密文不可解、
-明文/损坏行降级、写入端与三个读取端 patch 都在、打包名单保留源码。
+覆盖：机器码派生密钥（缺失时回退固定密钥）、行级加解密往返、
+跨机器密文不可解、明文/损坏行降级、写入端与 GUI 读取端 patch 都在、
+打包名单保留源码。
 """
 
 import ast
@@ -18,7 +19,6 @@ sys.path.insert(0, str(ROOT))
 import src.log_crypto as crypto  # noqa: E402
 
 IDENTITY_SRC = (ROOT / 'src' / 'identity.py').read_text(encoding='utf-8')
-FEEDBACK_SRC = (ROOT / 'src' / 'recorder' / 'feedback.py').read_text(encoding='utf-8')
 SETUP_SRC = (ROOT / 'setup.py').read_text(encoding='utf-8')
 SPEC_SRC = (ROOT / 'Monster-ww.spec').read_text(encoding='utf-8')
 
@@ -112,12 +112,6 @@ class TestLogCryptoPatches(unittest.TestCase):
         src = ast.get_source_segment(IDENTITY_SRC, _method(IDENTITY_SRC, '_patch_log_page'))
         self.assertIn('decrypt_line', src)
         self.assertIn('page.LogBuffer.append', src)
-
-    def test_feedback_read_decrypts(self):
-        src = ast.get_source_segment(FEEDBACK_SRC, _method(FEEDBACK_SRC, 'log_excerpt'))
-        self.assertIn('decrypt_line', src)
-        # 必须在时间戳筛选之前解密，否则密文行没有时间戳会被全部丢弃
-        self.assertLess(src.index('decrypt_line'), src.index('LOG_STAMP.match'))
 
     def test_packaging_keeps_log_crypto_as_source(self):
         self.assertIn('log_crypto.py', SETUP_SRC)

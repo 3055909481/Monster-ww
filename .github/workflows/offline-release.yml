@@ -113,7 +113,7 @@ jobs:
           # Keep modules listed in setup.py EXCLUDE_FILES as source: they patch
           # framework classes with nested functions that need real descriptors.
           $keep = @('__init__.py', 'identity.py', 'schedule_patch.py', 'adaptive_interval.py',
-                    'team_overlay.py', 'click_jitter.py', 'recorder.py')
+                    'team_overlay.py', 'click_jitter.py', 'log_crypto.py')
           Get-ChildItem -Recurse -Filter '*.py' src | Where-Object {
             $_.Name -notin $keep -and (Test-Path ($_.FullName -replace '\.py$', '.cp312-win_amd64.pyd'))
           } | ForEach-Object {
@@ -129,7 +129,7 @@ jobs:
         run: |
           foreach ($required in @('src/identity.py', 'src/schedule_patch.py',
                                   'src/adaptive_interval.py', 'src/team_overlay.py',
-                                  'src/click_jitter.py', 'src/recorder/recorder.py')) {
+                                  'src/click_jitter.py', 'src/log_crypto.py')) {
             if (-not (Test-Path $required)) { throw "Identity patch source missing: $required" }
           }
           Write-Host 'All runtime identity patches kept as source.'

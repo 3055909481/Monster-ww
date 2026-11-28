@@ -1,12 +1,14 @@
-"""守卫：保持源码的 patch 模块在四个发布白名单里同步。
+"""守卫：保持源码的 patch 模块在所有发布白名单里同步。
 
 新增 patch 模块（必须保留 .py 不能编译成 .pyd）时，要同时更新：
   * setup.py 的 EXCLUDE_FILES（不编译）
   * Monster-ww.spec 的源码名单 + hiddenimports（离线包带源码）
-  * portable-release.yml 的 $keepSource / $required / $sourceLeak（在线 slim tag）
+  * portable-release.yml 的 $keepSource / $required / mustHave / $sourceLeak
+  * offline-release.yml 的 $keep / Verify 名单
 
 漏掉任何一处，在线发布会在 "Create slim release tag" 步骤报
-"No compiled module for ...; refusing to ship an uncompiled source." 红灯。
+"No compiled module for ...; refusing to ship an uncompiled source." 红灯，
+或离线包 strip 步骤把必需源码删掉。
 """
 
 import re
@@ -16,12 +18,19 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 SETUP = (ROOT / 'setup.py').read_text(encoding='utf-8')
 SPEC = (ROOT / 'Monster-ww.spec').read_text(encoding='utf-8')
-WORKFLOW = (ROOT / '.github' / 'workflows' / 'portable-release.yml').read_text(encoding='utf-8')
+ONLINE = (ROOT / '.github' / 'workflows' / 'portable-release.yml').read_text(encoding='utf-8')
+OFFLINE = (ROOT / '.github' / 'workflows' / 'offline-release.yml').read_text(encoding='utf-8')
 
 # 所有必须保持源码的 patch 模块（Cython 编译后 cyfunction 不绑定 self）
 SOURCE_MODULES = ('identity.py', 'schedule_patch.py', 'adaptive_interval.py',
                   'team_overlay.py', 'click_jitter.py', 'log_crypto.py',
-                  '__init__.py', 'recorder.py')
+                  '__init__.py')
+# 需要随包发布并显式校验存在的模块（根目录 __init__.py 除外）
+SHIPPED = tuple(name for name in SOURCE_MODULES if name != '__init__.py')
+
+
+def _rel(name, sep):
+    return 'src' + sep + name
 
 
 def _slice(text, start_marker, end_marker):
@@ -41,34 +50,56 @@ class TestSourceWhitelist(unittest.TestCase):
         block = re.search(r"# Patch modules must stay as source.*?for name in \((.*?)\):",
                           SPEC, re.S).group(1)
         for name in SOURCE_MODULES:
-            if name == 'recorder.py':
-                continue  # spec 用单独的 recorder_source 变量处理
             self.assertIn(name, block, f'.spec 源码名单缺 {name}')
-        self.assertIn("root / 'src' / 'recorder' / 'recorder.py'", SPEC)
         for name in SOURCE_MODULES:
-            if name in ('__init__.py', 'recorder.py'):
+            if name == '__init__.py':
                 continue
             self.assertIn(f"'src.{name[:-3]}'", SPEC, f'.spec hiddenimports 缺 {name}')
 
-    def test_workflow_keep_source(self):
-        block = re.search(r'\$keepSource\s*=\s*@\((.*?)\)', WORKFLOW, re.S).group(1)
-        for name in SOURCE_MODULES:
-            self.assertIn(f"'{name}'", block, f'workflow $keepSource 缺 {name}')
+    def test_axis_recorder_fully_removed(self):
+        """跑轴记录/复盘已移除，任何发布配置都不应再引用它。"""
+        self.assertFalse((ROOT / 'src' / 'recorder').exists(), 'src/recorder 应已删除')
+        for text, label in ((SETUP, 'setup.py'), (SPEC, '.spec'),
+                            (ONLINE, 'portable-release.yml'), (OFFLINE, 'offline-release.yml')):
+            self.assertNotIn('recorder.py', text, f'{label} 仍有 recorder.py 白名单残留')
+        cfg = (ROOT / 'config.py').read_text(encoding='utf-8')
+        # 注释里保留恢复提示，只校验没有实际的注册行
+        self.assertNotIn('["src.recorder.', cfg, 'config.py 仍注册了跑轴任务/tab')
 
-    def test_workflow_required_files(self):
-        block = _slice(WORKFLOW, '$required = @(', ')')
+    def test_online_keep_source(self):
+        block = re.search(r'\$keepSource\s*=\s*@\((.*?)\)', ONLINE, re.S).group(1)
         for name in SOURCE_MODULES:
-            if name in ('__init__.py', 'recorder.py'):
-                continue  # 包内不需要显式校验这两个
-            self.assertIn(f"'src\\{name}'", block, f'workflow $required 缺 src\\{name}')
+            self.assertIn(f"'{name}'", block, f'在线 $keepSource 缺 {name}')
 
-    def test_workflow_source_leak_whitelist(self):
-        block = _slice(WORKFLOW, '$sourceLeak = @(', '})')
+    def test_online_required_files(self):
+        block = _slice(ONLINE, '$required = @(', ')')
+        for name in SHIPPED:
+            path = _rel(name, '\\')
+            self.assertIn(f"'{path}'", block, f'在线 $required 缺 {path}')
+
+    def test_online_slim_must_have(self):
+        block = _slice(ONLINE, '$mustHave = @(', ')')
+        for name in SHIPPED:
+            path = _rel(name, '/')
+            self.assertIn(f"'{path}'", block, f'在线 slim mustHave 缺 {path}')
+
+    def test_online_source_leak_whitelist(self):
+        block = _slice(ONLINE, '$sourceLeak = @(', '})')
         for name in SOURCE_MODULES:
             # workflow 里写的是单引号 PowerShell 字符串 '\\identity\.py\s*$'
             needle = "'\\\\" + name[:-3] + r"\.py"
             self.assertIn(needle, block,
-                          f'workflow $sourceLeak 白名单缺 {name}')
+                          f'在线 $sourceLeak 白名单缺 {name}')
+
+    def test_offline_keep_and_verify(self):
+        keep = re.search(r'\$keep\s*=\s*@\((.*?)\)', OFFLINE, re.S).group(1)
+        for name in SOURCE_MODULES:
+            self.assertIn(f"'{name}'", keep, f'离线 $keep 缺 {name}')
+        # 用注释锚点定位 identity 校验，避开前面编译产物校验的同名 foreach
+        verify = _slice(OFFLINE, 'Verify identity isolation sources kept', 'Build offline portable app')
+        for name in SHIPPED:
+            path = _rel(name, '/')
+            self.assertIn(f"'{path}'", verify, f'离线 Verify 缺 {path}')
 
 
 if __name__ == '__main__':

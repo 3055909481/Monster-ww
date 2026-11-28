@@ -48,11 +48,6 @@ for name in ('__init__.py', 'identity.py', 'schedule_patch.py', 'adaptive_interv
     src = root / 'src' / name
     if src.is_file():
         datas.append((str(src), 'src'))
-# 跑轴记录的 recorder.py 用嵌套函数给框架类打 patch, 必须保留源码; 它在子目录,
-# 上面的根目录循环收不到, 这里显式收进 src/recorder/。
-recorder_source = root / 'src' / 'recorder' / 'recorder.py'
-if recorder_source.is_file():
-    datas.append((str(recorder_source), 'src/recorder'))
 # Offline build has no PyAppify launcher and no in-app updater; src/updater.py is
 # compiled to .pyd like other src modules and never installed at runtime.
 

@@ -144,8 +144,8 @@ def _patch_logger_file():
     The file handler is the only output that must be encrypted; stdout, stderr
     and the GUI signal stay plaintext. We wrap ``config_logger`` so that after
     the framework builds its handler, the handler's formatter is swapped for
-    ``EncryptedFormatter``. The GUI log page and feedback exporter decrypt on
-    read (see ``_patch_log_page`` / ``src.recorder.feedback``).
+    ``EncryptedFormatter``. The GUI log page decrypts on read (see
+    ``_patch_log_page``).
     """
     from Mon.util import logger as logger_module
     from src.log_crypto import EncryptedFormatter

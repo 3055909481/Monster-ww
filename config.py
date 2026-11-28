@@ -344,7 +344,8 @@ config = {
         ["src.gui.RoutineTab", "RoutineTab"],
         ["src.gui.CustomFlowTab", "CustomFlowTab"],
         ["src.gui.TaskMonitorTab", "TaskMonitorTab"],
-        ["src.recorder.RecorderTab", "AxisRecorderTab"],
+        # 跑轴记录/复盘暂时移除：recorder.py 的嵌套 wrapper 无法 Cython 编译，
+        # 保留源码会泄露实现。代码仍在仓库，需要时恢复这行和 src/recorder/。
     ],
     'ocr': {
         'lib': 'onnxocr',
@@ -490,7 +491,7 @@ config = {
         ["src.task.SkipDialogTask", "AutoDialogTask"],
         ["src.task.FastTravelTask", "FastTravelTask"],
         ["src.task.MouseResetTask", "MouseResetTask"],
-        ["src.recorder.AxisRecorder", "AxisRecorderTask"],
+        # AxisRecorderTask 暂时移除（同上方 tab 说明）。
     ], 'scene': ["src.scene.WWScene", "WWScene"],
     # No `update_pyappify`: the standalone exe is the launcher, and the
     # incremental updater replaces files itself. Keeping that legacy config
