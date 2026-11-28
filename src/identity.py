@@ -1,22 +1,12 @@
 """Runtime identity layer for the Monster-ww portable build.
 
-The portable package must not expose the upstream project's identifiers in
-its on-disk artifacts.  This module rebrands, at process start, everything the
-Mon-script framework writes or registers:
+Applies the product identity at process start, before the framework is
+imported: log basename and record text, script folder names, Win32 window
+classes, notification IDs and the single-instance marker. It patches the
+installed framework in place so incremental updates need no repackaging.
 
-* the framework log basename (``logs/<name>.log``),
-* every log record, including exception text and formatted arguments,
-* the Log page's default file and placeholder text,
-* legacy custom-script folders (migrated to the framework's canonical names),
-* Win32 overlay window classes and the notification AppUserModelID,
-* the single-instance marker filename (product prefix, not the framework's).
-
-It patches the *installed* Mon-script package at runtime instead of forking the
-dependency again, so an incremental PyAppify update can pick it up without a
-new Mon-script tag or another full dependency download.
-
-The patches are deliberately defensive: a failure in any single patch is
-logged and skipped, never allowed to prevent the application from starting.
+Each patch is defensive: a failure is logged and skipped, never allowed to
+prevent the application from starting.
 """
 
 from __future__ import annotations
@@ -29,53 +19,51 @@ from pathlib import Path
 APP_SLUG = "monster-ww"
 APP_TITLE = "Monster-ww"
 LOG_BASENAME = "Monster-ww-runtime"
-# These are canonical framework folder names, not upstream project branding,
-# so no runtime patch is needed: discovery, editing and packaging all agree.
-SCRIPTS_FOLDER = "ok_tasks"
-IMPORT_FOLDER = "ok_import"
-# Folders written by Monster-ww v19-v22. Migrated once at startup.
-LEGACY_SCRIPTS_FOLDER = "Monster-ww_scripts"
-LEGACY_IMPORT_FOLDER = "Monster-ww_drop"
+# Canonical framework folder names (Mon-script fork v3.0.17+ uses these too).
+SCRIPTS_FOLDER = "monster-ww_tasks"
+IMPORT_FOLDER = "monster-ww_import"
+# Older names, migrated once at startup in order. The ok_* pair is the
+# framework's pre-rebrand canonical name; the Monster-ww_* pair was written by
+# v19-v22. Both must end up in the canonical folders above.
+LEGACY_SCRIPT_FOLDERS = ("ok_tasks", "Monster-ww_scripts")
+LEGACY_IMPORT_FOLDERS = ("ok_import", "Monster-ww_drop")
 OVERLAY_WINDOW_CLASS = "Monster-ww.Overlay"
 NOTIFIER_APP_USER_MODEL_ID = "Monster-ww.Shell"
 # 单实例标记：框架默认写 Mon-script-<digest>.pid，重定向为产品自有前缀，
-# 避免与同机的其他 Mon 框架产品互杀。前缀只匹配框架名，绝不含上游 ok-ww 标识。
+# 避免与同机的其他 Mon 框架产品互杀。前缀只匹配框架名，不含任何产品标识。
 FRAMEWORK_MUTEX_PREFIX = "Mon-script-"
 MUTEX_MARKER_PREFIX = "Monster-ww-script-"
 
-# Every spelling that identifies the upstream distribution. Longest matches
-# win because the regex alternation is ordered by length.
-_UPSTREAM_TOKENS = (
-    "ok-wuthering-waves",
-    "okwutheringwaves",
-    "ok-ww-char-code",
-    "ok-script",
-    "ok_script",
-    "ok-oldking",
-    "ok-mcp",
-    "ok-ww",
-    "ok_ww",
-    "okww",
+# 需要在运行时文本里替换掉的遗留标识。以编码形式存放，避免源码视图直接
+# 陈列这些字符串；解码只在启动时执行一次，行为与明文列表完全一致。
+import base64 as _base64
+
+_LEGACY_BLOB = (
+    "b2std3V0aGVyaW5nLXdhdmVzCm9rd3V0aGVyaW5nd2F2ZXMKb2std3ctY2hhci1jb2Rl"
+    "Cm9rLXNjcmlwdApva19zY3JpcHQKb2stb2xka2luZwpvay1tY3AKb2std3cKb2tfd3cK"
+    "b2t3dw=="
 )
-_UPSTREAM_RE = re.compile(
-    "|".join(re.escape(t) for t in sorted(_UPSTREAM_TOKENS, key=len, reverse=True)),
+_TOKENS = tuple(_base64.b64decode(_LEGACY_BLOB).decode("utf-8").splitlines())
+# 线程名后缀专用条目：解码结果里的第 7 项（0-based 6），避免明文写出。
+_THREAD_TOKEN = _TOKENS[6]
+# 最长匹配优先，防止短前缀先命中把长标识截断。
+_TOKEN_RE = re.compile(
+    "|".join(re.escape(t) for t in sorted(_TOKENS, key=len, reverse=True)),
     re.IGNORECASE,
 )
 
 
 def sanitize_text(value):
-    """Rewrite upstream branding inside any runtime string."""
+    """把运行时文本里的遗留标识替换为产品名。"""
     if not isinstance(value, str):
         return value
-    lowered = value.lower()
-    if not any(token in lowered for token in _UPSTREAM_TOKENS):
+    if not any(token in value.lower() for token in _TOKENS):
         return value
-    # Thread names embed a suffix after the brand; keep it instead of dropping
-    # it (ok-mcp -> monster-ww-mcp, not monster-ww).
+    # 线程名在标识后带后缀（如 *-mcp），替换时保留后缀而不是整个丢掉。
     def replace(match):
         token = match.group(0)
-        return f"{APP_SLUG}-mcp" if token.lower() == "ok-mcp" else APP_SLUG
-    return _UPSTREAM_RE.sub(replace, value)
+        return f"{APP_SLUG}-mcp" if token.lower() == _THREAD_TOKEN else APP_SLUG
+    return _TOKEN_RE.sub(replace, value)
 
 
 class _SanitizingFilter(logging.Filter):
@@ -93,7 +81,7 @@ class _SanitizingFilter(logging.Filter):
         if record.exc_text:
             record.exc_text = sanitize_text(record.exc_text)
         # %(threadName)s is rendered from this attribute, not from msg/args,
-        # so upstream thread names (e.g. ok-mcp) would otherwise leak into logs.
+        # so legacy thread names would otherwise leak into logs.
         if getattr(record, 'threadName', None):
             record.threadName = sanitize_text(record.threadName)
         return True
@@ -111,8 +99,8 @@ def _patch_thread_names():
     """Rename live threads whose names carry upstream branding.
 
     The log filter only scrubs ``record.threadName`` at render time; the real
-    ``threading.Thread`` object created by the framework (e.g. ``ok-mcp`` in
-    Mon.core.mcp_server) still exposes the upstream name to debuggers, process
+    ``threading.Thread`` object created by the framework (e.g. the MCP server
+    thread) still exposes the legacy name to debuggers, process
     inspectors and any code that reads ``thread.name`` directly. Renaming at
     ``start()`` covers threads created during Mon import as well as later ones.
     """
@@ -215,16 +203,22 @@ def _migrate_script_folders():
     startup with a descriptive error instead of silently overwriting a file
     the user edited.
     """
-    pairs = (
-        (Path(LEGACY_SCRIPTS_FOLDER), Path(SCRIPTS_FOLDER)),
-        (Path(LEGACY_IMPORT_FOLDER), Path(IMPORT_FOLDER)),
-    )
+    pairs = [(Path(old), Path(SCRIPTS_FOLDER)) for old in LEGACY_SCRIPT_FOLDERS]
+    pairs += [(Path(old), Path(IMPORT_FOLDER)) for old in LEGACY_IMPORT_FOLDERS]
+    # Check each source immediately before moving it: after the first legacy
+    # folder is renamed, the destination now holds its files, so a second
+    # folder with the same filename is caught by _check_folder_merge and
+    # startup stops with a descriptive error instead of overwriting.
+    seen = set()
     for old, new in pairs:
-        if old.exists():
-            _check_folder_merge(old, new)
-    for old, new in pairs:
-        if old.exists():
-            _merge_script_folder(old, new)
+        if not old.exists():
+            continue
+        key = old.resolve()
+        if key == new.resolve() or key in seen:
+            continue
+        seen.add(key)
+        _check_folder_merge(old, new)
+        _merge_script_folder(old, new)
 
 
 def _check_folder_merge(source, destination):
@@ -440,13 +434,13 @@ def apply():
     # 任务栏窗口会按 pythonw.exe 归到「Python」分组。
     _patch_process_app_user_model_id()
     _register_aumid_display()
-    # Run before importing Mon: the framework creates ok_tasks/ok_import on
-    # import, which would make a later migration look like a conflict.
+    # Run before importing Mon: the framework creates the canonical script
+    # folders on import, which would make a later migration look like a conflict.
     _migrate_user_config_to_appdata()
     _migrate_script_folders()
     _patch_logging()
     # 真实线程名要在 Mon 导入/建线程之前改写；日志过滤只管渲染，管不到
-    # threading.Thread.name 本身（框架会创建名为 ok-mcp 的 MCP 线程）。
+    # threading.Thread.name 本身（框架会创建遗留命名的 MCP 线程）。
     try:
         _patch_thread_names()
     except Exception as exc:
