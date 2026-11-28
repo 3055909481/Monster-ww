@@ -40,6 +40,25 @@ class TestBrandingResidue(unittest.TestCase):
         self.assertIsNotNone(match, 'requirements.txt 缺 Mon-script 依赖')
         self.assertIn('v3.0.17-mon1', match.group(1), '未指向清洗后的 fork tag')
 
+    def test_identity_source_has_no_plaintext_legacy_tokens(self):
+        """identity.py 随包以源码发布，不能明文陈列它要清洗的遗留标识。"""
+        src = (ROOT / 'src' / 'identity.py').read_text(encoding='utf-8')
+        import src.identity as ident
+        for token in ident._TOKENS:
+            self.assertNotIn(token, src, f'源码明文出现遗留标识 {token}')
+
+    def test_sanitize_text_behavior_unchanged_after_obfuscation(self):
+        import src.identity as ident
+        cases = {
+            'ok-mcp': 'monster-ww-mcp',
+            'ok-ww-char-code': 'monster-ww',
+            'ok-oldking/ok-script': 'monster-ww/monster-ww',
+            'ok_ww custom char': 'monster-ww custom char',
+            'Monster-ww already clean': 'Monster-ww already clean',
+        }
+        for raw, expected in cases.items():
+            self.assertEqual(expected, ident.sanitize_text(raw), raw)
+
 
 if __name__ == '__main__':
     unittest.main()
