@@ -252,6 +252,7 @@ class DailyTask(EchoBoxMixin, WWOneTimeTask, BaseCombatTask):
                 return
             self.log_info(self.tr('weekly garden not completed, run GardenTask'))
             self.run_task_by_class(GardenTask)
+            self.report_reward('weekly_garden')
         except TaskDisabledException:
             raise
         except Exception as e:
@@ -292,6 +293,7 @@ class DailyTask(EchoBoxMixin, WWOneTimeTask, BaseCombatTask):
             self.wait_ocr(0.2, 0.13, 0.32, 0.22, match=re.compile(r'\d+'),
                           post_action=lambda: self.click(0.68, 0.91, after_sleep=1), settle_time=1,
                           raise_if_not_found=False)
+            self.report_reward('battle_pass')
         self.ensure_main()
 
     def open_daily(self):
@@ -354,6 +356,7 @@ class DailyTask(EchoBoxMixin, WWOneTimeTask, BaseCombatTask):
         self.log_info(self.tr('claim daily reward via  coordinate'))
         self.click(0.930, 0.882, after_sleep=1)
         self.ensure_main(time_out=10)
+        self.report_reward('claim_daily')
 
     def claim_mail(self):
         self.info_set('current task', 'claim mail')
@@ -361,6 +364,7 @@ class DailyTask(EchoBoxMixin, WWOneTimeTask, BaseCombatTask):
         self.click(0.64, 0.95, after_sleep=1)
         self.click(0.14, 0.9, after_sleep=1)
         self.ensure_main(time_out=10)
+        self.report_reward('claim_daily')
 
 
 from Mon import run_task

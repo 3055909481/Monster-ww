@@ -159,6 +159,7 @@ class DomainTask(WWOneTimeTask, BaseCombatTask):
                 return False, must_use
             can_continue, used = self.use_stamina(once=self.stamina_once, must_use=must_use)
             self.info_incr('used stamina', used)
+            self.report_stamina_used(used)
             must_use -= used
             # 双倍领取算两次：used=once→1 次，used=once*2→2 次。
             runs += used // self.stamina_once if self.stamina_once else 1

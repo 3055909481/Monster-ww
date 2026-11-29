@@ -427,6 +427,22 @@ class RoutineTask(WWOneTimeTask, BaseCombatTask):
         task._routine_stamina_single_run = enabled and max_runs <= 0
 
     def _run_entry(self, entry_id, params):
+        """Run one pipeline step; suppress standalone-task double counting."""
+        try:
+            from src.daily_report import set_routine_active
+            set_routine_active(True)
+        except Exception:
+            pass
+        try:
+            self._run_entry_impl(entry_id, params)
+        finally:
+            try:
+                from src.daily_report import set_routine_active
+                set_routine_active(False)
+            except Exception:
+                pass
+
+    def _run_entry_impl(self, entry_id, params):
         params = deepcopy(params)
         self.log_info(self.tr('执行流水线步骤：{id} {params}').format(id=entry_id, params=params))
         if entry_id == 'claim_daily':

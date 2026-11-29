@@ -11,8 +11,9 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from src.daily_report import (  # noqa: E402
-    DailyReportStore, empty_report, game_day, mask_account, reset_probe,
-    step_label, summarize, take_step_stamina, probe_stamina,
+    TASK_LABELS, DailyReportStore, empty_report, game_day, mask_account,
+    probe_stamina, record_reward, record_stamina_spend, reset_probe,
+    set_routine_active, step_label, summarize, take_step_stamina, task_label,
 )
 
 
@@ -135,6 +136,60 @@ class TestStaminaProbe(unittest.TestCase):
         probe_stamina(None)
         probe_stamina('bad')
         self.assertEqual(take_step_stamina(), 0)
+
+
+class TestStandaloneReporting(unittest.TestCase):
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.folder = Path(self.tmp.name)
+        set_routine_active(False)
+
+    def tearDown(self):
+        set_routine_active(False)
+        self.tmp.cleanup()
+
+    def test_stamina_spends_aggregate_into_one_step(self):
+        record_stamina_spend(40, 'ForgeryTask', account='A', config_folder=self.folder)
+        record_stamina_spend(80, 'ForgeryTask', account='A', config_folder=self.folder)
+        step = DailyReportStore(self.folder).load()['accounts']['A']['groups'][0]['steps'][0]
+        self.assertEqual(step['name'], '凝素领域')
+        self.assertEqual(step['count'], 3)
+        self.assertEqual(step['stamina'], 120)
+        self.assertIn('武器素材', step['reward'])
+
+    def test_routine_context_suppresses_standalone_rows(self):
+        set_routine_active(True)
+        record_stamina_spend(40, 'ForgeryTask', account='A', config_folder=self.folder)
+        record_reward('claim_daily', account='A', config_folder=self.folder)
+        self.assertEqual(DailyReportStore(self.folder).load()['accounts'], {})
+
+    def test_daily_and_weekly_rewards_are_recorded(self):
+        record_reward('claim_daily', account='B', server='国服', config_folder=self.folder)
+        record_reward('battle_pass', account='B', server='国服', config_folder=self.folder)
+        record_reward('weekly_garden', account='B', server='国服', config_folder=self.folder)
+        report = DailyReportStore(self.folder).load()
+        groups = report['accounts']['B']['groups']
+        self.assertEqual([g['name'] for g in groups], [
+            '领取活跃度奖励 / 邮件',
+            '领取先约电台经验与等级奖励',
+            '周度游历奖励（梦幻游园）',
+        ])
+        self.assertTrue(all(g['steps'][0]['stamina'] == 0 for g in groups))
+
+    def test_all_waveplate_tasks_have_labels(self):
+        for name in ('DomainTask', 'ForgeryTask', 'SimulationTask',
+                     'TrainingGuideTask', 'TacetTask', 'CultivationTask'):
+            label, reward = task_label(name)
+            self.assertNotEqual(label, name)
+            self.assertTrue(reward)
+        self.assertEqual(len(TASK_LABELS), 6)
+
+    def test_unknown_task_falls_back_to_class_name(self):
+        step = record_stamina_spend(60, 'UnknownTask', config_folder=self.folder)
+        self.assertIsInstance(step, dict)
+        self.assertEqual(step['name'], 'UnknownTask')
+        self.assertEqual(step['stamina'], 60)
 
 
 if __name__ == '__main__':

@@ -505,6 +505,7 @@ class CultivationTask(DomainTask):
                 self.consume_weekly(material_type)
                 self.update_goals(inventory)
                 self.info_incr('used stamina', self.COST)
+                self.report_stamina_used(self.COST)
                 self._material_claims += 1
                 max_claims -= 1
                 if all(g.missing == 0 for g in self.goals
@@ -613,10 +614,18 @@ class CultivationTask(DomainTask):
             return 0
         self.log_info(self.tr('Farm echo set Tacet Suppression {name}').format(name=row.name))
         tacet = self.get_task_by_class(TacetTask)
-        spent = tacet.farm_tacet(daily=daily, used_stamina=used_stamina, config=tacet.config,
-                                 open_entry=self.open_cultivation,
-                                 enter_tacet=lambda: self.enter_echo_row('tacet'))
+        # TacetTask is reused here as a sub-task: suppress its own reporting so
+        # the whole spend is attributed once to CultivationTask.
+        previous_suppressed = getattr(tacet, '_daily_report_suppressed', False)
+        tacet._daily_report_suppressed = True
+        try:
+            spent = tacet.farm_tacet(daily=daily, used_stamina=used_stamina, config=tacet.config,
+                                     open_entry=self.open_cultivation,
+                                     enter_tacet=lambda: self.enter_echo_row('tacet'))
+        finally:
+            tacet._daily_report_suppressed = previous_suppressed
         self.info_incr('used stamina', spent)
+        self.report_stamina_used(spent)
         self.info_set(self.tr('Stop Reason'), self.tr('Waveplates used on echo set Tacet Suppression'))
         self.ensure_main(time_out=60)
         return spent

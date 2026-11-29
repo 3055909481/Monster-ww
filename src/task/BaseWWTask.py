@@ -583,6 +583,55 @@ class BaseWWTask(BaseTask):
         except Exception:
             return None, ''
 
+    def _daily_report_context(self):
+        """Best-effort (account, server, config folder) for daily reporting."""
+        config_folder = getattr(getattr(self, 'executor', None), 'config_folder', None) or 'configs'
+        account = ''
+        server = ''
+        try:
+            from src import schedule_runtime
+            account = str(schedule_runtime.current_account() or '').strip()
+            if not account:
+                account = str(schedule_runtime.scheduled_account() or '').strip()
+            server = str(schedule_runtime.scheduled_server() or '').strip()
+        except Exception:
+            pass
+        if not account:
+            account = str(self.config.get('Account') or self.info.get('account') or '').strip()
+        if not server:
+            server = str(self.config.get('Server') or self.info.get('server') or '').strip()
+        return account, server, str(config_folder)
+
+    def report_stamina_used(self, used):
+        """Record a real Waveplate spend for a standalone task (best effort).
+
+        Routine steps are recorded by RoutineTask from the shared probe, and
+        mark themselves active, so a spend inside the pipeline is not counted
+        twice. A task reused as a sub-task of another task sets the instance
+        flag to let the owner report the whole spend once. Reporting failures
+        are swallowed and never affect automation.
+        """
+        if getattr(self, '_daily_report_suppressed', False):
+            return
+        try:
+            from src.daily_report import record_stamina_spend
+            account, server, folder = self._daily_report_context()
+            record_stamina_spend(used, type(self).__name__, account=account,
+                                 server=server, config_folder=folder)
+        except Exception:
+            pass
+
+    def report_reward(self, key):
+        """Record a claimed daily / weekly reward (best effort, read-only)."""
+        if getattr(self, '_daily_report_suppressed', False):
+            return
+        try:
+            from src.daily_report import record_reward
+            account, server, folder = self._daily_report_context()
+            record_reward(key, account=account, server=server, config_folder=folder)
+        except Exception:
+            pass
+
     def use_stamina(self, once=60, must_use=0):
         self.sleep(1)
         current, back_up, total = self.get_stamina()

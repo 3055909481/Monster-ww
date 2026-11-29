@@ -174,6 +174,7 @@ class TacetTask(WWOneTimeTask, BaseCombatTask):
                     break
                 can_continue, used = self.use_stamina(once=self.stamina_once, must_use=must_use)
                 self.info_incr('used stamina', used)
+                self.report_stamina_used(used)
                 self.sleep(4)
                 # 双倍领取一次扣双份体力，次数也按两次算：
                 # used=once→1 次，used=once*2→2 次，max_runs 按双倍扣减。
