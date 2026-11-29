@@ -68,8 +68,9 @@ def _pill(text, color, dark):
 
 
 class DailyReportTab(CustomTab):
-    # Use the framework's default navigation icon; an unverified custom name
-    # would crash startup (kit_icon() raises on unknown names).
+    # 'calendar' is a bundled kit icon verified against Mon-script v3.0.17.
+    # Plotting a distinct nav icon avoids the default grid collision.
+    icon = 'calendar'
 
     def __init__(self):
         self._executor = None

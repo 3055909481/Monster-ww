@@ -1053,6 +1053,7 @@ class VariantDeleteDialog(TranslatedDialog):
 
 
 class CharacterCodeTab(CustomTab):
+    icon = 'code'
     current_team_loaded = Signal(object)
 
     def __init__(self):
