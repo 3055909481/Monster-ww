@@ -24,7 +24,7 @@ OFFLINE = (ROOT / '.github' / 'workflows' / 'offline-release.yml').read_text(enc
 # 所有必须保持源码的 patch 模块（Cython 编译后 cyfunction 不绑定 self）
 SOURCE_MODULES = ('identity.py', 'schedule_patch.py', 'adaptive_interval.py',
                   'team_overlay.py', 'click_jitter.py', 'log_crypto.py',
-                  '__init__.py')
+                  'humanize_patch.py', '__init__.py')
 # 需要随包发布并显式校验存在的模块（根目录 __init__.py 除外）
 SHIPPED = tuple(name for name in SOURCE_MODULES if name != '__init__.py')
 
