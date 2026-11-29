@@ -67,6 +67,15 @@ if __name__ == '__main__':
     except Exception:
         pass
 
+    # 输入时序拟人化（对抗服务端行为模型）：必须在 click_jitter 之后安装，
+    # 这样包装的是已带坐标抖动的 click，两层补丁叠加而非互相覆盖。
+    # 默认关闭，需在 Basic Options 打开 Enable Humanized Timing。
+    try:
+        from src.humanize_patch import install as install_humanize_patch
+        install_humanize_patch()
+    except Exception:
+        pass
+
     # 退出时停掉所有手动任务，避免脚本残留到程序关闭之后
     try:
         from src.exit_cleanup import install as install_exit_cleanup
