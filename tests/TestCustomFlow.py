@@ -57,14 +57,9 @@ class TestFlowCatalog(unittest.TestCase):
         vendored = Path('.mon-tmp/Mon/ui/qt/kit/icons.py')
         if vendored.is_file():
             candidates.append(vendored)
-        if candidates:
-            source = candidates[0].read_text(encoding='utf-8')
-            whitelist = set(re.findall(r'"([a-z0-9-]+)"\s*:', source))
-        else:
-            # Bare developer checkout has no Mon package; fall back to the
-            # frozen whitelist (same framework version) used by TestGuiIcons.
-            from tests.TestGuiIcons import KIT_ICONS
-            whitelist = set(KIT_ICONS)
+        self.assertTrue(candidates, 'Cannot locate Mon kit icons module')
+        source = candidates[0].read_text(encoding='utf-8')
+        whitelist = set(re.findall(r'"([a-z0-9-]+)"\s*:', source))
         self.assertTrue(whitelist, 'Could not parse kit icon whitelist')
         for entry in ENTRIES:
             with self.subTest(entry=entry.task_id):
