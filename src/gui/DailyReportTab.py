@@ -146,7 +146,7 @@ class DailyReportTab(CustomTab):
         self.refresh_btn = Button(self.tr('刷新'), icon='refresh', parent=body)
         self.refresh_btn.clicked.connect(self._manual_refresh)
         header.addWidget(self.refresh_btn)
-        self.export_btn = Button(self.tr('导出 CSV'), icon='save', parent=body)
+        self.export_btn = Button(self.tr('导出 CSV'), icon='export', parent=body)
         self.export_btn.clicked.connect(self._export_csv)
         header.addWidget(self.export_btn)
         layout.addLayout(header)
