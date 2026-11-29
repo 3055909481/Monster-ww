@@ -2,18 +2,19 @@
 
 目标
 ----
-把服务端可见的「按键按住时长常数」打散成有界随机分布，避免所有操作
-的 down_time 都是同一个数学常数。这是行为模型最容易抓的特征之一。
+把服务端可见的「按键按住时长常数」「活动等待常数」打散成有界随机分布，
+避免所有操作的 down_time / after_sleep 都是同一个数学常数。
 
 边界（重要）
 ------------
-本补丁刻意**不碰**以下参数，因为它们属于任务逻辑，改动会破坏功能：
-- after_sleep：连招/技能循环依赖它做精确等待，注入停顿会打断连招。
-- sleep：战斗中的短 sleep 用于等动画/CD，抖动或插入长休息会导致团灭。
+战斗任务刻意**不碰**以下参数，因为它们属于任务逻辑，改动会破坏连招：
+- after_sleep / sleep：战斗循环依赖精确等待。
 - 技能间隔、切人顺序、资源速率：都在任务逻辑层，补丁层无法安全改动。
 
-因此本补丁是「低风险、有限收益」的时序打散，不是绕过保证。真正影响
-判定的技能节奏类特征需要在任务层改造，且必然带来功能权衡。
+版本活动任务（梦幻游园 / 未名之梦 / 拉海洛方块）走独立白名单，只对这三类
+实例做「单向延长」抖动：等待只变长不变短，绝不导致点空或拖拽超时。
+拉海洛方块使用 PynputInteraction 真实键鼠，不走 BaseTask.click，需单独包装
+其 send_key / swipe（由任务实例上的 _activity_humanize 标记决定是否生效）。
 
 开关
 ----
@@ -44,17 +45,31 @@ DOWN_MAX = 0.025
 # 拖拽轨迹的法向噪声上限（像素）
 SWIPE_NOISE = 1.5
 
+# 活动等待抖动：只延长不缩短，保证动画/拖拽等待不会不够
+ACTIVITY_WAIT_MAX_GAIN = 1.18
+# 真实按键（Pynput）短按抖动区间，围绕拉海洛方块的 0.08s
+PYNPUT_DOWN_MIN = 0.065
+PYNPUT_DOWN_MAX = 0.115
+# 微停顿：每 22~48 次点击后插入一次 0.45~1.35s 的人类式停顿
+MICRO_BREAK_MIN = 0.45
+MICRO_BREAK_MAX = 1.35
+
+# 只对这三类活动实例启用活动层抖动（用类名避免循环 import）
+ACTIVITY_TASK_TYPES = frozenset({'GardenTask', 'GalGameTask', 'RahaiBlocksTask'})
+
 _INSTALLED = False
 _ORIG_CLICK = None
 _ORIG_SEND_KEY = None
 _ORIG_SWIPE = None
+_ORIG_SLEEP = None
+_ORIG_PYNPUT_SEND_KEY = None
+_ORIG_PYNPUT_SWIPE = None
+_MICRO_COUNT = 0
+_MICRO_NEXT = 26
 
 
 def human_down_time() -> float:
-    """短按持续时间：三角分布，集中在 15ms，范围 8~25ms。
-
-    打散默认 0.01/0.02 的常数，同时保持短按语义，不会误触发长按。
-    """
+    """短按持续时间：三角分布，集中在 15ms，范围 8~25ms。"""
     return random.triangular(DOWN_MIN, DOWN_MAX, DOWN_MODE)
 
 
@@ -81,15 +96,44 @@ def _enabled(executor) -> bool:
         return False
 
 
+def _is_activity(self) -> bool:
+    return type(self).__name__ in ACTIVITY_TASK_TYPES
+
+
+def _activity_wait(timeout: float) -> float:
+    """活动等待只延长不缩短：打散常数但保证动画/拖拽等待充足。"""
+    return timeout * random.uniform(1.0, ACTIVITY_WAIT_MAX_GAIN)
+
+
+def _maybe_micro_break(self) -> None:
+    """活动点击后的人类式微停顿；用原始 sleep 避免递归进入补丁。"""
+    global _MICRO_COUNT, _MICRO_NEXT
+    if not _is_activity(self) or _ORIG_SLEEP is None:
+        return
+    _MICRO_COUNT += 1
+    if _MICRO_COUNT < _MICRO_NEXT:
+        return
+    _MICRO_COUNT = 0
+    _MICRO_NEXT = random.randint(22, 48)
+    try:
+        _ORIG_SLEEP(self, random.uniform(MICRO_BREAK_MIN, MICRO_BREAK_MAX))
+    except Exception:
+        pass
+
+
 # ---- 补丁实现：显式签名，与框架一致，正确处理位置参数 --------------------
 
 def _patched_click(self, x=-1, y=-1, move_back=False, name=None, interval=-1,
                    move=True, down_time=0.02, after_sleep=0, key='left',
                    hcenter=False, vcenter=False, *args, **kwargs):
-    if _enabled(getattr(self, 'executor', None)):
+    enabled = _enabled(getattr(self, 'executor', None))
+    if enabled:
         down_time = human_down_time()
-    return _ORIG_CLICK(self, x, y, move_back, name, interval, move, down_time,
-                       after_sleep, key, hcenter, vcenter, *args, **kwargs)
+    result = _ORIG_CLICK(self, x, y, move_back, name, interval, move, down_time,
+                         after_sleep, key, hcenter, vcenter, *args, **kwargs)
+    if enabled:
+        _maybe_micro_break(self)
+    return result
 
 
 def _patched_send_key(self, key, down_time=0.02, interval=-1, after_sleep=0,
@@ -100,8 +144,16 @@ def _patched_send_key(self, key, down_time=0.02, interval=-1, after_sleep=0,
                           *args, **kwargs)
 
 
+def _patched_sleep(self, timeout):
+    """活动任务的等待常数单向延长；战斗任务完全透传。"""
+    if _is_activity(self) and _enabled(getattr(self, 'executor', None)) \
+            and isinstance(timeout, (int, float)) and timeout > 0:
+        timeout = _activity_wait(timeout)
+    return _ORIG_SLEEP(self, timeout)
+
+
 def _patched_swipe(self, x1, y1, x2, y2, duration=3, settle_time=0):
-    """拖拽轨迹拟人化：缓入缓出 + 轻微法向噪声，不改变起终点与语义。"""
+    """PostMessage 拖拽轨迹拟人化：缓入缓出 + 轻微法向噪声，起终点不变。"""
     if not _enabled(getattr(self, 'capture', None)):
         return _ORIG_SWIPE(self, x1, y1, x2, y2, duration, settle_time)
 
@@ -125,17 +177,39 @@ def _patched_swipe(self, x1, y1, x2, y2, duration=3, settle_time=0):
         time.sleep(settle_time)
 
 
+def _pynput_enabled(self) -> bool:
+    """仅对打标记的拉海洛方块 interaction 生效，不影响其他 pynput 调用方。"""
+    return getattr(self, '_activity_humanize', False) and _enabled(None)
+
+
+def _patched_pynput_send_key(self, key, down_time=0.01):
+    if _pynput_enabled(self):
+        down_time = random.uniform(PYNPUT_DOWN_MIN, PYNPUT_DOWN_MAX)
+    return _ORIG_PYNPUT_SEND_KEY(self, key, down_time)
+
+
+def _patched_pynput_swipe(self, x1, y1, x2, y2, duration, settle_time=0):
+    if _pynput_enabled(self):
+        duration = duration * random.uniform(1.0, 1.14)  # 只放慢，不加快
+        if settle_time:
+            settle_time = _activity_wait(settle_time)
+    return _ORIG_PYNPUT_SWIPE(self, x1, y1, x2, y2, duration, settle_time)
+
+
 def install() -> bool:
     """安装补丁，幂等。返回 True 表示本次实际安装。"""
-    global _INSTALLED, _ORIG_CLICK, _ORIG_SEND_KEY, _ORIG_SWIPE
+    global _INSTALLED, _ORIG_CLICK, _ORIG_SEND_KEY, _ORIG_SWIPE, _ORIG_SLEEP
+    global _ORIG_PYNPUT_SEND_KEY, _ORIG_PYNPUT_SWIPE
     if _INSTALLED:
         return False
     try:
         from Mon.task.task import BaseTask
         _ORIG_CLICK = BaseTask.click
         _ORIG_SEND_KEY = BaseTask.send_key
+        _ORIG_SLEEP = BaseTask.sleep
         BaseTask.click = _patched_click
         BaseTask.send_key = _patched_send_key
+        BaseTask.sleep = _patched_sleep
     except Exception as exc:
         logger.warning('humanize task patch skipped: %s', exc)
 
@@ -145,6 +219,15 @@ def install() -> bool:
         PostMessageInteraction.swipe = _patched_swipe
     except Exception as exc:
         logger.warning('humanize swipe patch skipped: %s', exc)
+
+    try:
+        from Mon.device.interaction_methods.pynput import PynputInteraction
+        _ORIG_PYNPUT_SEND_KEY = PynputInteraction.send_key
+        _ORIG_PYNPUT_SWIPE = PynputInteraction.swipe
+        PynputInteraction.send_key = _patched_pynput_send_key
+        PynputInteraction.swipe = _patched_pynput_swipe
+    except Exception as exc:
+        logger.warning('humanize pynput patch skipped: %s', exc)
 
     _INSTALLED = True
     return True

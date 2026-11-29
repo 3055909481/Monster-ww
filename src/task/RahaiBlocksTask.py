@@ -150,6 +150,9 @@ class RahaiBlocksTask(BaseTask):
         if not stages:
             raise RuntimeError("请先打开简体中文的「拉海洛方块·逆转」活动关卡列表。")
         interaction = PynputInteraction(self.executor.device_manager.capture_method, self.hwnd)
+        # 允许 humanize_patch 对本活动的真实键鼠时序做有界抖动；
+        # 其他使用 PynputInteraction 的任务未打此标记，行为不变。
+        interaction._activity_humanize = True
         if not interaction.clickable():
             self.hwnd.bring_to_front()
             if not self.wait_until(interaction.clickable, time_out=3):
