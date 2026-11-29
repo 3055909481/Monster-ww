@@ -83,3 +83,6 @@ repo/
 
 assets/result.json
 src/gui/CharacterCodeTab.py
+
+# 上游同步工具生成的临时报告（锚点文件需提交，不忽略）
+sync_report.md
