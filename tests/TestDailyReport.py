@@ -1,0 +1,141 @@
+"""Pure-Python tests for the daily execution report store (no Mon/Qt needed)."""
+
+import json
+import sys
+import tempfile
+import unittest
+from datetime import datetime, timedelta
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+
+from src.daily_report import (  # noqa: E402
+    DailyReportStore, empty_report, game_day, mask_account, reset_probe,
+    step_label, summarize, take_step_stamina, probe_stamina,
+)
+
+
+class TestDailyReportStore(unittest.TestCase):
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.folder = Path(self.tmp.name)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_game_day_resets_at_4am(self):
+        self.assertEqual(game_day(datetime(2026, 11, 29, 3, 59)), '2026-11-28')
+        self.assertEqual(game_day(datetime(2026, 11, 29, 4, 0)), '2026-11-29')
+
+    def test_mask_account(self):
+        self.assertEqual(mask_account('13866886688'), '138****6688')
+        self.assertEqual(mask_account('abcd@example.com'), 'ab**@example.com')
+        self.assertEqual(mask_account('Some Name'), 'Some Name')
+
+    def test_step_label_with_params(self):
+        name, sub = step_label('forgery', {'地区': '瑾珑·梦州', '武器类型': '长刃'})
+        self.assertEqual(name, '凝素领域')
+        self.assertEqual(sub, '瑾珑·梦州 / 长刃')
+
+    def test_load_empty_when_missing(self):
+        self.assertEqual(DailyReportStore(self.folder).load(), empty_report())
+
+    def test_record_step_counts_double_claim(self):
+        store = DailyReportStore(self.folder)
+        store.record_step('forgery', {'地区': '瑾珑·梦州'}, 120,
+                          account='13866886688', server='国服', plan='默认')
+        report = store.load()
+        row = report['accounts']['13866886688']
+        self.assertEqual(row['account'], '138****6688')
+        self.assertEqual(row['server'], '国服')
+        step = row['groups'][0]['steps'][0]
+        self.assertEqual(step['name'], '凝素领域')
+        self.assertEqual(step['count'], 3)  # 120 / 40
+        self.assertEqual(step['stamina'], 120)
+        self.assertEqual(step['status'], 'success')
+
+    def test_free_step_count_is_one(self):
+        store = DailyReportStore(self.folder)
+        store.record_step('claim_daily', {}, 0, account='A', status='success')
+        step = store.load()['accounts']['A']['groups'][0]['steps'][0]
+        self.assertEqual(step['count'], 1)
+        self.assertEqual(step['stamina'], 0)
+        self.assertEqual(step['reward'], ['星声', '贝币'])
+
+    def test_failed_step_has_no_reward(self):
+        store = DailyReportStore(self.folder)
+        store.record_step('tacet', {}, 0, account='B', status='failed')
+        step = store.load()['accounts']['B']['groups'][0]['steps'][0]
+        self.assertEqual(step['reward'], [])
+        self.assertEqual(step['status'], 'failed')
+
+    def test_old_day_is_dropped(self):
+        store = DailyReportStore(self.folder)
+        store.record_step('forgery', {}, 40, account='X')
+        old = store.load()
+        old['date'] = (datetime.now() - timedelta(days=1)).date().isoformat()
+        store._save(old)
+        self.assertEqual(store.load(), empty_report())
+
+    def test_multiple_steps_accumulate(self):
+        store = DailyReportStore(self.folder)
+        store.record_step('forgery', {}, 120, account='X')
+        store.record_step('weekly_boss', {}, 60, account='X')
+        store.record_step('claim_daily', {}, 0, account='X')
+        steps = store.load()['accounts']['X']['groups'][0]['steps']
+        self.assertEqual(len(steps), 3)
+        summary = summarize(store.load())
+        self.assertEqual(summary['stamina'], 180)
+        self.assertEqual(summary['step_runs'], 3 + 1 + 1)
+
+    def test_record_task_standalone_group(self):
+        store = DailyReportStore(self.folder)
+        store.record_task('拉海洛方块', account='Y', count=1, reward=['星声'])
+        report = store.load()
+        groups = report['accounts']['Y']['groups']
+        self.assertEqual([g['name'] for g in groups], ['拉海洛方块'])
+        self.assertEqual(groups[0]['steps'][0]['reward'], ['星声'])
+
+    def test_atomic_write_is_valid_json(self):
+        store = DailyReportStore(self.folder)
+        store.record_step('simulation', {}, 40, account='Z')
+        with store.path.open(encoding='utf-8') as stream:
+            data = json.load(stream)
+        self.assertIn('accounts', data)
+
+
+class TestRegistration(unittest.TestCase):
+
+    def test_config_registers_daily_report_tab(self):
+        config_source = (ROOT / 'config.py').read_text(encoding='utf-8')
+        self.assertIn('["src.gui.DailyReportTab", "DailyReportTab"]', config_source)
+
+    def test_tab_file_uses_framework_custom_tab_and_reads_store(self):
+        tab_source = (ROOT / 'src' / 'gui' / 'DailyReportTab.py').read_text(encoding='utf-8')
+        self.assertIn('CustomTab', tab_source)
+        self.assertIn('DailyReportStore', tab_source)
+        self.assertIn('导出 CSV', tab_source)
+        # Never starts/stops tasks: read-only tab.
+        self.assertNotIn('stop_current_task', tab_source)
+
+
+class TestStaminaProbe(unittest.TestCase):
+
+    def test_probe_accumulates_and_resets(self):
+        reset_probe()
+        probe_stamina(40)
+        probe_stamina(80)
+        self.assertEqual(take_step_stamina(), 120)
+        self.assertEqual(take_step_stamina(), 0)
+
+    def test_probe_ignores_bad_input(self):
+        reset_probe()
+        probe_stamina(None)
+        probe_stamina('bad')
+        self.assertEqual(take_step_stamina(), 0)
+
+
+if __name__ == '__main__':
+    unittest.main()

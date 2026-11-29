@@ -623,6 +623,12 @@ class BaseWWTask(BaseTask):
             logger.info(f"current stamina: {remaining} must_use completed, stop")
         else:
             can_continue = True
+        # 每日执行统计：旁路累计真实体力消耗，失败静默降级，绝不影响战斗。
+        try:
+            from src.daily_report import probe_stamina
+            probe_stamina(used)
+        except Exception:
+            pass
         return can_continue, used
 
     @contextmanager

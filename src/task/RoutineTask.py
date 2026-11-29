@@ -297,7 +297,52 @@ class RoutineTask(WWOneTimeTask, BaseCombatTask):
         ]
         self.info_set('任务流', self.plan_name)
         self.info_set('步骤状态', status_list)
+        # 每日执行统计：重置体力探针，旁观记录各子条目；失败静默降级。
+        try:
+            from src.daily_report import reset_probe
+            reset_probe()
+        except Exception:
+            pass
         self.run_selected_plan(self.plan_name, status_list=status_list)
+
+    def _report_identity(self, plan_name):
+        """Best-effort (account key, server) for the daily report."""
+        account = ''
+        server = ''
+        try:
+            from src.schedule_runtime import scheduled_account, scheduled_server, current_account
+            account = scheduled_account() or current_account() or ''
+            server = scheduled_server() or ''
+        except Exception:
+            pass
+        if not account:
+            try:
+                account = RoutinePlanAccountStore(
+                    self.executor.config_folder).get(plan_name) or ''
+            except Exception:
+                pass
+        if account and not server:
+            try:
+                from src.task.account.MultiAccountConfigStore import MultiAccountConfigStore
+                for row in MultiAccountConfigStore(self.executor.config_folder).load():
+                    if row.get('account_key') == account:
+                        server = row.get('server') or ''
+                        break
+            except Exception:
+                pass
+        return account, server
+
+    def _record_daily_step(self, entry_id, params, status):
+        """Record one routine step with its real stamina spend, never raising."""
+        try:
+            from src.daily_report import DailyReportStore, take_step_stamina
+            used = take_step_stamina()
+            account, server = self._report_identity(self.plan_name)
+            DailyReportStore(self.executor.config_folder).record_step(
+                entry_id, params, used, account=account, server=server,
+                status=status, plan=self.plan_name)
+        except Exception:
+            pass
 
     def _step_label(self, entry_id, params):
         entry = ENTRIES_BY_ID.get(entry_id)
@@ -352,6 +397,7 @@ class RoutineTask(WWOneTimeTask, BaseCombatTask):
                 if entry is not None:
                     entry['status'] = 'failed'
                     entry['error'] = str(error)
+                self._record_daily_step(entry_id, item['params'], 'failed')
                 self.log_error(self.tr('流水线步骤失败：{id}').format(id=entry_id), error)
                 self.screenshot(f'routine_fail_{entry_id}')
                 self.ensure_main(time_out=180)
@@ -359,6 +405,7 @@ class RoutineTask(WWOneTimeTask, BaseCombatTask):
                 self.results.append((entry_id, 'success', ''))
                 if entry is not None:
                     entry['status'] = 'success'
+                self._record_daily_step(entry_id, item['params'], 'success')
         self.info_set('流水线结果', self.results)
         acted = [row for row in self.results if row[1] != 'skipped']
         self.log_info(self.tr('日常流水线完成：{success}/{total}，跳过 {skipped} 项。').format(

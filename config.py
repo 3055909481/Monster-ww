@@ -356,6 +356,7 @@ config = {
         ["src.gui.RoutineTab", "RoutineTab"],
         ["src.gui.CustomFlowTab", "CustomFlowTab"],
         ["src.gui.TaskMonitorTab", "TaskMonitorTab"],
+        ["src.gui.DailyReportTab", "DailyReportTab"],
         # 跑轴记录/复盘暂时移除：recorder.py 的嵌套 wrapper 无法 Cython 编译，
         # 保留源码会泄露实现。代码仍在仓库，需要时恢复这行和 src/recorder/。
     ],

@@ -44,7 +44,8 @@ if (root / 'config.cp312-win_amd64.pyd').is_file():
 # This list mirrors setup.py EXCLUDE_FILES so the offline build keeps exactly the
 # same source modules the online slim build keeps.
 for name in ('__init__.py', 'identity.py', 'schedule_patch.py', 'adaptive_interval.py',
-             'team_overlay.py', 'click_jitter.py', 'log_crypto.py', 'humanize_patch.py'):
+             'team_overlay.py', 'click_jitter.py', 'log_crypto.py', 'humanize_patch.py',
+             'daily_report.py'):
     src = root / 'src' / name
     if src.is_file():
         datas.append((str(src), 'src'))
@@ -56,7 +57,7 @@ for name in ('__init__.py', 'identity.py', 'schedule_patch.py', 'adaptive_interv
 hiddenimports = collect_submodules('src')
 hiddenimports += ['src.identity', 'src.schedule_patch', 'src.adaptive_interval',
                   'src.team_overlay', 'src.click_jitter', 'src.log_crypto',
-                  'src.humanize_patch']
+                  'src.humanize_patch', 'src.daily_report']
 # config.py (compiled to config.pyd) imports this pure helper; PyInstaller
 # cannot see through the .pyd, so name it explicitly.
 hiddenimports += ['adb_probe']
