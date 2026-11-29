@@ -48,6 +48,18 @@ ENTRY_META = {
     'training_guide': ('培养目标自动补齐', 0, ()),
 }
 
+# Standalone task class -> (display name, stamina per run, reward categories).
+# Any task that spends Waveplates is reported here even when it runs outside
+# the routine pipeline; routine context is excluded by set_routine_active().
+TASK_LABELS = {
+    'DomainTask': ('领域挑战', 40, ('武器素材', '技能素材')),
+    'ForgeryTask': ('凝素领域', 40, ('武器素材', '技能素材')),
+    'SimulationTask': ('模拟领域', 40, ('共鸣者经验', '武器经验', '贝币')),
+    'TrainingGuideTask': ('培养目标自动补齐', 40, ('技能材料', '贝币')),
+    'TacetTask': ('无音清剿', 60, ('声骸', '调谐器')),
+    'CultivationTask': ('培养目标材料领取', 60, ('技能材料', '声骸')),
+}
+
 
 def game_day(now=None):
     """Wuthering Waves day resets at 04:00 local; before that = previous day."""
@@ -207,6 +219,68 @@ class DailyReportStore:
         self._save(data)
         return step
 
+    def record_spend(self, label, used, account='', server='', reward=None,
+                     count=None, now=None, allow_free=False):
+        """Aggregate a standalone Waveplate spend into one step per task.
+
+        Replaces the old "one step per spend" behaviour: farming 8 runs of
+        Forgery produces a single ``凝素领域×8`` row instead of eight rows.
+        ``allow_free`` lets zero-cost reward claims (daily activity / weekly
+        pass) share the same aggregation path. Never downgrades an existing
+        account status (a routine failure stays visible when a later task
+        succeeds).
+        """
+        used = int(used or 0)
+        if used <= 0 and not allow_free:
+            return None
+        data = self.load(now)
+        display = mask_account(account)
+        key = account or display or '本地账号'
+        account_row = data['accounts'].get(key)
+        if not isinstance(account_row, dict) or account_row.get('date') != data['date']:
+            account_row = {
+                'account': display, 'server': server or '', 'status': 'success',
+                'finished_at': datetime.now().astimezone().isoformat(timespec='seconds'),
+                'plan': '', 'groups': [], 'date': data['date'],
+            }
+        else:
+            if server:
+                account_row['server'] = server
+            account_row['finished_at'] = datetime.now().astimezone().isoformat(timespec='seconds')
+        groups = account_row.setdefault('groups', [])
+        if not isinstance(groups, list):
+            groups = account_row['groups'] = []
+        group = next((g for g in groups if isinstance(g, dict)
+                      and g.get('name') == label and g.get('kind') == 'solo'), None)
+        if group is None:
+            group = {'name': label, 'kind': 'solo', 'steps': []}
+            groups.append(group)
+        steps = group.setdefault('steps', [])
+        if not isinstance(steps, list):
+            steps = group['steps'] = []
+        per_run = next((meta[1] for meta in TASK_LABELS.values()
+                        if meta[0] == label and meta[1] > 0), 0)
+        runs = int(count) if count is not None else \
+            (int(used // per_run) if per_run > 0 else 1)
+        step = next((s for s in steps if isinstance(s, dict) and s.get('name') == label), None)
+        if step is None:
+            step = {
+                'name': label, 'count': max(1, runs), 'stamina': used,
+                'sub': '', 'reward': list(reward or []), 'status': 'success',
+                'time': datetime.now().astimezone().strftime('%H:%M'),
+            }
+            steps.append(step)
+        else:
+            step['count'] = int(step.get('count') or 0) + max(1, runs)
+            step['stamina'] = int(step.get('stamina') or 0) + used
+            step['time'] = datetime.now().astimezone().strftime('%H:%M')
+            for name in (reward or []):
+                if name not in step.setdefault('reward', []):
+                    step['reward'].append(name)
+        data['accounts'][key] = account_row
+        self._save(data)
+        return step
+
     def _save(self, data):
         self.path.parent.mkdir(parents=True, exist_ok=True)
         content = json.dumps(data, ensure_ascii=False, indent=2, allow_nan=False)
@@ -255,6 +329,58 @@ def reset_probe():
     """Clear any stale probe value (called at routine start)."""
     global _probe_stamina
     _probe_stamina = 0
+
+
+# Standalone-task accounting ------------------------------------------------
+# Routine sub-steps are recorded by RoutineTask._record_daily_step from the
+# stamina probe; standalone tasks must not create a duplicate solo group for
+# the very same spend. The pipeline marks itself active while running a step.
+
+_routine_active = False
+
+
+def set_routine_active(flag=True):
+    global _routine_active
+    _routine_active = bool(flag)
+
+
+def is_routine_active():
+    return _routine_active
+
+
+def task_label(task_name):
+    """Display label / reward categories for a standalone task class name."""
+    meta = TASK_LABELS.get(task_name)
+    return (meta[0], list(meta[2])) if meta else (task_name, [])
+
+
+def record_stamina_spend(used, task_name, account='', server='',
+                         config_folder='configs'):
+    """Best-effort record of a real Waveplate spend by a standalone task."""
+    if _routine_active:
+        return None
+    label, reward = task_label(task_name)
+    try:
+        return DailyReportStore(config_folder).record_spend(
+            label, used, account=account, server=server, reward=reward)
+    except Exception:
+        return None
+
+
+REWARD_KEYS = ('claim_daily', 'battle_pass', 'weekly_garden')
+
+
+def record_reward(key, account='', server='', config_folder='configs'):
+    """Record a claimed daily-activity or weekly reward outside the pipeline."""
+    if _routine_active or key not in REWARD_KEYS:
+        return None
+    meta = ENTRY_META[key]
+    try:
+        return DailyReportStore(config_folder).record_spend(
+            meta[0], 0, account=account, server=server,
+            reward=list(meta[2]), allow_free=True)
+    except Exception:
+        return None
 
 
 def summarize(report):
