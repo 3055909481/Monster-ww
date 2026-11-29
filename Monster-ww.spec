@@ -69,7 +69,12 @@ hiddenimports += ['pyappify']
 # need to bundle Mon here.
 # adbutils ships adb.exe as package data; collect_all keeps the binary next to
 # the frozen app so ADB device discovery works without an Android SDK.
-for package in ('Mon', 'onnxocr', 'adbutils'):
+# pynput resolves its platform backend via importlib at runtime, so PyInstaller
+# cannot see pynput.keyboard._win32 / pynput.mouse._win32 / pynput._util.win32
+# through static analysis. Without collect_all the frozen app fails on first
+# PynputInteraction use with "'builtin_function_or_method' object has no
+# attribute 'argtypes'" (the win32 backend's ctypes setup never runs).
+for package in ('Mon', 'onnxocr', 'adbutils', 'pynput'):
     package_data, package_binaries, package_imports = collect_all(package)
     datas += package_data
     binaries += package_binaries
