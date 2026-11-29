@@ -255,6 +255,18 @@ _basic_desc.update({
     'Click Jitter Radius (px)': '抖动半径（像素），默认 2，最大 8；中心仍是原坐标，不会系统性偏移',
 })
 
+# 输入时序微拟人化：只打散按键按住时长（8~25ms）与拖拽轨迹，
+# 不动 after_sleep / sleep / 技能节奏，避免破坏连招与任务逻辑。默认关闭。
+_HUMANIZE_KEYS = {
+    'Enable Humanized Timing': False,
+}
+basic_config_option.default_config.update(_HUMANIZE_KEYS)
+for _k in _HUMANIZE_KEYS:
+    _basic_type[_k] = {'group': 'Tasks'}
+_basic_desc.update({
+    'Enable Humanized Timing': '开启后按键按住时长改为有界随机分布（8~25ms）、拖拽路径轻微拟人化；不改变等待与技能节奏，默认关闭',
+})
+
 # 死亡处理策略：开启后副本内阵亡一律先退出副本，再去大世界找锚点复活。
 # 默认关闭以保持原有行为（优先原地/信标复活），避免改变存量打法。
 _DEATH_OPTION_KEYS = {
