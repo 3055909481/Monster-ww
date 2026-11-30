@@ -134,7 +134,7 @@ def _tag_grid(parent, tags, dark, columns=2, limit=9):
 
 
 REWARD_QTY_RE = re.compile(r'^(.*?)\s*[×x]\s*(\d+)$')
-STAMINA_DAY_CAP = 300
+STAMINA_DAY_CAP = 240
 
 
 def _aggregate_rewards(groups):

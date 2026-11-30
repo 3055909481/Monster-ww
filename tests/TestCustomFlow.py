@@ -286,7 +286,7 @@ class TestSourceGuards(unittest.TestCase):
         self.assertIn('def _date_next(', source)
         # 体力进度条
         self.assertIn('QProgressBar', source)
-        self.assertIn('STAMINA_DAY_CAP = 300', source)
+        self.assertIn('STAMINA_DAY_CAP = 240', source)
         self.assertIn('self.table.setCellWidget(index, 4, stamina_cell)', source)
         # 标签网格换行，禁止单排 QHBoxLayout 挤压长中文标签
         self.assertIn('def _tag_grid(', source)
