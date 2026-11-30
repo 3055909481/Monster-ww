@@ -206,7 +206,7 @@ jobs:
           if (-not (Test-Path -LiteralPath $asset)) { throw "Offline archive missing: $asset" }
           Write-Host "Attaching $asset to release $tag"
 
-          $deadline = (Get-Date).AddMinutes(45)
+          $deadline = (Get-Date).AddMinutes(60)
           while ((Get-Date) -lt $deadline) {
             gh release view $tag --repo "$env:GITHUB_REPOSITORY" 2>$null | Out-Null
             if ($LASTEXITCODE -eq 0) { break }
@@ -214,6 +214,17 @@ jobs:
           }
           gh release view $tag --repo "$env:GITHUB_REPOSITORY" 2>$null | Out-Null
           if ($LASTEXITCODE -ne 0) { throw "Release $tag does not exist; cannot attach offline asset." }
-          gh release upload $tag $asset --repo "$env:GITHUB_REPOSITORY" --clobber
-          if ($LASTEXITCODE -ne 0) { throw 'Failed to attach offline asset to the Release.' }
+
+          # The portable job publishes the Release and uploads its own asset at
+          # the same time. Give it a moment to settle, then retry the upload so
+          # a transient API race cannot fail an otherwise complete build.
+          Start-Sleep -Seconds 15
+          $uploaded = $false
+          for ($attempt = 1; $attempt -le 5; $attempt++) {
+            gh release upload $tag $asset --repo "$env:GITHUB_REPOSITORY" --clobber
+            if ($LASTEXITCODE -eq 0) { $uploaded = $true; break }
+            Write-Host "Offline asset upload attempt $attempt failed; retrying in 20s"
+            Start-Sleep -Seconds 20
+          }
+          if (-not $uploaded) { throw 'Failed to attach offline asset to the Release.' }
           Write-Host "Attached offline asset to Release $tag"
