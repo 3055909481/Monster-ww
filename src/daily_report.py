@@ -68,6 +68,37 @@ TASK_LABELS = {
     'CultivationTask': ('培养目标材料领取', 60, ('技能材料', '声骸')),
 }
 
+# display name -> real Waveplate cost per run. Used to reconcile the displayed
+# run count with the recorded stamina; a step that spent nothing ran zero times.
+STAMINA_COSTS = {
+    meta[0]: meta[1]
+    for meta in list(ENTRY_META.values()) + list(TASK_LABELS.values())
+    if meta[1] > 0
+}
+
+
+def step_run_count(step):
+    """Actual run count derived from stamina, not from a successful no-op.
+
+    A routine step that was already finished today spends 0 Waveplates but is
+    still reported as successful. Recording it as one run made ``次数`` and
+    ``体力`` disagree (e.g. 模拟领域×6 + 无音清剿×1 showing only 240 点).
+    Free reward claims (cost 0) still count as one completed action.
+    """
+    if not isinstance(step, dict) or step.get('status') == 'failed':
+        return 0
+    name = str(step.get('name', ''))
+    per_run = STAMINA_COSTS.get(name, 0)
+    if per_run > 0:
+        try:
+            return max(0, int(step.get('stamina') or 0) // per_run)
+        except (TypeError, ValueError):
+            return 0
+    try:
+        return max(1, int(step.get('count') or 1))
+    except (TypeError, ValueError):
+        return 1
+
 
 def game_day(now=None):
     """Wuthering Waves day resets at 04:00 local; before that = previous day."""
@@ -171,8 +202,9 @@ class DailyReportStore:
         """Record one routine step. Upserts the account/group/step in the store.
 
         ``used_stamina`` is the real amount spent (double-claim counts twice),
-        converted to ``count = used / per_run``. When stamina is free (0 per run)
-        we record count=1 for a completed action.
+        converted to ``count = used / per_run``. A stamina-consuming step that
+        spent 0 (already done today) records 0 runs; only free reward claims
+        record one completed action.
         """
         data = self.load(now)
         display = mask_account(account)
@@ -180,8 +212,10 @@ class DailyReportStore:
         display_name, sub = step_label(entry_id, params, name=name)
         meta = ENTRY_META.get(entry_id)
         per_run = meta[1] if meta else 0
-        count = int(used_stamina // per_run) if per_run > 0 and used_stamina > 0 else \
-            (1 if status == 'success' else 0)
+        if per_run > 0:
+            count = int(used_stamina // per_run) if used_stamina > 0 else 0
+        else:
+            count = 1 if status == 'success' else 0
         rewards = list(reward) if reward else (list(meta[2]) if meta and status == 'success' else [])
         step = {
             'name': display_name,
@@ -455,7 +489,7 @@ def summarize(report):
                 if not isinstance(step, dict):
                     continue
                 stamina += int(step.get('stamina') or 0)
-                step_runs += int(step.get('count') or 0)
+                step_runs += step_run_count(step)
     return {
         'total': total, 'success': success,
         'partial': sum(row.get('status') not in ('success', 'failed') for row in rows),
