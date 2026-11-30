@@ -98,7 +98,10 @@ class TestDailyReportStore(unittest.TestCase):
         store = DailyReportStore(self.folder)
         store.record_step('forgery', {}, 40, account='X')
         old = store.load()
-        old['date'] = (datetime.now() - timedelta(days=1)).date().isoformat()
+        # game_day() resets at 04:00, so calendar "yesterday" can still be
+        # the active report day between midnight and 04:00.
+        old['date'] = (datetime.fromisoformat(game_day())
+                       - timedelta(days=1)).date().isoformat()
         store._save(old)
         self.assertEqual(store.load(), empty_report())
 
@@ -106,7 +109,8 @@ class TestDailyReportStore(unittest.TestCase):
         store = DailyReportStore(self.folder)
         store.record_step('forgery', {}, 40, account='A')
         today = game_day()
-        yesterday = (datetime.now() - timedelta(days=1)).date().isoformat()
+        yesterday = (datetime.fromisoformat(today)
+                     - timedelta(days=1)).date().isoformat()
         store._save({'date': yesterday, 'accounts': {
             'B': {'account': 'B', 'server': '国服', 'status': 'success',
                   'date': yesterday, 'groups': []},
@@ -167,6 +171,15 @@ class TestRegistration(unittest.TestCase):
         self.assertIn('CustomTab', tab_source)
         self.assertIn('DailyReportStore', tab_source)
         self.assertIn('导出 CSV', tab_source)
+        # Expanded detail rows must be clipped by a scroll viewport. The old
+        # bare panel was compressed by resizeRowToContents and its labels
+        # overlapped each other and the following account row.
+        self.assertIn('QScrollArea', tab_source)
+        self.assertIn('setWidgetResizable(False)', tab_source)
+        self.assertIn('DETAIL_MIN_HEIGHT', tab_source)
+        self.assertIn('DETAIL_MAX_HEIGHT', tab_source)
+        self.assertIn('setHorizontalScrollBarPolicy', tab_source)
+        self.assertIn('setRowHeight(target, self._fill_row', tab_source)
         # Never starts/stops tasks: read-only tab.
         self.assertNotIn('stop_current_task', tab_source)
 

@@ -13,9 +13,9 @@ from datetime import datetime
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QBrush, QColor, QPalette
 from PySide6.QtWidgets import (
-    QComboBox, QFileDialog, QGridLayout, QHBoxLayout, QHeaderView, QLabel,
-    QLineEdit, QProgressBar, QPushButton, QTableWidget, QTableWidgetItem,
-    QVBoxLayout, QWidget,
+    QComboBox, QFileDialog, QFrame, QGridLayout, QHBoxLayout, QHeaderView,
+    QLabel, QLineEdit, QProgressBar, QPushButton, QScrollArea, QTableWidget,
+    QTableWidgetItem, QVBoxLayout, QWidget,
 )
 
 from Mon.ui.qt.widget.CustomTab import CustomTab
@@ -137,6 +137,12 @@ def _tag_grid(parent, tags, dark, columns=2, limit=9):
 
 REWARD_QTY_RE = re.compile(r'^(.*?)\s*[×x]\s*(\d+)$')
 STAMINA_DAY_CAP = 240
+# Detail rows used to be sized by ``resizeRowToContents``. Qt mis-measured
+# nested tag grids, compressed the panel and made its labels paint on top of
+# each other and over the next account row. Keep every detail row inside a
+# clamped scroll viewport instead: content can never escape into the next row.
+DETAIL_MIN_HEIGHT = 190
+DETAIL_MAX_HEIGHT = 430
 
 
 def _aggregate_rewards(groups):
@@ -494,17 +500,24 @@ class DailyReportTab(CustomTab):
         target = 0
         for ordinal, row in enumerate(rows, 1):
             key = str(row.get('account', ''))
-            self._fill_row(target, row, dark, ordinal)
-            # Let Qt measure the real cell widgets (tag grids, labels, bars)
-            # instead of guessing heights; a small pad prevents clipping.
-            self.table.resizeRowToContents(target)
-            self.table.setRowHeight(target, self.table.rowHeight(target) + 8)
+            # resizeRowToContents() under-measures nested tag grids, so the
+            # group title painted over the detail row. Use the same data that
+            # builds the widgets to derive a deterministic row height.
+            self.table.setRowHeight(target, self._fill_row(target, row, dark, ordinal))
             target += 1
             if key in self._expanded:
-                self._fill_detail(target, row, dark)
-                self.table.resizeRowToContents(target)
-                self.table.setRowHeight(target, self.table.rowHeight(target) + 8)
+                detail = self._fill_detail(target, row, dark)
+                self.table.setRowHeight(target, self._detail_height(detail))
                 target += 1
+
+    @staticmethod
+    def _detail_height(scroll):
+        """Bound the expanded row so its content can never overlap neighbours."""
+        try:
+            hint = scroll.sizeHint().height()
+        except Exception:
+            hint = DETAIL_MAX_HEIGHT
+        return max(DETAIL_MIN_HEIGHT, min(DETAIL_MAX_HEIGHT, hint + 12))
 
     def _fill_row(self, index, row, dark, ordinal=1):
         status_key = str(row.get('status', ''))
@@ -535,6 +548,7 @@ class DailyReportTab(CustomTab):
         task_layout.setSpacing(4)
         task_layout.setAlignment(Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignLeft)
         stamina_total = 0
+        task_height = 8
         for group in groups:
             if not isinstance(group, dict):
                 continue
@@ -560,10 +574,16 @@ class DailyReportTab(CustomTab):
             group_layout.addWidget(_tag_grid(
                 group_widget, step_tags, dark, columns=3, limit=9))
             task_layout.addWidget(group_widget)
+            shown = min(len(step_tags), 9) + (1 if len(step_tags) > 9 else 0)
+            tag_rows = (shown + 2) // 3 if shown else 0
+            task_height += 19 + tag_rows * 26 + 6
         if not groups:
             empty_label = Label(self.tr('未执行'), 'secondary')
             task_layout.addWidget(empty_label)
+            task_height += 20
+        task_height += max(0, len(groups) - 1) * 4
         task_layout.addStretch(1)
+        task_cell.setMinimumHeight(int(task_height))
         self.table.setCellWidget(index, 3, task_cell)
 
         stamina_cell = QWidget(self.table)
@@ -607,11 +627,20 @@ class DailyReportTab(CustomTab):
                 reward_widget, reward_tags, dark, columns=2, limit=8), 1)
         else:
             reward_layout.addWidget(Label('—', 'secondary'))
+        shown_rewards = min(len(reward_tags), 8) + (1 if len(reward_tags) > 8 else 0)
+        reward_height = max(24, ((shown_rewards + 1) // 2) * 26 + 6)
+        reward_widget.setMinimumHeight(reward_height)
         self.table.setCellWidget(index, 5, reward_widget)
+        return int(max(64, task_height, reward_height, 40) + 10)
 
     def _fill_detail(self, index, row, dark):
-        panel = QWidget(self.table)
-        panel.setMinimumHeight(120)
+        # The detail content is placed in a non-resizable scroll widget. With
+        # the old bare panel Qt shrank it to the measured row height and the
+        # nested layouts painted over each other (see screenshot 2026-11-30).
+        panel = QWidget()
+        panel.setObjectName('DailyReportDetailContent')
+        panel.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+        panel.setStyleSheet('background: transparent;')
         outer = QVBoxLayout(panel)
         outer.setContentsMargins(14, 8, 14, 8)
         outer.setSpacing(6)
@@ -630,6 +659,7 @@ class DailyReportTab(CustomTab):
             title = QLabel(str(group.get('name', ''))
                            + (f"（{self.tr('计划')}：{row.get('plan', '')}）"
                               if row.get('plan') and group.get('kind') == 'routine' else ''))
+            title.setWordWrap(True)
             title.setStyleSheet('font-weight: 600; font-size: 12px;')
             left.addWidget(title)
             for step in (group.get('steps') or []):
@@ -643,7 +673,7 @@ class DailyReportTab(CustomTab):
                 text = (f"• {step.get('name', '')}"
                         + (f" · {step.get('sub', '')}" if step.get('sub') else '')
                         + f"  ×{step_run_count(step)}    {cost}    {step.get('time', '')}")
-                line = Label(text, 'body')
+                line = Label(text, 'body', word_wrap=True)
                 line.setStyleSheet('font-size: 11px; padding-left: 10px;')
                 left.addWidget(line)
                 rewards = step.get('reward') or []
@@ -693,8 +723,23 @@ class DailyReportTab(CustomTab):
         grid.addLayout(left, 3)
         grid.addLayout(right, 1)
         outer.addLayout(grid)
+        # Give the content a real width before asking Qt for its height; an
+        # unconstrained panel reports a single-line height and gets squashed.
+        panel.setFixedWidth(max(640, self.table.viewport().width() - 12))
+        panel.adjustSize()
+
+        scroll = QScrollArea(self.table)
+        scroll.setObjectName('DailyReportDetailScroll')
+        scroll.setFrameShape(QFrame.Shape.NoFrame)
+        scroll.setWidgetResizable(False)
+        scroll.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
+        scroll.setStyleSheet(
+            'QScrollArea { border: 0; background: transparent; }')
+        scroll.setWidget(panel)
         self.table.setSpan(index, 0, 1, 8)
-        self.table.setCellWidget(index, 0, panel)
+        self.table.setCellWidget(index, 0, scroll)
+        return scroll
 
     def _toggle_row(self, row, column):
         if self.table is None:

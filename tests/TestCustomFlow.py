@@ -300,9 +300,11 @@ class TestSourceGuards(unittest.TestCase):
         # 详情右侧汇总
         self.assertIn("self.tr('当日汇总')", source)
         self.assertIn("self.tr('奖励汇总')", source)
-        # 折叠时必须清掉遗留的跨列 span，行高交给 Qt 按实际控件测量
+        # 折叠时必须清掉遗留的跨列 span；行高按标签数量显式计算，
+        # resizeRowToContents 会低估嵌套网格，导致标题压到下一行。
         self.assertIn('self.table.clearSpans()', source)
-        self.assertIn('self.table.resizeRowToContents(target)', source)
+        self.assertIn('self.table.setRowHeight(target, self._fill_row(', source)
+        self.assertNotIn('self.table.resizeRowToContents(target)', source)
         self.assertNotIn('reward_height = 26 * max(', source)
         self.assertNotIn('right_height = 120 + 26 * max(', source)
         self.assertIn('progress.setFixedWidth(84)', source)
