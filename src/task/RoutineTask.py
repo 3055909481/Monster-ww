@@ -251,6 +251,16 @@ class RoutineTask(WWOneTimeTask, BaseCombatTask):
                     set_current_account(account_key)
                 except Exception:
                     pass
+                # 登录成功后学习"特征码 -> 账号"，以后直接在日常页点运行时
+                # 也能从游戏内画面反查当前账号，无需回登录界面。
+                try:
+                    from src.task.account.FeatureCodeStore import learn_account
+                    code = learn_account(self, account_key, self.executor.config_folder)
+                    if code:
+                        self.log_info(self.tr('Feature code {code} linked to {account}').format(
+                            code=code, account=display_account(account_key)))
+                except Exception:
+                    pass
                 self.log_info(self.tr('{account} logged in successfully').format(
                     account=display_account(account_key)))
             finally:
@@ -368,6 +378,21 @@ class RoutineTask(WWOneTimeTask, BaseCombatTask):
             self.log_info(self.tr('流水线没有启用的步骤，无需执行。'), notify=True)
             return
         self.ensure_main(time_out=180)
+        # 直接运行日常一条龙（未指定账号）时，用游戏内特征码反查当前账号，
+        # 注入进程级 current_account 供统计/体力账本使用。已由登录流程设置的
+        # 账号优先，避免多账号工作流里重复 OCR 或覆盖刚切好的账号。
+        try:
+            from src.schedule_runtime import current_account, set_current_account
+            if not current_account():
+                from src.task.account.FeatureCodeStore import resolve_account
+                account, code = resolve_account(self, self.executor.config_folder)
+                if account:
+                    set_current_account(account)
+                    self.info_set('当前账号', display_account(account))
+                    self.log_info(self.tr('Current account resolved by feature code {code}: {account}').format(
+                        code=code, account=display_account(account)))
+        except Exception:
+            pass
         # 鸣潮自然日 04:00 重置; 用游戏日而非 date.today(), 否则 0:00-4:00
         # 跑周常会按新的一天误判。
         from src.task.routine.StaminaBudget import reset_day

@@ -26,6 +26,50 @@ def extract_feature_code(text):
     return match.group(1) if match else None
 
 
+def read_feature_code(task):
+    """从游戏画面读取特征码；优先右下角常驻区域，失败再全屏兜底。
+
+    ``task`` 只需提供 ``ocr()``（项目里所有任务都具备）。整段逻辑静默降级，
+    OCR/截图异常不会打断自动化流程。
+    """
+    regions = ((0.55, 0.88, 1.0, 1.0), None)
+    for region in regions:
+        try:
+            texts = task.ocr(*region) if region else task.ocr()
+            for box in reversed(texts):  # 特征码通常在最下面一行
+                code = extract_feature_code(box.name)
+                if code:
+                    return code
+        except Exception as error:  # pragma: no cover - OCR backend varies
+            if region is None:
+                import logging
+                logging.getLogger(__name__).debug('read feature code failed: %s', error)
+    return None
+
+
+def resolve_account(task, folder='configs'):
+    """读取特征码并反查账号 key；返回 ``(account_key, code)``。"""
+    code = read_feature_code(task)
+    if not code:
+        return None, None
+    try:
+        return FeatureCodeStore(folder).account_for(code), code
+    except Exception:
+        return None, code
+
+
+def learn_account(task, account_key, folder='configs'):
+    """登录成功后把当前特征码关联到账号；返回读到的特征码或 None。"""
+    code = read_feature_code(task)
+    if not code:
+        return None
+    try:
+        FeatureCodeStore(folder).learn(account_key, code)
+        return code
+    except Exception:
+        return None
+
+
 class FeatureCodeStore:
     def __init__(self, folder='configs'):
         self.path = Path(folder) / 'FeatureCodes.json'

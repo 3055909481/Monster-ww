@@ -7,6 +7,7 @@ from pathlib import Path
 
 from src.task.account.FeatureCodeStore import (
     FEATURE_CODE_RE, FeatureCodeStore, extract_feature_code,
+    learn_account, read_feature_code, resolve_account,
 )
 
 
@@ -26,6 +27,52 @@ class TestExtract(unittest.TestCase):
     def test_accepts_digit_ranges(self):
         self.assertEqual('123456', extract_feature_code('特征码: 123456'))
         self.assertEqual('123456789012', extract_feature_code('特征码: 123456789012'))
+
+
+class FakeBox:
+    def __init__(self, name):
+        self.name = name
+
+
+class FakeTask:
+    """只实现 OCR 入口，验证任务侧辅助函数不依赖 Mon。"""
+
+    def __init__(self, lines):
+        self.lines = lines
+        self.regions = []
+
+    def ocr(self, *region):
+        self.regions.append(region)
+        return [FakeBox(line) for line in self.lines]
+
+
+class TestTaskHelpers(unittest.TestCase):
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_read_prefers_bottom_right_then_full_screen(self):
+        task = FakeTask(['Menu', '特征码: 138166957'])
+        self.assertEqual('138166957', read_feature_code(task))
+        self.assertEqual((0.55, 0.88, 1.0, 1.0), task.regions[0])
+
+        task = FakeTask([])
+
+        def ocr_with_full_screen_fallback(*region):
+            task.regions.append(region)
+            return [FakeBox('特征码 123456')] if not region else []
+        task.ocr = ocr_with_full_screen_fallback
+        self.assertEqual('123456', read_feature_code(task))
+        self.assertEqual(2, len(task.regions))
+
+    def test_resolve_and_learn(self):
+        task = FakeTask(['qwr', '特征码: 138166957'])
+        self.assertEqual('138166957', learn_account(task, 'acc', self.tmp.name))
+        self.assertEqual('acc', FeatureCodeStore(self.tmp.name).account_for('138166957'))
+        self.assertEqual(('acc', '138166957'), resolve_account(task, self.tmp.name))
 
 
 class TestStore(unittest.TestCase):

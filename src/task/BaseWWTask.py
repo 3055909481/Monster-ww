@@ -598,8 +598,36 @@ class BaseWWTask(BaseTask):
             pass
         if not account:
             account = str(self.config.get('Account') or self.info.get('account') or '').strip()
+        # 直接运行单个副本/日常任务（没走登录、没命令行账号）时，从游戏内
+        # 特征码反查账号。每个任务实例只尝试一次，避免每次领奖都做全屏 OCR。
+        if not account and not getattr(self, '_feature_account_resolved', False):
+            attempts = int(getattr(self, '_feature_code_attempts', 0) or 0)
+            if attempts < 2:
+                self._feature_code_attempts = attempts + 1
+                try:
+                    from src.task.account.FeatureCodeStore import resolve_account
+                    resolved, _ = resolve_account(self, str(config_folder))
+                    if resolved:
+                        account = resolved
+                        self._feature_account_resolved = True
+                        try:
+                            from src.schedule_runtime import set_current_account
+                            set_current_account(resolved)
+                        except Exception:
+                            pass
+                except Exception:
+                    pass
         if not server:
             server = str(self.config.get('Server') or self.info.get('server') or '').strip()
+        if account and not server:
+            try:
+                from src.task.account.MultiAccountConfigStore import MultiAccountConfigStore
+                for row in MultiAccountConfigStore(str(config_folder)).load():
+                    if row.get('account_key') == account:
+                        server = str(row.get('server') or '').strip()
+                        break
+            except Exception:
+                pass
         return account, server, str(config_folder)
 
     def report_stamina_used(self, used):

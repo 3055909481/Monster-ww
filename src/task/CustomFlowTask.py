@@ -184,27 +184,15 @@ class CustomFlowTask(WWOneTimeTask, BaseCombatTask):
 
     def _read_feature_code(self):
         """读取客户端右下角"特征码: NNN"；失败返回 None（静默降级）。"""
-        from src.task.account.FeatureCodeStore import extract_feature_code
-        try:
-            # 特征码固定在右下角一小块，缩小 OCR 区域降低误识别。
-            texts = self.ocr(x=0.55, y=0.88, to_x=1.0, to_y=1.0)
-            for box in reversed(texts):  # 特征码通常在最下面一行
-                code = extract_feature_code(box.name)
-                if code:
-                    return code
-        except Exception as error:
-            logger.debug('read feature code failed: %s', error)
-        return None
+        from src.task.account.FeatureCodeStore import read_feature_code
+        return read_feature_code(self)
 
     def _learn_feature_code(self, account_key):
         """把当前客户端特征码关联到刚登录的账号。"""
-        from src.task.account.FeatureCodeStore import FeatureCodeStore
+        from src.task.account.FeatureCodeStore import learn_account
         try:
-            code = self._read_feature_code()
-            if not code:
-                return None
-            store = FeatureCodeStore(self.executor.config_folder)
-            if store.learn(account_key, code):
+            code = learn_account(self, account_key, self.executor.config_folder)
+            if code:
                 self.log_info(self.tr('Feature code {code} linked to {account}').format(
                     code=code, account=display_account(account_key)))
             return code
@@ -231,12 +219,10 @@ class CustomFlowTask(WWOneTimeTask, BaseCombatTask):
 
     def current_account_by_feature(self):
         """在游戏内通过特征码反查当前账号 key；未关联或读取失败返回 None。"""
-        from src.task.account.FeatureCodeStore import FeatureCodeStore
+        from src.task.account.FeatureCodeStore import resolve_account
         try:
-            code = self._read_feature_code()
-            if not code:
-                return None
-            return FeatureCodeStore(self.executor.config_folder).account_for(code)
+            account, _ = resolve_account(self, self.executor.config_folder)
+            return account
         except Exception as error:
             logger.debug('resolve account by feature code failed: %s', error)
             return None

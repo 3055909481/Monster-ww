@@ -249,6 +249,18 @@ class TestSourceGuards(unittest.TestCase):
         self.assertIn('client may be a different server', source)
         self.assertIn('Global Client Path', source)
 
+    def test_account_resolved_by_feature_for_direct_runs(self):
+        """直接运行（未指定账号）时从游戏内特征码定位账号并归属统计。"""
+        routine = Path('src/task/RoutineTask.py').read_text(encoding='utf-8')
+        self.assertIn('from src.task.account.FeatureCodeStore import resolve_account', routine)
+        self.assertIn('from src.task.account.FeatureCodeStore import learn_account', routine)
+        self.assertIn('set_current_account(account)', routine)
+        self.assertIn("self.info_set('当前账号', display_account(account))", routine)
+        base = Path('src/task/BaseWWTask.py').read_text(encoding='utf-8')
+        self.assertIn('resolve_account(self, str(config_folder))', base)
+        self.assertIn('_feature_account_resolved', base)
+        self.assertIn('if account and not server:', base)
+
 
 class TestFlowSteps(unittest.TestCase):
     """新步骤与状态判断的源码守卫。CustomFlowTask 依赖 Mon 无法本地 import。"""
