@@ -249,13 +249,16 @@ class TestSourceGuards(unittest.TestCase):
         self.assertIn('client may be a different server', source)
         self.assertIn('Global Client Path', source)
 
-    def test_daily_report_kpi_styles_scoped(self):
-        """QLabel 继承自 QFrame；卡片样式必须限定 objectName，不能漏到子标签。"""
+    def test_daily_report_uses_kit_surface_and_labels(self):
+        """统计页配色必须跟随 kit QSS，不能依赖 QPalette 或裸 QFrame。"""
         source = Path('src/gui/DailyReportTab.py').read_text(encoding='utf-8')
-        self.assertIn('from Mon.ui.qt.kit.theme import theme', source)
-        self.assertIn("card.setObjectName('kpi_card')", source)
-        self.assertIn('QFrame#kpi_card', source)
-        self.assertNotIn('QFrame { background-color: palette(alternate-base)', source)
+        self.assertIn('from Mon.ui.qt.kit.cards import Card', source)
+        self.assertIn('from Mon.ui.qt.kit.labels import Label', source)
+        self.assertIn("card = Card(parent, look='inset')", source)
+        self.assertNotIn('palette(alternate-base)', source)
+        self.assertNotIn('palette(text)', source)
+        self.assertNotIn('palette(mid-text)', source)
+        self.assertNotIn('QFrame#', source)
         self.assertIn('self.search.setMinimumWidth(220)', source)
 
     def test_account_resolved_by_feature_for_direct_runs(self):

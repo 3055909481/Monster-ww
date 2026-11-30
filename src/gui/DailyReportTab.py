@@ -11,12 +11,14 @@ import csv
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QBrush, QColor, QPalette
 from PySide6.QtWidgets import (
-    QComboBox, QFileDialog, QFrame, QHBoxLayout, QHeaderView, QLabel,
+    QComboBox, QFileDialog, QHBoxLayout, QHeaderView, QLabel,
     QLineEdit, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget,
 )
 
 from Mon.ui.qt.widget.CustomTab import CustomTab
 from Mon.ui.qt.kit.buttons import Button
+from Mon.ui.qt.kit.cards import Card
+from Mon.ui.qt.kit.labels import Label
 from Mon.ui.qt.kit.theme import theme
 
 from src.daily_report import DailyReportStore, empty_report, summarize
@@ -46,9 +48,6 @@ REWARD_COLORS = {
 
 
 def _dark(widget=None):
-    # Theme tokens are authoritative: offline builds can carry a light QPalette
-    # while the kit stylesheet paints a dark surface, which used to make
-    # palette(text)-based labels almost invisible there.
     try:
         return theme.is_dark()
     except Exception:
@@ -58,8 +57,16 @@ def _dark(widget=None):
             return True
 
 
-def _text(color='text'):
-    return theme.color(color).name()
+def _tone(name='text'):
+    """Color token for the KPI accents; falls back to the dark palette."""
+    fallback = {
+        'text': '#EDEDF2', 'text_secondary': '#A6A6B3', 'accent': '#7C5CFF',
+        'success': '#4ADE80', 'warning': '#F5B83D',
+    }
+    try:
+        return theme.color(name).name()
+    except Exception:
+        return fallback.get(name, '#EDEDF2')
 
 
 def _status_color(status, dark):
@@ -119,33 +126,30 @@ class DailyReportTab(CustomTab):
         self.timer.stop()
 
     # ------------------------------------------------------------------ build
-    def _kpi_card(self, parent, label, value, foot, color):
-        card = QFrame(parent)
-        # QLabel inherits QFrame. A bare QFrame selector leaks this border onto
-        # every label inside the card, so scope it to the card's objectName.
+    def _kpi_card(self, parent, label, value, foot, tone):
+        # Use the kit Card so its surface comes from the same stylesheet as the
+        # rest of the app. A plain QFrame has no QSS rule and falls back to the
+        # light system palette, which produced white cards in the dark UI.
+        card = Card(parent, look='inset')
         card.setObjectName('kpi_card')
-        card.setStyleSheet(
-            'QFrame#kpi_card { background-color: %s; '
-            'border: 1px solid %s; border-radius: 10px; }'
-            % (_text('surface_alt'), _text('border')))
+        color = _tone(tone)
         layout = QVBoxLayout(card)
         layout.setContentsMargins(14, 12, 14, 12)
-        head = QLabel(label, card)
-        head.setStyleSheet(f'color: {_text()}; font-size: 12px;')
-        dot = QLabel('●', card)
+        head = Label(label, 'body', card)
+        head.setStyleSheet('font-size: 12px;')
+        dot = Label('●', 'body', card)
         dot.setStyleSheet(f'color: {color}; font-size: 9px;')
         head_row = QHBoxLayout()
         head_row.addWidget(dot)
         head_row.addWidget(head)
         head_row.addStretch(1)
         layout.addLayout(head_row)
-        val = QLabel(str(value), card)
+        val = Label(str(value), 'display', card)
         val.setObjectName('kpi_value')
         val.setStyleSheet(f'color: {color}; font-size: 24px; font-weight: 700;')
         layout.addWidget(val)
-        foot_label = QLabel(foot, card)
+        foot_label = Label(foot, 'secondary', card)
         foot_label.setObjectName('kpi_foot')
-        foot_label.setStyleSheet(f'color: {_text("text_secondary")}; font-size: 11px;')
         layout.addWidget(foot_label)
         return card
 
@@ -156,9 +160,7 @@ class DailyReportTab(CustomTab):
         layout.setSpacing(12)
 
         header = QHBoxLayout()
-        self.title_label = QLabel(self.tr('每日执行统计 · 最新游戏日'), body)
-        self.title_label.setStyleSheet(
-            f'color: {_text()}; font-size: 15px; font-weight: 600;')
+        self.title_label = Label(self.tr('每日执行统计 · 最新游戏日'), 'subtitle', body)
         header.addWidget(self.title_label)
         header.addStretch(1)
         self.refresh_btn = Button(self.tr('刷新'), icon='refresh', parent=body)
@@ -170,12 +172,12 @@ class DailyReportTab(CustomTab):
         layout.addLayout(header)
 
         self.kpi_row = QHBoxLayout()
-        for key, label, color in (
-                ('total', self.tr('执行账号数'), '#8DBCFF'),
-                ('success', self.tr('完整成功'), '#97C459'),
-                ('stamina', self.tr('消耗体力合计'), '#79D3DF'),
-                ('step_runs', self.tr('子条目执行次数'), '#E8C477')):
-            card = self._kpi_card(body, label, 0, '', color)
+        for key, label, tone in (
+                ('total', self.tr('执行账号数'), 'accent'),
+                ('success', self.tr('完整成功'), 'success'),
+                ('stamina', self.tr('消耗体力合计'), 'warning'),
+                ('step_runs', self.tr('子条目执行次数'), 'accent')):
+            card = self._kpi_card(body, label, 0, '', tone)
             card.setProperty('kpi_key', key)
             self.kpi_row.addWidget(card)
         layout.addLayout(self.kpi_row)
@@ -364,8 +366,7 @@ class DailyReportTab(CustomTab):
             group_layout.addLayout(step_row)
             task_layout.addWidget(group_widget)
         if not groups:
-            empty_label = QLabel(self.tr('未执行'))
-            empty_label.setStyleSheet(f'color: {_text("text_secondary")};')
+            empty_label = Label(self.tr('未执行'), 'secondary')
             task_layout.addWidget(empty_label)
         task_layout.addStretch(1)
         self.table.setCellWidget(index, 3, task_cell)
@@ -379,8 +380,7 @@ class DailyReportTab(CustomTab):
             reward_layout.addWidget(_pill(name, REWARD_COLORS.get(name, '#8DD6A1'), dark))
         reward_layout.addStretch(1)
         if not reward_names:
-            none_label = QLabel('—')
-            none_label.setStyleSheet(f'color: {_text("text_secondary")};')
+            none_label = Label('—', 'secondary')
             reward_layout.addWidget(none_label)
         self.table.setCellWidget(index, 5, reward_widget)
 
@@ -390,8 +390,7 @@ class DailyReportTab(CustomTab):
         layout.setContentsMargins(14, 8, 14, 8)
         groups = row.get('groups') or []
         if not groups:
-            label = QLabel(self.tr('当日未执行任何任务'))
-            label.setStyleSheet(f'color: {_text("text_secondary")};')
+            label = Label(self.tr('当日未执行任何任务'), 'secondary')
             layout.addWidget(label)
         for group in groups:
             if not isinstance(group, dict):
@@ -412,9 +411,8 @@ class DailyReportTab(CustomTab):
                 text = (f"• {step.get('name', '')}"
                         + (f" · {step.get('sub', '')}" if step.get('sub') else '')
                         + f"  ×{step.get('count', 0)}    {cost}    {step.get('time', '')}")
-                line = QLabel(text)
-                line.setStyleSheet(
-                    f'font-size: 11px; color: {_text()}; padding-left: 10px;')
+                line = Label(text, 'body')
+                line.setStyleSheet('font-size: 11px; padding-left: 10px;')
                 layout.addWidget(line)
                 rewards = step.get('reward') or []
                 if rewards:
