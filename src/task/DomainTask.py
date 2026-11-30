@@ -157,7 +157,12 @@ class DomainTask(WWOneTimeTask, BaseCombatTask):
                 self.log_warning(self.tr('farm_in_domain: claim reward failed ({error}), exiting domain to retry').format(error=claim_error))
                 self.make_sure_in_world()
                 return False, must_use
-            can_continue, used = self.use_stamina(once=self.stamina_once, must_use=must_use)
+            # 按次数的副本：只剩最后一次时用单倍领取，避免双倍一次记 2 次
+            # 导致 3 次配置跑出 4 次（双倍 + 双倍）；日常体力模式不限制。
+            remaining_runs = max_runs - runs if max_runs else 0
+            force_single = bool(max_runs and remaining_runs <= 1)
+            can_continue, used = self.use_stamina(once=self.stamina_once, must_use=must_use,
+                                                  force_single=force_single)
             self.info_incr('used stamina', used)
             self.report_stamina_used(used)
             must_use -= used

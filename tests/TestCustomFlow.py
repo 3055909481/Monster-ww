@@ -274,6 +274,7 @@ class TestSourceGuards(unittest.TestCase):
         self.assertIn("self.tr('全部状态')", source)
         self.assertIn('self.row_count_label', source)
         self.assertIn('self.table.setRowHeight(target', source)
+        self.assertNotIn('#5B9DFF', source)  # 最新徽标不再用高饱和蓝块
 
     def test_daily_report_layout_and_theme_guards(self):
         """日期切换、进度条、网格换行和双主题对比度必须保持。"""
@@ -299,9 +300,21 @@ class TestSourceGuards(unittest.TestCase):
         # 详情右侧汇总
         self.assertIn("self.tr('当日汇总')", source)
         self.assertIn("self.tr('奖励汇总')", source)
-        # 行高必须跟随换行后的标签行数，否则内容被裁切
-        self.assertIn('reward_height = 26 * max(', source)
-        self.assertIn('right_height = 120 + 26 * max(', source)
+        # 折叠时必须清掉遗留的跨列 span，行高交给 Qt 按实际控件测量
+        self.assertIn('self.table.clearSpans()', source)
+        self.assertIn('self.table.resizeRowToContents(target)', source)
+        self.assertNotIn('reward_height = 26 * max(', source)
+        self.assertNotIn('right_height = 120 + 26 * max(', source)
+        self.assertIn('progress.setFixedWidth(84)', source)
+
+    def test_daily_report_runs_reconcile_with_stamina(self):
+        """副本次数必须由真实体力换算，不能把零消耗步骤记成一次。"""
+        source = Path('src/gui/DailyReportTab.py').read_text(encoding='utf-8')
+        self.assertIn('step_run_count', source)
+        self.assertIn('runs = step_run_count(step)', source)
+        self.assertIn('if runs <= 0:', source)
+        self.assertIn('step_runs += step_run_count(step)', source)
+        self.assertIn('run_count = sum(step_run_count(step) for step in steps)', source)
 
     def test_account_resolved_by_feature_for_direct_runs(self):
         """直接运行（未指定账号）时从游戏内特征码定位账号并归属统计。"""

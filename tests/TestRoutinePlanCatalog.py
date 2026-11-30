@@ -6,7 +6,8 @@ from pathlib import Path
 
 from src.task.routine.RoutinePlans import (
     ENTRIES, ENTRIES_BY_ID, NIGHTMARE_MODE_ALL, NIGHTMARE_MODE_CAPTURE,
-    NIGHTMARE_TARGETS, describe_params, nightmare_nest_runtime_config, stamina_text,
+    NIGHTMARE_TARGETS, USE_ECHO_BOX_KEY, default_items, describe_params,
+    nightmare_nest_runtime_config, normalize_items, stamina_text,
 )
 
 
@@ -93,8 +94,37 @@ class DescribeParamsTest(unittest.TestCase):
         self.assertTrue(pairs)
         self.assertTrue(all(pair.split(' ')[0] in entry.default_config for pair in pairs))
 
-    def test_free_step_has_no_pairs(self):
-        self.assertEqual(describe_params(ENTRIES_BY_ID['claim_daily'], {}), [])
+    def test_claim_daily_lists_echo_box_switch(self):
+        entry = ENTRIES_BY_ID['claim_daily']
+        pairs = describe_params(entry, {})
+        self.assertEqual(pairs, [f'{USE_ECHO_BOX_KEY} 未开启'])
+        self.assertEqual(describe_params(entry, {USE_ECHO_BOX_KEY: True}),
+                         [f'{USE_ECHO_BOX_KEY} 已开启'])
+
+
+class ClaimDailyEchoBoxStepTest(unittest.TestCase):
+    """领取活跃度奖励步骤的声骸箱开关元数据与旧计划兼容。"""
+
+    def test_switch_defaults_off_with_description(self):
+        entry = ENTRIES_BY_ID['claim_daily']
+        self.assertIn(USE_ECHO_BOX_KEY, entry.default_config)
+        self.assertIs(entry.default_config[USE_ECHO_BOX_KEY], False)
+        self.assertIn(USE_ECHO_BOX_KEY, entry.config_description)
+        self.assertIn(USE_ECHO_BOX_KEY, entry.config_type)
+
+    def test_default_items_include_the_switch(self):
+        claim_items = [item for item in default_items() if item['id'] == 'claim_daily']
+        self.assertEqual(len(claim_items), 1)
+        self.assertIs(claim_items[0]['params'][USE_ECHO_BOX_KEY], False)
+
+    def test_legacy_plan_without_switch_is_normalized_to_off(self):
+        items = normalize_items([{'id': 'claim_daily', 'enabled': True, 'params': {}}])
+        self.assertIs(items[0]['params'][USE_ECHO_BOX_KEY], False)
+
+    def test_enabled_switch_survives_normalize(self):
+        items = normalize_items([{'id': 'claim_daily', 'enabled': True,
+                                  'params': {USE_ECHO_BOX_KEY: True}}])
+        self.assertIs(items[0]['params'][USE_ECHO_BOX_KEY], True)
 
 
 class NightmareNestStepTest(unittest.TestCase):

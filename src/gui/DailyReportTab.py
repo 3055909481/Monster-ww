@@ -24,7 +24,9 @@ from Mon.ui.qt.kit.cards import Card
 from Mon.ui.qt.kit.labels import Label
 from Mon.ui.qt.kit.theme import theme
 
-from src.daily_report import DailyReportStore, empty_report, summarize
+from src.daily_report import (
+    DailyReportStore, empty_report, step_run_count, summarize,
+)
 
 STATUS_LABELS = {
     'success': '成功', 'failed': '失败',
@@ -150,12 +152,11 @@ def _aggregate_rewards(groups):
         if not isinstance(group, dict):
             continue
         for step in (group.get('steps') or []):
-            if not isinstance(step, dict) or step.get('status') == 'failed':
+            if not isinstance(step, dict):
                 continue
-            try:
-                runs = max(1, int(step.get('count') or 1))
-            except (TypeError, ValueError):
-                runs = 1
+            runs = step_run_count(step)
+            if runs <= 0:
+                continue
             for reward in (step.get('reward') or []):
                 text = str(reward)
                 match = REWARD_QTY_RE.match(text)
@@ -274,9 +275,16 @@ class DailyReportTab(CustomTab):
         self.date_label = Label('', 'strong', body)
         date_box.addWidget(self.date_label)
         self.latest_badge = Label(self.tr('最新'), 'caption', body)
+        # Keep the badge subtle: a saturated blue block clashes with the dark
+        # kit surface and dominates the date row. Use the theme accent at low
+        # alpha and a secondary text colour instead.
+        accent = QColor(_tone('accent'))
         self.latest_badge.setStyleSheet(
-            'background-color: #5B9DFF; color: #FFFFFF; border-radius: 6px; '
-            'padding: 1px 5px; font-size: 9px; font-weight: 700;')
+            'background-color: rgba(%d, %d, %d, 34); color: %s; '
+            'border-radius: 5px; padding: 0px 5px; '
+            'font-size: 9px; font-weight: 600;'
+            % (accent.red(), accent.green(), accent.blue(),
+               _tone('text_secondary')))
         date_box.addWidget(self.latest_badge)
         datebar.addLayout(date_box)
         self.next_date_btn = QPushButton('›', body)
@@ -442,7 +450,7 @@ class DailyReportTab(CustomTab):
                 for step in (group.get('steps') or []):
                     if isinstance(step, dict):
                         stamina += int(step.get('stamina') or 0)
-                        step_runs += int(step.get('count') or 0)
+                        step_runs += step_run_count(step)
         values = {'total': total, 'success': success,
                   'stamina': stamina, 'step_runs': step_runs}
         units = {
@@ -475,6 +483,11 @@ class DailyReportTab(CustomTab):
         # Collapse expanded keys that are no longer visible.
         visible_keys = {str(r.get('account', '')) for r in rows}
         self._expanded &= visible_keys
+        # Spans from previously expanded rows survive a row-count change. If a
+        # detail row is collapsed, its 8-column span can land on the next
+        # normal row and make that row's widgets paint across the table, which
+        # is what caused the expanded/collapsed rows to overlap.
+        self.table.clearSpans()
         total_rows = sum(1 + (1 if str(r.get('account', '')) in self._expanded else 0)
                          for r in rows)
         self.table.setRowCount(total_rows)
@@ -482,19 +495,15 @@ class DailyReportTab(CustomTab):
         for ordinal, row in enumerate(rows, 1):
             key = str(row.get('account', ''))
             self._fill_row(target, row, dark, ordinal)
-            groups = row.get('groups') or []
-            # The task/reward tags wrap into grids, so row height must follow
-            # the number of wrapped rows instead of just the group count.
-            group_height = sum(
-                22 + 26 * max(1, (len(g.get('steps') or []) + 2) // 3)
-                for g in groups if isinstance(g, dict))
-            reward_count = len(_aggregate_rewards(groups))
-            reward_height = 26 * max(1, (min(8, reward_count) + 1) // 2)
-            self.table.setRowHeight(target, max(
-                72, 34 + max(group_height, reward_height)))
+            # Let Qt measure the real cell widgets (tag grids, labels, bars)
+            # instead of guessing heights; a small pad prevents clipping.
+            self.table.resizeRowToContents(target)
+            self.table.setRowHeight(target, self.table.rowHeight(target) + 8)
             target += 1
             if key in self._expanded:
                 self._fill_detail(target, row, dark)
+                self.table.resizeRowToContents(target)
+                self.table.setRowHeight(target, self.table.rowHeight(target) + 8)
                 target += 1
 
     def _fill_row(self, index, row, dark, ordinal=1):
@@ -541,10 +550,13 @@ class DailyReportTab(CustomTab):
             for step in (group.get('steps') or []):
                 if not isinstance(step, dict):
                     continue
-                text = f"{step.get('name', '')}×{step.get('count', 0)}"
+                stamina_total += int(step.get('stamina') or 0)
+                runs = step_run_count(step)
+                if runs <= 0:
+                    continue
+                text = f"{step.get('name', '')}×{runs}"
                 step_tags.append((text, TYPE_COLORS.get(
                     str(step.get('name', '')), '#8DBCFF')))
-                stamina_total += int(step.get('stamina') or 0)
             group_layout.addWidget(_tag_grid(
                 group_widget, step_tags, dark, columns=3, limit=9))
             task_layout.addWidget(group_widget)
@@ -573,6 +585,9 @@ class DailyReportTab(CustomTab):
         progress.setValue(min(STAMINA_DAY_CAP, stamina_total))
         progress.setTextVisible(False)
         progress.setFixedHeight(4)
+        # Keep the bar inside the narrow stamina column; without this Qt lets
+        # the expanding QProgressBar stretch across neighbouring cells.
+        progress.setFixedWidth(84)
         progress.setStyleSheet(
             'QProgressBar { border: 0; border-radius: 2px; '
             'background-color: rgba(127, 127, 127, 70); }'
@@ -596,6 +611,7 @@ class DailyReportTab(CustomTab):
 
     def _fill_detail(self, index, row, dark):
         panel = QWidget(self.table)
+        panel.setMinimumHeight(120)
         outer = QVBoxLayout(panel)
         outer.setContentsMargins(14, 8, 14, 8)
         outer.setSpacing(6)
@@ -626,7 +642,7 @@ class DailyReportTab(CustomTab):
                         + (f"（{step.get('count', 0)}×{per}）" if per else '')) if stamina else self.tr('无体力消耗')
                 text = (f"• {step.get('name', '')}"
                         + (f" · {step.get('sub', '')}" if step.get('sub') else '')
-                        + f"  ×{step.get('count', 0)}    {cost}    {step.get('time', '')}")
+                        + f"  ×{step_run_count(step)}    {cost}    {step.get('time', '')}")
                 line = Label(text, 'body')
                 line.setStyleSheet('font-size: 11px; padding-left: 10px;')
                 left.addWidget(line)
@@ -647,7 +663,7 @@ class DailyReportTab(CustomTab):
         steps = [step for group in groups if isinstance(group, dict)
                  for step in (group.get('steps') or []) if isinstance(step, dict)]
         stamina_total = sum(int(step.get('stamina') or 0) for step in steps)
-        run_count = sum(int(step.get('count') or 0) for step in steps)
+        run_count = sum(step_run_count(step) for step in steps)
         status = str(row.get('status', ''))
         summary = (
             (self.tr('状态'), STATUS_LABELS.get(status, status or '—')),
@@ -679,12 +695,6 @@ class DailyReportTab(CustomTab):
         outer.addLayout(grid)
         self.table.setSpan(index, 0, 1, 8)
         self.table.setCellWidget(index, 0, panel)
-        step_count = sum(len(g.get('steps') or [])
-                         for g in groups if isinstance(g, dict))
-        right_height = 120 + 26 * max(
-            1, (min(6, len(_aggregate_rewards(groups))) + 1) // 2)
-        self.table.setRowHeight(index, max(
-            140, 50 + max(44 * step_count, right_height)))
 
     def _toggle_row(self, row, column):
         if self.table is None:
@@ -731,7 +741,7 @@ class DailyReportTab(CustomTab):
                                 STATUS_LABELS.get(str(row.get('status', '')),
                                                   str(row.get('status', ''))),
                                 group.get('name', ''), step.get('name', ''),
-                                step.get('count', 0), step.get('stamina', 0),
+                                step_run_count(step), step.get('stamina', 0),
                                 ' / '.join(str(x) for x in (step.get('reward') or [])),
                                 step.get('time', ''), row.get('finished_at', '')])
         except Exception:

@@ -38,8 +38,8 @@ from src.task.account.RuntimeTaskConfig import account_task_config
 from src.task.routine import RoutineCatalog as catalog
 from src.task.routine.RoutinePlans import (
     DEFAULT_PLAN_NAME, EDIT_PLANS, ENTRIES_BY_ID, NIGHTMARE_MODE_ALL, PLAN_SELECTOR,
-    RoutinePlanAccountStore, RoutinePlanStore, describe_params, is_scheduled_today,
-    nightmare_nest_runtime_config, normalize_items,
+    USE_ECHO_BOX_KEY, RoutinePlanAccountStore, RoutinePlanStore, describe_params,
+    is_scheduled_today, nightmare_nest_runtime_config, normalize_items,
 )
 from src.task.task_icons import task_icon
 
@@ -472,7 +472,7 @@ class RoutineTask(WWOneTimeTask, BaseCombatTask):
         self.log_info(self.tr('执行流水线步骤：{id} {params}').format(id=entry_id, params=params))
         if entry_id == 'claim_daily':
             daily = self.get_task_by_class(DailyTask)
-            daily.claim_daily()
+            daily.claim_daily_with_echo_box_topup(bool(params.get(USE_ECHO_BOX_KEY, False)))
             daily.claim_mail()
         elif entry_id == 'battle_pass':
             self.get_task_by_class(DailyTask).claim_battle_pass()

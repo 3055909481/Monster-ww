@@ -13,7 +13,8 @@ sys.path.insert(0, str(ROOT))
 from src.daily_report import (  # noqa: E402
     TASK_LABELS, DailyReportStore, empty_report, game_day, mask_account,
     probe_stamina, record_reward, record_stamina_spend, reset_probe,
-    set_routine_active, step_label, summarize, take_step_stamina, task_label,
+    set_routine_active, step_label, step_run_count, summarize,
+    take_step_stamina, task_label,
 )
 
 
@@ -64,6 +65,27 @@ class TestDailyReportStore(unittest.TestCase):
         self.assertEqual(step['count'], 1)
         self.assertEqual(step['stamina'], 0)
         self.assertEqual(step['reward'], ['星声', '贝币'])
+
+    def test_paid_step_without_spend_has_zero_runs(self):
+        """今日已打过、体力为 0 的副本不能再显示成 ×1。"""
+        store = DailyReportStore(self.folder)
+        store.record_step('tacet', {}, 0, account='A', status='success')
+        step = store.load()['accounts']['A']['groups'][0]['steps'][0]
+        self.assertEqual(step['count'], 0)
+        self.assertEqual(step_run_count(step), 0)
+        summary = summarize(store.load())
+        self.assertEqual(summary['stamina'], 0)
+        self.assertEqual(summary['step_runs'], 0)
+
+    def test_run_count_uses_stamina_not_stored_count(self):
+        """旧数据里伪造的 count=1 也要按体力重新折算。"""
+        step = {'name': '模拟领域', 'count': 1, 'stamina': 240, 'status': 'success'}
+        self.assertEqual(step_run_count(step), 6)
+        step = {'name': '无音清剿', 'count': 1, 'stamina': 0, 'status': 'success'}
+        self.assertEqual(step_run_count(step), 0)
+        step = {'name': '领取活跃度奖励 / 邮件', 'count': 1,
+                'stamina': 0, 'status': 'success'}
+        self.assertEqual(step_run_count(step), 1)
 
     def test_failed_step_has_no_reward(self):
         store = DailyReportStore(self.folder)

@@ -17,7 +17,11 @@ from PySide6.QtWidgets import (
 
 from Mon import og, TriggerTask
 from Mon.ui.qt.kit.buttons import Button
+from Mon.ui.qt.kit.labels import Label
+from Mon.ui.qt.kit.theme import theme
 from Mon.ui.qt.widget.CustomTab import CustomTab
+
+from src.gui.task_history import TaskHistory, capture_task
 
 
 def _value_text(value):
@@ -56,12 +60,33 @@ _ROW_HIGHLIGHT_LIGHT = QColor('#E8F1FB')
 def _status_colors(widget):
     """按控件当前主题返回状态色表和运行行高亮色。"""
     try:
-        window = widget.palette().color(QPalette.ColorRole.Window)
-        dark = window.lightness() < 128
+        dark = theme.is_dark()
     except Exception:
-        dark = True
+        try:
+            window = widget.palette().color(QPalette.ColorRole.Window)
+            dark = window.lightness() < 128
+        except Exception:
+            dark = True
     return (_STATUS_COLORS_DARK, _ROW_HIGHLIGHT_DARK) if dark else (
         _STATUS_COLORS_LIGHT, _ROW_HIGHLIGHT_LIGHT)
+
+
+HISTORY_STATUS_LABELS = {
+    'success': '全部成功', 'partial': '部分完成', 'failed': '失败', 'stopped': '已停止',
+}
+HISTORY_STATUS_COLORS_DARK = {
+    'success': '#97C459', 'partial': '#E3B341', 'failed': '#F09595', 'stopped': '#9A9A94',
+}
+HISTORY_STATUS_COLORS_LIGHT = {
+    'success': '#3B8A0B', 'partial': '#9A6A00', 'failed': '#C42B1C', 'stopped': '#7A7A7A',
+}
+STEP_STATUS_LABELS = {
+    'success': '成功', 'failed': '失败', 'skipped': '跳过',
+    'pending': '未执行', 'running': '执行中',
+}
+# 详情面板背景用主题色 token，避免写死深色导致浅色主题下文字不可见。
+DETAIL_BG_DARK = '#1D2024'
+DETAIL_BG_LIGHT = '#F5F6F8'
 
 
 def _flow_progress(task):
@@ -120,6 +145,11 @@ class TaskMonitorTab(CustomTab):
         self.manual_stop_all = None
         self.trigger_stop_all = None
         self.stop_button = None
+        # 手动任务结束快照：id(task)+start_time -> 已记录标记，避免重复入库。
+        self._history = TaskHistory()
+        self._recorded = set()
+        self._expanded_history = set()
+        self.history_table = None
         super().__init__()
         self.setObjectName('TaskMonitorTab')
         self.tr_name = self.tr('任务监控')
@@ -210,6 +240,29 @@ class TaskMonitorTab(CustomTab):
             flow_h.setSectionResizeMode(column, QHeaderView.ResizeMode.Fixed)
         flow_h.setSectionResizeMode(3, QHeaderView.ResizeMode.Stretch)
         layout.addWidget(self.flow_table, 2)
+
+        # 结束后的手动任务执行记录：点击行展开每一步成功/失败详情。
+        history_header = QHBoxLayout()
+        history_header.addWidget(Label(self.tr('执行历史'), 'strong', body))
+        history_header.addStretch(1)
+        self.clear_history_button = Button(self.tr('清空历史'), parent=body, size='small')
+        self.clear_history_button.clicked.connect(self._clear_history)
+        history_header.addWidget(self.clear_history_button)
+        layout.addLayout(history_header)
+        self.history_table = QTableWidget(body)
+        self.history_table.setColumnCount(7)
+        self.history_table.setHorizontalHeaderLabels([
+            self.tr('任务'), self.tr('状态'), self.tr('步骤'), self.tr('账号'),
+            self.tr('耗时'), self.tr('结束时间'), self.tr('操作'),
+        ])
+        self.history_table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
+        self.history_table.verticalHeader().setVisible(False)
+        hist_h = self.history_table.horizontalHeader()
+        for column, width in ((0, 230), (1, 92), (2, 120), (3, 130), (4, 88), (5, 110), (6, 76)):
+            self.history_table.setColumnWidth(column, width)
+            hist_h.setSectionResizeMode(column, QHeaderView.ResizeMode.Fixed)
+        self.history_table.clicked.connect(self._on_history_clicked)
+        layout.addWidget(self.history_table, 2)
 
         self.add_widget(body)
         self._refresh()
@@ -306,13 +359,158 @@ class TaskMonitorTab(CustomTab):
         trigger = [task for task in tasks if self._is_trigger(task)]
         manual = [task for task in tasks if not self._is_trigger(task)]
         now = time.time()
+        self._capture_finished(now)
         self._fill(self.trigger_table, trigger, current, now)
         self._fill(self.manual_table, manual, current, now)
         self._fill_flow(manual, current)
+        self._fill_history()
         has_tasks = bool(tasks)
         self.stop_button.setEnabled(has_tasks)
         self.trigger_stop_all.setEnabled(bool(trigger))
         self.manual_stop_all.setEnabled(bool(manual))
+
+    def _capture_finished(self, now):
+        """任务结束后从全量一次性任务抓取快照；用 id+start_time 去重。
+
+        手动任务结束后会被 disable 并从可见列表移除，但对象仍留在 executor，
+        info 里的步骤状态还在。逐轮扫描所有一次性任务，对已停止且未记录的
+        任务抓一次快照，覆盖正常完成、异常失败和手动停止三种情况。
+        """
+        if self.executor is None:
+            return
+        try:
+            tasks = list(getattr(self.executor, 'onetime_tasks', []) or [])
+        except Exception:
+            return
+        for task in tasks:
+            if self._is_trigger(task):
+                continue
+            started = float(getattr(task, 'start_time', 0) or 0)
+            if not started or getattr(task, 'running', False):
+                continue
+            key = (id(task), started)
+            if key in self._recorded:
+                continue
+            record = capture_task(task, now)
+            if record and self._history.add(record):
+                self._recorded.add(key)
+
+    def _clear_history(self):
+        self._history.clear()
+        self._recorded.clear()
+        self._expanded_history.clear()
+        self._fill_history()
+
+    def _on_history_clicked(self, index):
+        table = self.history_table
+        if table is None:
+            return
+        rows = self._history.all()
+        visual = index.row()
+        # 详情行本身点击不处理；只切换其上方记录行的展开状态。
+        ordinal = 0
+        target = None
+        for record in rows:
+            if ordinal == visual:
+                target = record
+                break
+            ordinal += 1 + (1 if str(record.get('key')) in self._expanded_history else 0)
+        if target is None:
+            return
+        key = str(target.get('key'))
+        if key in self._expanded_history:
+            self._expanded_history.discard(key)
+        else:
+            self._expanded_history.add(key)
+        self._fill_history()
+
+    def _fill_history(self):
+        """填充执行历史表：每条记录一行，展开时插入跨列详情行。
+
+        与统计页同样在重建前 clearSpans()，并让 Qt 按内容测量行高，避免
+        折叠后遗留 span 落到普通行导致控件横跨表格、相互重叠。
+        """
+        if self.history_table is None:
+            return
+        table = self.history_table
+        colors, _ = _status_colors(table)
+        table.clearSpans()
+        rows = self._history.all()
+        visible_keys = {str(record.get('key')) for record in rows}
+        self._expanded_history &= visible_keys
+        total = sum(1 + (1 if str(r.get('key')) in self._expanded_history else 0)
+                    for r in rows)
+        table.setRowCount(total)
+        target = 0
+        for record in rows:
+            self._fill_history_row(target, record, colors)
+            table.resizeRowToContents(target)
+            table.setRowHeight(target, table.rowHeight(target) + 8)
+            target += 1
+            key = str(record.get('key'))
+            if key in self._expanded_history:
+                self._fill_history_detail(target, record)
+                table.resizeRowToContents(target)
+                table.setRowHeight(target, table.rowHeight(target) + 8)
+                target += 1
+
+    def _fill_history_row(self, row, record, colors):
+        table = self.history_table
+        status = str(record.get('status', ''))
+        steps = f"{record.get('ok', 0)}✓ / {record.get('fail', 0)}✕"
+        values = [
+            str(record.get('name', '')),
+            HISTORY_STATUS_LABELS.get(status, status),
+            steps,
+            str(record.get('account', '') or '—'),
+            str(record.get('elapsed', '')),
+            str(record.get('end', '') and time.strftime('%H:%M', time.localtime(record['end'])) or '—'),
+            self.tr('详情' if str(record.get('key')) not in self._expanded_history else '收起'),
+        ]
+        for column, value in enumerate(values):
+            item = table.item(row, column)
+            if item is None:
+                item = QTableWidgetItem()
+                table.setItem(row, column, item)
+            if item.text() != value:
+                item.setText(value)
+            if column == 1:
+                color = (HISTORY_STATUS_COLORS_DARK if theme.is_dark()
+                         else HISTORY_STATUS_COLORS_LIGHT).get(status)
+                if color:
+                    item.setForeground(QBrush(QColor(color)))
+
+    def _fill_history_detail(self, row, record):
+        """跨 7 列显示每一步的状态与错误信息。"""
+        table = self.history_table
+        panel = QWidget(table)
+        layout = QVBoxLayout(panel)
+        layout.setContentsMargins(12, 8, 12, 8)
+        layout.setSpacing(4)
+        steps = record.get('steps') or []
+        summary = self.tr('共 {total} 步 · 成功 {ok} · 失败 {fail} · 未执行 {skip}').format(
+            total=len(steps), ok=record.get('ok', 0), fail=record.get('fail', 0),
+            skip=record.get('skip', 0))
+        layout.addWidget(Label(summary, 'strong', panel))
+        colors, _ = _status_colors(table)
+        for index, step in enumerate(steps, 1):
+            status = str(step.get('status', ''))
+            label = f"{index:02d}  {step.get('label', '')}"
+            line = QHBoxLayout()
+            line.addWidget(Label(label, 'body', panel), 1)
+            state = Label(STEP_STATUS_LABELS.get(status, status), 'caption', panel)
+            color = colors.get(status)
+            if color:
+                state.setStyleSheet(f'color:{color};')
+            line.addWidget(state)
+            layout.addLayout(line)
+            error = str(step.get('error', '') or '')
+            if status == 'failed' and error:
+                err = Label(error, 'caption', panel)
+                err.setStyleSheet(f'color:{colors.get("failed", "#F09595")};')
+                layout.addWidget(err)
+        table.setSpan(row, 0, 1, 7)
+        table.setCellWidget(row, 0, panel)
 
     def _fill_flow(self, manual_tasks, current):
         """填充工作流步骤进度；没有工作流任务时隐藏面板。"""

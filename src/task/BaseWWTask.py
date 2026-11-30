@@ -660,14 +660,20 @@ class BaseWWTask(BaseTask):
         except Exception:
             pass
 
-    def use_stamina(self, once=60, must_use=0):
+    def use_stamina(self, once=60, must_use=0, force_single=False):
+        """选择单倍/双倍领取；force_single 用于只剩最后一次时避免次数超额。
+
+        按次数的副本（如模拟领域 3 次）若最后一次仍双倍领取，会一次记 2 次
+        导致实际跑出 4 次；调用方按剩余次数传 force_single 强制单倍收尾。
+        默认 False 保持原行为，不影响日常体力模式与不限次数场景。
+        """
         self.sleep(1)
         current, back_up, total = self.get_stamina()
-        if current >= once * 2:
+        if not force_single and current >= once * 2:
             used = once * 2
             use_double = True
             logger.info(f"当前体力大于等于双倍, {current} >= {once * 2}")
-        elif must_use > once and total >= once * 2:
+        elif not force_single and must_use > once and total >= once * 2:
             used = once * 2
             use_double = True
             logger.info(f"当前加备用大于日常剩余所需, 使用双倍, {must_use} >= {once} and {total} >= {once * 2}")

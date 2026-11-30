@@ -29,6 +29,9 @@ NIGHTMARE_MODE_CAPTURE = '仅补日常声骸'
 NIGHTMARE_MODES = (NIGHTMARE_MODE_ALL, NIGHTMARE_MODE_CAPTURE)
 NIGHTMARE_TARGETS = ('Nightmare Purification', 'Tacet Discord Nest')
 
+# claim_daily 步骤的开关：活跃度不足时先用声骸箱补齐再领取。
+USE_ECHO_BOX_KEY = '活跃度不足时使用声骸箱'
+
 WEEKDAYS = ['周一', '周二', '周三', '周四', '周五', '周六', '周日']
 ANY_DAY = '不限制'
 RUN_DAYS_KEY = '运行日'
@@ -164,7 +167,10 @@ def _build_entries():
     days_default, days_desc, days_type = _run_days_schema()
     entries = [
         RoutineEntry('claim_daily', '领取活跃度奖励 / 邮件', '奖励',
-                     {}, {}, {},
+                     {USE_ECHO_BOX_KEY: False},
+                     {USE_ECHO_BOX_KEY:
+                      '领取活跃度奖励时若活跃度不足，用一个声骸箱完成活跃度任务后重新尝试领取。'},
+                     {USE_ECHO_BOX_KEY: {}},
                      description='领取每日活跃度宝箱，并清空邮箱奖励；不消耗体力。',
                      icon='bell'),
         RoutineEntry('battle_pass', '领取先约电台经验与等级奖励', '奖励',
@@ -256,7 +262,8 @@ ENTRIES_BY_ID = {entry.task_id: entry for entry in ENTRIES}
 def default_items():
     """A reasonable first-run plan: rewards first, then stamina until empty."""
     return [
-        {'id': 'claim_daily', 'enabled': True, 'params': {}},
+        {'id': 'claim_daily', 'enabled': True,
+         'params': deepcopy(ENTRIES_BY_ID['claim_daily'].default_config)},
         {'id': 'battle_pass', 'enabled': True, 'params': {}},
         {'id': 'weekly_garden', 'enabled': True, 'params': {}},
         {'id': 'weekly_boss', 'enabled': False,

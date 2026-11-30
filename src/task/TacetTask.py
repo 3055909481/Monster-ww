@@ -172,7 +172,11 @@ class TacetTask(WWOneTimeTask, BaseCombatTask):
                     self.ensure_main(time_out=120)
                     self.realm_entry_at_heal_point = False
                     break
-                can_continue, used = self.use_stamina(once=self.stamina_once, must_use=must_use)
+                # 只剩最后一次时单倍领取，避免双倍一次记 2 次导致次数超额。
+                remaining_runs = max_runs - runs if max_runs else 0
+                force_single = bool(max_runs and remaining_runs <= 1)
+                can_continue, used = self.use_stamina(once=self.stamina_once, must_use=must_use,
+                                                      force_single=force_single)
                 self.info_incr('used stamina', used)
                 self.report_stamina_used(used)
                 self.sleep(4)

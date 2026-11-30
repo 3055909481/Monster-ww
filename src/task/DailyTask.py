@@ -211,6 +211,69 @@ class DailyTask(EchoBoxMixin, WWOneTimeTask, BaseCombatTask):
             self.screenshot('DailyEcho_return_failed')
         return completed
 
+    def claim_activity_points(self):
+        """领取每日面板上已完成任务的活跃度点数，使活跃度数值到账。
+
+        与 claim_daily 中相同：打开面板后若首项没有「前往」按钮（说明任务已完成、
+        显示「领取」），就点击领取。开箱完成声骸任务后再次调用，可让 +20 活跃度
+        到账后再判断。返回本次是否点到领取。
+        """
+        try:
+            self.openF2Book('gray_book_quest')
+            if not self.find_one('boss_proceed', box=self.box_of_screen(0.803, 0.189, 0.960, 0.312)):
+                self.log_info(self.tr('no_boss_proceed, click claim activity points'))
+                self.click(0.885, 0.250, after_sleep=2)
+                return True
+        except TaskDisabledException:
+            raise
+        except Exception as error:
+            self.log_error(self.tr('Could not claim daily activity points: {error}').format(error=error))
+        return False
+
+    def claim_daily_with_echo_box_topup(self, use_echo_box=False):
+        """领取活跃度奖励；开关开启且活跃度不足时先用声骸箱补齐再领取。
+
+        供日常一条龙的领取步骤调用。先领取已完成任务的任务活跃度，再判断数值，
+        避免把「已完成但未领取」的活跃度误判为不足。开箱完成任务后再次领取活跃度
+        并重新判断。读取失败、无箱子或开箱异常都会降级为原样的领取动作。
+        """
+        if not use_echo_box:
+            self.claim_daily()
+            return False
+        used = False
+        try:
+            self._echo_box_step(self.tr('Claiming daily activity before checking rewards'))
+            self.claim_activity_points()
+            points = self._wait_for_daily_points()
+            if points is None:
+                self.log_info(self.tr('Could not read daily activity. Claiming rewards without an Echo box.'))
+            elif points < 100:
+                self.ensure_main()
+                if self.use_one_echo_box():
+                    used = True
+                    self.ensure_main()
+                    self.log_info(self.tr('Claiming activity from the Echo box task before checking again'))
+                    self.claim_activity_points()
+                    points = self._wait_for_daily_points()
+                    if points is not None and points >= 100:
+                        self.log_info(self.tr('Daily activity is full after using one Echo box'))
+                    else:
+                        self.log_info(self.tr('Daily activity is still below 100 after using one Echo box'))
+        except TaskDisabledException:
+            raise
+        except Exception as error:
+            self.log_error(self.tr('Echo box top-up before claim failed; claiming rewards anyway: {error}').format(
+                error=error))
+            self.screenshot('DailyEcho_topup_failed')
+            try:
+                self.ensure_main()
+            except TaskDisabledException:
+                raise
+            except Exception:
+                pass
+        self.claim_daily()
+        return used
+
     def validate_additional_tasks(self):
         additional_tasks = self.config.get(ADDITIONAL_TASKS) or []
         if TELEPORT_AND_FARM_4C_ECHO in additional_tasks:
