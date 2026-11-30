@@ -249,6 +249,15 @@ class TestSourceGuards(unittest.TestCase):
         self.assertIn('client may be a different server', source)
         self.assertIn('Global Client Path', source)
 
+    def test_daily_report_kpi_styles_scoped(self):
+        """QLabel 继承自 QFrame；卡片样式必须限定 objectName，不能漏到子标签。"""
+        source = Path('src/gui/DailyReportTab.py').read_text(encoding='utf-8')
+        self.assertIn('from Mon.ui.qt.kit.theme import theme', source)
+        self.assertIn("card.setObjectName('kpi_card')", source)
+        self.assertIn('QFrame#kpi_card', source)
+        self.assertNotIn('QFrame { background-color: palette(alternate-base)', source)
+        self.assertIn('self.search.setMinimumWidth(220)', source)
+
     def test_account_resolved_by_feature_for_direct_runs(self):
         """直接运行（未指定账号）时从游戏内特征码定位账号并归属统计。"""
         routine = Path('src/task/RoutineTask.py').read_text(encoding='utf-8')

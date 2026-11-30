@@ -17,6 +17,7 @@ from PySide6.QtWidgets import (
 
 from Mon.ui.qt.widget.CustomTab import CustomTab
 from Mon.ui.qt.kit.buttons import Button
+from Mon.ui.qt.kit.theme import theme
 
 from src.daily_report import DailyReportStore, empty_report, summarize
 
@@ -44,11 +45,21 @@ REWARD_COLORS = {
 }
 
 
-def _dark(widget):
+def _dark(widget=None):
+    # Theme tokens are authoritative: offline builds can carry a light QPalette
+    # while the kit stylesheet paints a dark surface, which used to make
+    # palette(text)-based labels almost invisible there.
     try:
-        return widget.palette().color(QPalette.ColorRole.Window).lightness() < 128
+        return theme.is_dark()
     except Exception:
-        return True
+        try:
+            return widget.palette().color(QPalette.ColorRole.Window).lightness() < 128
+        except Exception:
+            return True
+
+
+def _text(color='text'):
+    return theme.color(color).name()
 
 
 def _status_color(status, dark):
@@ -110,13 +121,17 @@ class DailyReportTab(CustomTab):
     # ------------------------------------------------------------------ build
     def _kpi_card(self, parent, label, value, foot, color):
         card = QFrame(parent)
+        # QLabel inherits QFrame. A bare QFrame selector leaks this border onto
+        # every label inside the card, so scope it to the card's objectName.
+        card.setObjectName('kpi_card')
         card.setStyleSheet(
-            'QFrame { background-color: palette(alternate-base); '
-            'border: 1px solid palette(mid); border-radius: 10px; }')
+            'QFrame#kpi_card { background-color: %s; '
+            'border: 1px solid %s; border-radius: 10px; }'
+            % (_text('surface_alt'), _text('border')))
         layout = QVBoxLayout(card)
         layout.setContentsMargins(14, 12, 14, 12)
         head = QLabel(label, card)
-        head.setStyleSheet(f'color: palette(text); font-size: 12px;')
+        head.setStyleSheet(f'color: {_text()}; font-size: 12px;')
         dot = QLabel('●', card)
         dot.setStyleSheet(f'color: {color}; font-size: 9px;')
         head_row = QHBoxLayout()
@@ -130,7 +145,7 @@ class DailyReportTab(CustomTab):
         layout.addWidget(val)
         foot_label = QLabel(foot, card)
         foot_label.setObjectName('kpi_foot')
-        foot_label.setStyleSheet('color: palette(mid-text); font-size: 11px;')
+        foot_label.setStyleSheet(f'color: {_text("text_secondary")}; font-size: 11px;')
         layout.addWidget(foot_label)
         return card
 
@@ -138,10 +153,12 @@ class DailyReportTab(CustomTab):
         body = QWidget(self.view)
         layout = QVBoxLayout(body)
         layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(12)
 
         header = QHBoxLayout()
         self.title_label = QLabel(self.tr('每日执行统计 · 最新游戏日'), body)
-        self.title_label.setStyleSheet('font-size: 15px; font-weight: 600;')
+        self.title_label.setStyleSheet(
+            f'color: {_text()}; font-size: 15px; font-weight: 600;')
         header.addWidget(self.title_label)
         header.addStretch(1)
         self.refresh_btn = Button(self.tr('刷新'), icon='refresh', parent=body)
@@ -166,18 +183,20 @@ class DailyReportTab(CustomTab):
         toolbar = QHBoxLayout()
         self.search = QLineEdit(body)
         self.search.setPlaceholderText(self.tr('搜索账号…'))
+        self.search.setMinimumWidth(220)
         self.search.textChanged.connect(lambda: self._refresh())
-        toolbar.addWidget(self.search)
+        toolbar.addWidget(self.search, 1)
         self.server_filter = QComboBox(body)
+        self.server_filter.setMinimumWidth(110)
         self.server_filter.addItems(['', self.tr('国服'), self.tr('国际服')])
         self.server_filter.currentIndexChanged.connect(lambda: self._refresh())
         toolbar.addWidget(self.server_filter)
         self.status_filter = QComboBox(body)
+        self.status_filter.setMinimumWidth(110)
         self.status_filter.addItems([
             '', self.tr('成功'), self.tr('失败'), self.tr('部分完成')])
         self.status_filter.currentIndexChanged.connect(lambda: self._refresh())
         toolbar.addWidget(self.status_filter)
-        toolbar.addStretch(1)
         layout.addLayout(toolbar)
 
         self.table = QTableWidget(body)
@@ -346,7 +365,7 @@ class DailyReportTab(CustomTab):
             task_layout.addWidget(group_widget)
         if not groups:
             empty_label = QLabel(self.tr('未执行'))
-            empty_label.setStyleSheet('color: palette(mid-text);')
+            empty_label.setStyleSheet(f'color: {_text("text_secondary")};')
             task_layout.addWidget(empty_label)
         task_layout.addStretch(1)
         self.table.setCellWidget(index, 3, task_cell)
@@ -361,7 +380,7 @@ class DailyReportTab(CustomTab):
         reward_layout.addStretch(1)
         if not reward_names:
             none_label = QLabel('—')
-            none_label.setStyleSheet('color: palette(mid-text);')
+            none_label.setStyleSheet(f'color: {_text("text_secondary")};')
             reward_layout.addWidget(none_label)
         self.table.setCellWidget(index, 5, reward_widget)
 
@@ -372,7 +391,7 @@ class DailyReportTab(CustomTab):
         groups = row.get('groups') or []
         if not groups:
             label = QLabel(self.tr('当日未执行任何任务'))
-            label.setStyleSheet('color: palette(mid-text);')
+            label.setStyleSheet(f'color: {_text("text_secondary")};')
             layout.addWidget(label)
         for group in groups:
             if not isinstance(group, dict):
@@ -394,7 +413,8 @@ class DailyReportTab(CustomTab):
                         + (f" · {step.get('sub', '')}" if step.get('sub') else '')
                         + f"  ×{step.get('count', 0)}    {cost}    {step.get('time', '')}")
                 line = QLabel(text)
-                line.setStyleSheet('font-size: 11px; color: palette(text); padding-left: 10px;')
+                line.setStyleSheet(
+                    f'font-size: 11px; color: {_text()}; padding-left: 10px;')
                 layout.addWidget(line)
                 rewards = step.get('reward') or []
                 if rewards:
