@@ -48,7 +48,8 @@ class TestTacetDeathReentry(unittest.TestCase):
         task.get_stamina = lambda: (120, 0, 120)
         task.teleport_to_tacet = lambda index: task.teleports.append(index)
         task.has_claim_stamina = lambda: True
-        task.use_stamina = lambda once, must_use: (False, once)
+        # use_stamina 增加了 force_single 参数，mock 用 **kwargs 兼容旧/新调用
+        task.use_stamina = lambda once, must_use, **kwargs: (False, once)
         task.log_info = lambda message, **kwargs: task.logs.append(message)
         task.log_warning = lambda message, **kwargs: task.logs.append(message)
         task.realm_entry_at_heal_point = False

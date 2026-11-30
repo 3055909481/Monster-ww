@@ -145,7 +145,7 @@ class TestFixedStaminaCost(unittest.TestCase):
         task.teleport_to_tacet = noop
         task.clear_tacet_and_reach_reward = noop
         task.has_claim_stamina = lambda: True
-        task.use_stamina = lambda once, must_use: calls.append((once, must_use)) or (False, once)
+        task.use_stamina = lambda once, must_use, **kwargs: calls.append((once, must_use)) or (False, once)
         task.log_info = noop
         task.log_warning = noop
         task.realm_entry_at_heal_point = False
@@ -182,7 +182,7 @@ class TestFixedStaminaCost(unittest.TestCase):
             setattr(task, name, noop)
         task.get_stamina = lambda: (160, 0, 160)
         task.has_claim_stamina = lambda: True
-        task.use_stamina = lambda once, must_use: (True, once * 2)
+        task.use_stamina = lambda once, must_use, **kwargs: (True, once * 2)
         task.log_info = lambda message, **kwargs: logs.append(message)
         task.log_warning = noop
         task.rechallenge_tacet = noop
