@@ -7,12 +7,15 @@ Registered as a custom tab so the framework itself is untouched.
 """
 
 import csv
+import re
+from datetime import datetime
 
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QBrush, QColor, QPalette
 from PySide6.QtWidgets import (
-    QComboBox, QFileDialog, QHBoxLayout, QHeaderView, QLabel,
-    QLineEdit, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget,
+    QComboBox, QFileDialog, QGridLayout, QHBoxLayout, QHeaderView, QLabel,
+    QLineEdit, QProgressBar, QPushButton, QTableWidget, QTableWidgetItem,
+    QVBoxLayout, QWidget,
 )
 
 from Mon.ui.qt.widget.CustomTab import CustomTab
@@ -74,15 +77,97 @@ def _status_color(status, dark):
     return table.get(status, '#9A9A94')
 
 
+def _finish_time(value):
+    """ISO timestamp -> HH:MM; the old [-8:] slicing showed '+08:00' tails."""
+    text = str(value or '')
+    try:
+        return datetime.fromisoformat(text).strftime('%H:%M')
+    except Exception:
+        tail = text.split('T')[-1][:5]
+        return tail or '—'
+
+
+def _pill_text_color(color, dark):
+    """Keep tag text readable on both themes: darken accents on light surfaces."""
+    if dark:
+        return color
+    c = QColor(color)
+    return QColor(max(0, int(c.red() * 0.62)),
+                  max(0, int(c.green() * 0.62)),
+                  max(0, int(c.blue() * 0.62))).name()
+
+
 def _pill(text, color, dark):
-    """Return a small colored QLabel (pill), used for step/reward tags."""
-    label = QLabel(text)
-    label.setContentsMargins(5, 1, 5, 1)
-    alpha = '22' if dark else '30'
+    """Return a small colored QLabel (pill) with readable text on its tint."""
+    c = QColor(color)
+    label = Label(str(text), 'body')
+    # Qt reads #RRGGBBAA as AARRGGBB, so appending alpha used to change the
+    # hue of the fill and made the label text nearly invisible. Use rgba().
     label.setStyleSheet(
-        f'QLabel {{ background-color: {color}{alpha}; color: {color}; '
-        f'border-radius: 4px; padding: 2px 5px; font-size: 11px; }}')
+        'QLabel { background-color: rgba(%d, %d, %d, %d); color: %s; '
+        'border-radius: 4px; padding: 2px 6px; font-size: 11px; }'
+        % (c.red(), c.green(), c.blue(), 48 if dark else 62,
+           _pill_text_color(color, dark)))
     return label
+
+
+def _tag_grid(parent, tags, dark, columns=2, limit=9):
+    """Lay coloured tags out in a fixed-column grid.
+
+    One long QHBoxLayout squeezes Chinese labels into unreadable slivers (the
+    earlier misalignment); a grid wraps them deterministically instead.
+    """
+    tags = list(tags)
+    holder = QWidget(parent)
+    grid = QGridLayout(holder)
+    grid.setContentsMargins(2, 2, 2, 2)
+    grid.setSpacing(4)
+    grid.setAlignment(Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignLeft)
+    shown = tags[:limit]
+    for index, (text, color) in enumerate(shown):
+        grid.addWidget(_pill(text, color, dark), index // columns, index % columns)
+    extra = len(tags) - len(shown)
+    if extra > 0:
+        grid.addWidget(Label('+%d' % extra, 'caption'),
+                       (len(shown) + columns - 1) // columns, 0)
+    return holder
+
+
+REWARD_QTY_RE = re.compile(r'^(.*?)\s*[×x]\s*(\d+)$')
+STAMINA_DAY_CAP = 300
+
+
+def _aggregate_rewards(groups):
+    """Aggregate rewards into ``name × total`` in first-seen order.
+
+    Stored rewards are either a bare category (e.g. ``声骸``) or an explicit
+    ``name×qty`` string. The latter already carries the step's total, while a
+    bare category is counted once per successful run so multi-run steps show a
+    meaningful quantity instead of a single tag.
+    """
+    totals, order = {}, []
+    for group in (groups or []):
+        if not isinstance(group, dict):
+            continue
+        for step in (group.get('steps') or []):
+            if not isinstance(step, dict) or step.get('status') == 'failed':
+                continue
+            try:
+                runs = max(1, int(step.get('count') or 1))
+            except (TypeError, ValueError):
+                runs = 1
+            for reward in (step.get('reward') or []):
+                text = str(reward)
+                match = REWARD_QTY_RE.match(text)
+                name = match.group(1) if match else text
+                qty = int(match.group(2)) if match else runs
+                if qty <= 0:
+                    continue
+                if name not in totals:
+                    totals[name] = 0
+                    order.append(name)
+                totals[name] += qty
+    return [(name, totals[name]) for name in order]
 
 
 class DailyReportTab(CustomTab):
@@ -94,7 +179,14 @@ class DailyReportTab(CustomTab):
         self._executor = None
         self._report = empty_report()
         self._expanded = set()
+        self._dates = []
+        self._date_idx = 0
         self.table = None
+        self.row_count_label = None
+        self.date_label = None
+        self.latest_badge = None
+        self.prev_date_btn = None
+        self.next_date_btn = None
         super().__init__()
         self.setObjectName('DailyReportTab')
         self.tr_name = self.tr('每日执行统计')
@@ -146,6 +238,7 @@ class DailyReportTab(CustomTab):
         layout.addLayout(head_row)
         val = Label(str(value), 'display', card)
         val.setObjectName('kpi_value')
+        val.setTextFormat(Qt.TextFormat.RichText)
         val.setStyleSheet(f'color: {color}; font-size: 24px; font-weight: 700;')
         layout.addWidget(val)
         foot_label = Label(foot, 'secondary', card)
@@ -160,9 +253,39 @@ class DailyReportTab(CustomTab):
         layout.setSpacing(12)
 
         header = QHBoxLayout()
-        self.title_label = Label(self.tr('每日执行统计 · 最新游戏日'), 'subtitle', body)
-        header.addWidget(self.title_label)
-        header.addStretch(1)
+        heading = QVBoxLayout()
+        heading.setSpacing(2)
+        self.title_label = Label(self.tr('账号每日执行统计'), 'title', body)
+        heading.addWidget(self.title_label)
+        heading.addWidget(Label(
+            self.tr('可切换游戏日 · 默认最新 · 执行任务按「任务组 → 子条目 ×次数」两级展开'),
+            'caption', body))
+        header.addLayout(heading, 1)
+
+        datebar = QHBoxLayout()
+        datebar.setSpacing(0)
+        self.prev_date_btn = QPushButton('‹', body)
+        self.prev_date_btn.setFixedWidth(30)
+        self.prev_date_btn.setToolTip(self.tr('前一天'))
+        self.prev_date_btn.clicked.connect(self._date_prev)
+        datebar.addWidget(self.prev_date_btn)
+        date_box = QHBoxLayout()
+        date_box.setContentsMargins(8, 0, 8, 0)
+        self.date_label = Label('', 'strong', body)
+        date_box.addWidget(self.date_label)
+        self.latest_badge = Label(self.tr('最新'), 'caption', body)
+        self.latest_badge.setStyleSheet(
+            'background-color: #5B9DFF; color: #FFFFFF; border-radius: 6px; '
+            'padding: 1px 5px; font-size: 9px; font-weight: 700;')
+        date_box.addWidget(self.latest_badge)
+        datebar.addLayout(date_box)
+        self.next_date_btn = QPushButton('›', body)
+        self.next_date_btn.setFixedWidth(30)
+        self.next_date_btn.setToolTip(self.tr('后一天'))
+        self.next_date_btn.clicked.connect(self._date_next)
+        datebar.addWidget(self.next_date_btn)
+        header.addLayout(datebar)
+
         self.refresh_btn = Button(self.tr('刷新'), icon='refresh', parent=body)
         self.refresh_btn.clicked.connect(self._manual_refresh)
         header.addWidget(self.refresh_btn)
@@ -183,6 +306,10 @@ class DailyReportTab(CustomTab):
         layout.addLayout(self.kpi_row)
 
         toolbar = QHBoxLayout()
+        toolbar.addWidget(Label(self.tr('执行明细'), 'strong', body))
+        self.row_count_label = Label('', 'secondary', body)
+        toolbar.addWidget(self.row_count_label)
+        toolbar.addStretch(1)
         self.search = QLineEdit(body)
         self.search.setPlaceholderText(self.tr('搜索账号…'))
         self.search.setMinimumWidth(220)
@@ -190,13 +317,14 @@ class DailyReportTab(CustomTab):
         toolbar.addWidget(self.search, 1)
         self.server_filter = QComboBox(body)
         self.server_filter.setMinimumWidth(110)
-        self.server_filter.addItems(['', self.tr('国服'), self.tr('国际服')])
+        self.server_filter.addItems([
+            self.tr('全部区服'), self.tr('国服'), self.tr('国际服')])
         self.server_filter.currentIndexChanged.connect(lambda: self._refresh())
         toolbar.addWidget(self.server_filter)
         self.status_filter = QComboBox(body)
         self.status_filter.setMinimumWidth(110)
         self.status_filter.addItems([
-            '', self.tr('成功'), self.tr('失败'), self.tr('部分完成')])
+            self.tr('全部状态'), self.tr('成功'), self.tr('失败'), self.tr('部分完成')])
         self.status_filter.currentIndexChanged.connect(lambda: self._refresh())
         toolbar.addWidget(self.status_filter)
         layout.addLayout(toolbar)
@@ -220,6 +348,9 @@ class DailyReportTab(CustomTab):
         self.table.setColumnWidth(5, 210)
         self.table.cellClicked.connect(self._toggle_row)
         layout.addWidget(self.table, 1)
+        layout.addWidget(Label(
+            self.tr('数据统计截止到所选游戏日 23:59 · 点击任意行展开子条目级明细（次数 / 体力 / 奖励）'),
+            'caption', body))
 
         self.add_widget(body)
         self.timer.timeout.connect(self._refresh)
@@ -229,7 +360,9 @@ class DailyReportTab(CustomTab):
     def _rows(self):
         rows = []
         query = (self.search.text() if self.search else '').strip().lower()
-        server = self.server_filter.currentText() if self.server_filter else ''
+        server_index = self.server_filter.currentIndex() if self.server_filter else 0
+        server = (self.server_filter.itemText(server_index)
+                  if self.server_filter and server_index else '')
         status = self.status_filter.currentIndex() if self.status_filter else 0
         status_key = {1: 'success', 2: 'failed', 3: 'partial'}.get(status)
         for row in (self._report.get('accounts') or {}).values():
@@ -250,15 +383,50 @@ class DailyReportTab(CustomTab):
         if self.table is None or self.executor is None:
             return
         try:
-            folder = self.executor.config_folder
-            self._report = DailyReportStore(folder).load()
+            store = DailyReportStore(self.executor.config_folder)
+            self._dates = store.available_dates()
+            if self._date_idx >= len(self._dates):
+                self._date_idx = 0
+            day = self._dates[self._date_idx] if self._dates else None
+            self._report = store.load_date(day) if day else empty_report()
         except Exception:
+            self._dates = []
             self._report = empty_report()
-        self._render_kpis(self._rows())
-        self._render_table(self._rows())
+        self._render_date_bar()
+        rows = self._rows()
+        if self.row_count_label is not None:
+            self.row_count_label.setText(
+                self.tr('共 {n} 个账号').format(n=len(rows)))
+        self._render_kpis(rows)
+        self._render_table(rows)
 
     def _manual_refresh(self):
+        self._expanded.clear()
         self._refresh()
+
+    def _render_date_bar(self):
+        if self.date_label is None:
+            return
+        day = self._dates[self._date_idx] if self._dates else ''
+        self.date_label.setText(day or self.tr('暂无数据'))
+        if self.latest_badge is not None:
+            self.latest_badge.setVisible(self._date_idx == 0 and bool(self._dates))
+        if self.prev_date_btn is not None:
+            self.prev_date_btn.setEnabled(self._date_idx < len(self._dates) - 1)
+        if self.next_date_btn is not None:
+            self.next_date_btn.setEnabled(self._date_idx > 0)
+
+    def _date_prev(self):
+        if self._date_idx < len(self._dates) - 1:
+            self._date_idx += 1
+            self._expanded.clear()
+            self._refresh()
+
+    def _date_next(self):
+        if self._date_idx > 0:
+            self._date_idx -= 1
+            self._expanded.clear()
+            self._refresh()
 
     def _render_kpis(self, rows):
         total = len(rows)
@@ -277,6 +445,10 @@ class DailyReportTab(CustomTab):
                         step_runs += int(step.get('count') or 0)
         values = {'total': total, 'success': success,
                   'stamina': stamina, 'step_runs': step_runs}
+        units = {
+            'total': self.tr('个'), 'success': f'/ {total}',
+            'stamina': self.tr('点'), 'step_runs': self.tr('次'),
+        }
         foots = {
             'total': self.tr('含全部区服'),
             'success': self.tr('失败 {n}').format(n=sum(
@@ -292,7 +464,9 @@ class DailyReportTab(CustomTab):
             value_label = card.findChild(QLabel, 'kpi_value')
             foot_label = card.findChild(QLabel, 'kpi_foot')
             if value_label is not None:
-                value_label.setText(str(values.get(key, 0)))
+                value_label.setText(
+                    f'{values.get(key, 0)}<span style="font-size:12px;'
+                    f'font-weight:500;"> {units.get(key, "")}</span>')
             if foot_label is not None:
                 foot_label.setText(foots.get(key, ''))
 
@@ -305,26 +479,39 @@ class DailyReportTab(CustomTab):
                          for r in rows)
         self.table.setRowCount(total_rows)
         target = 0
-        for row in rows:
+        for ordinal, row in enumerate(rows, 1):
             key = str(row.get('account', ''))
-            self._fill_row(target, row, dark)
+            self._fill_row(target, row, dark, ordinal)
+            groups = row.get('groups') or []
+            # The task/reward tags wrap into grids, so row height must follow
+            # the number of wrapped rows instead of just the group count.
+            group_height = sum(
+                22 + 26 * max(1, (len(g.get('steps') or []) + 2) // 3)
+                for g in groups if isinstance(g, dict))
+            reward_count = len(_aggregate_rewards(groups))
+            reward_height = 26 * max(1, (min(8, reward_count) + 1) // 2)
+            self.table.setRowHeight(target, max(
+                72, 34 + max(group_height, reward_height)))
             target += 1
             if key in self._expanded:
                 self._fill_detail(target, row, dark)
                 target += 1
 
-    def _fill_row(self, index, row, dark):
+    def _fill_row(self, index, row, dark, ordinal=1):
+        status_key = str(row.get('status', ''))
         values = [
-            str(row.get('account', '') or '—'),
+            f'{ordinal:02d}  {str(row.get("account", "") or "—")}',
             str(row.get('server', '') or '—'),
-            str(STATUS_LABELS.get(str(row.get('status', '')),
-                                  str(row.get('status', '')) or '—')),
+            f'● {STATUS_LABELS.get(status_key, status_key or "—")}',
             '', '', '',
-            str(row.get('finished_at', '') or '')[-8:],
+            _finish_time(row.get('finished_at')),
             self.tr('详情') if str(row.get('account', '')) not in self._expanded else self.tr('收起'),
         ]
         for column, value in enumerate(values):
             item = QTableWidgetItem(value)
+            if column == 1:
+                item.setForeground(QBrush(QColor(
+                    '#8DBCFF' if value == '国服' else '#C8A8F5')))
             if column == 2:
                 item.setForeground(QBrush(QColor(
                     _status_color(str(row.get('status', '')), dark))))
@@ -334,11 +521,11 @@ class DailyReportTab(CustomTab):
 
         groups = row.get('groups') or []
         task_cell = QWidget(self.table)
-        task_layout = QHBoxLayout(task_cell)
+        task_layout = QVBoxLayout(task_cell)
         task_layout.setContentsMargins(2, 2, 2, 2)
-        task_layout.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+        task_layout.setSpacing(4)
+        task_layout.setAlignment(Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignLeft)
         stamina_total = 0
-        reward_names = []
         for group in groups:
             if not isinstance(group, dict):
                 continue
@@ -350,20 +537,16 @@ class DailyReportTab(CustomTab):
                                   if row.get('plan') and group.get('kind') == 'routine' else ''))
             head.setStyleSheet('font-weight: 600; font-size: 11px;')
             group_layout.addWidget(head)
-            step_row = QHBoxLayout()
-            step_row.setContentsMargins(0, 0, 0, 0)
+            step_tags = []
             for step in (group.get('steps') or []):
                 if not isinstance(step, dict):
                     continue
                 text = f"{step.get('name', '')}×{step.get('count', 0)}"
-                step_row.addWidget(_pill(text, TYPE_COLORS.get(
-                    str(step.get('name', '')), '#8DBCFF'), dark))
+                step_tags.append((text, TYPE_COLORS.get(
+                    str(step.get('name', '')), '#8DBCFF')))
                 stamina_total += int(step.get('stamina') or 0)
-                for reward in (step.get('reward') or []):
-                    if reward not in reward_names:
-                        reward_names.append(str(reward))
-            step_row.addStretch(1)
-            group_layout.addLayout(step_row)
+            group_layout.addWidget(_tag_grid(
+                group_widget, step_tags, dark, columns=3, limit=9))
             task_layout.addWidget(group_widget)
         if not groups:
             empty_label = Label(self.tr('未执行'), 'secondary')
@@ -371,27 +554,60 @@ class DailyReportTab(CustomTab):
         task_layout.addStretch(1)
         self.table.setCellWidget(index, 3, task_cell)
 
-        self.table.setItem(index, 4, QTableWidgetItem(str(stamina_total)))
+        stamina_cell = QWidget(self.table)
+        stamina_layout = QVBoxLayout(stamina_cell)
+        stamina_layout.setContentsMargins(2, 3, 2, 3)
+        stamina_layout.setSpacing(3)
+        number_row = QHBoxLayout()
+        number_row.setContentsMargins(0, 0, 0, 0)
+        stamina_color = _pill_text_color('#4FC1CF', dark)
+        number = Label(str(stamina_total), 'strong', stamina_cell)
+        number.setStyleSheet(
+            f'color: {stamina_color}; font-size: 15px; font-weight: 650;')
+        number_row.addWidget(number)
+        number_row.addWidget(Label(self.tr('点'), 'caption', stamina_cell))
+        number_row.addStretch(1)
+        stamina_layout.addLayout(number_row)
+        progress = QProgressBar(stamina_cell)
+        progress.setRange(0, STAMINA_DAY_CAP)
+        progress.setValue(min(STAMINA_DAY_CAP, stamina_total))
+        progress.setTextVisible(False)
+        progress.setFixedHeight(4)
+        progress.setStyleSheet(
+            'QProgressBar { border: 0; border-radius: 2px; '
+            'background-color: rgba(127, 127, 127, 70); }'
+            f'QProgressBar::chunk {{ background-color: {stamina_color}; '
+            'border-radius: 2px; }')
+        stamina_layout.addWidget(progress)
+        self.table.setCellWidget(index, 4, stamina_cell)
+
         reward_widget = QWidget(self.table)
         reward_layout = QHBoxLayout(reward_widget)
         reward_layout.setContentsMargins(2, 2, 2, 2)
-        reward_layout.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
-        for name in reward_names[:12]:
-            reward_layout.addWidget(_pill(name, REWARD_COLORS.get(name, '#8DD6A1'), dark))
-        reward_layout.addStretch(1)
-        if not reward_names:
-            none_label = Label('—', 'secondary')
-            reward_layout.addWidget(none_label)
+        aggregated = _aggregate_rewards(groups)
+        reward_tags = [(f'{name}×{qty}', REWARD_COLORS.get(name, '#8DD6A1'))
+                       for name, qty in aggregated]
+        if reward_tags:
+            reward_layout.addWidget(_tag_grid(
+                reward_widget, reward_tags, dark, columns=2, limit=8), 1)
+        else:
+            reward_layout.addWidget(Label('—', 'secondary'))
         self.table.setCellWidget(index, 5, reward_widget)
 
     def _fill_detail(self, index, row, dark):
         panel = QWidget(self.table)
-        layout = QVBoxLayout(panel)
-        layout.setContentsMargins(14, 8, 14, 8)
+        outer = QVBoxLayout(panel)
+        outer.setContentsMargins(14, 8, 14, 8)
+        outer.setSpacing(6)
+        grid = QHBoxLayout()
+        grid.setSpacing(24)
+
+        left = QVBoxLayout()
+        left.setSpacing(4)
         groups = row.get('groups') or []
+        left.addWidget(Label(self.tr('执行明细（子条目级）'), 'strong'))
         if not groups:
-            label = Label(self.tr('当日未执行任何任务'), 'secondary')
-            layout.addWidget(label)
+            left.addWidget(Label(self.tr('当日未执行任何任务'), 'secondary'))
         for group in groups:
             if not isinstance(group, dict):
                 continue
@@ -399,7 +615,7 @@ class DailyReportTab(CustomTab):
                            + (f"（{self.tr('计划')}：{row.get('plan', '')}）"
                               if row.get('plan') and group.get('kind') == 'routine' else ''))
             title.setStyleSheet('font-weight: 600; font-size: 12px;')
-            layout.addWidget(title)
+            left.addWidget(title)
             for step in (group.get('steps') or []):
                 if not isinstance(step, dict):
                     continue
@@ -413,19 +629,62 @@ class DailyReportTab(CustomTab):
                         + f"  ×{step.get('count', 0)}    {cost}    {step.get('time', '')}")
                 line = Label(text, 'body')
                 line.setStyleSheet('font-size: 11px; padding-left: 10px;')
-                layout.addWidget(line)
+                left.addWidget(line)
                 rewards = step.get('reward') or []
                 if rewards:
-                    rw = QHBoxLayout()
-                    rw.setContentsMargins(22, 0, 0, 4)
-                    for name in rewards:
-                        rw.addWidget(_pill(str(name), REWARD_COLORS.get(str(name), '#8DD6A1'), dark))
-                    rw.addStretch(1)
-                    layout.addLayout(rw)
+                    tags = [(str(name), REWARD_COLORS.get(str(name), '#8DD6A1'))
+                            for name in rewards]
+                    holder = QWidget(panel)
+                    indent = QHBoxLayout(holder)
+                    indent.setContentsMargins(22, 0, 0, 0)
+                    indent.addWidget(_tag_grid(
+                        holder, tags, dark, columns=3, limit=9), 1)
+                    left.addWidget(holder)
+
+        right = QVBoxLayout()
+        right.setSpacing(2)
+        right.addWidget(Label(self.tr('当日汇总'), 'strong'))
+        steps = [step for group in groups if isinstance(group, dict)
+                 for step in (group.get('steps') or []) if isinstance(step, dict)]
+        stamina_total = sum(int(step.get('stamina') or 0) for step in steps)
+        run_count = sum(int(step.get('count') or 0) for step in steps)
+        status = str(row.get('status', ''))
+        summary = (
+            (self.tr('状态'), STATUS_LABELS.get(status, status or '—')),
+            (self.tr('任务组'), self.tr('{n} 个').format(n=len(groups))),
+            (self.tr('子条目执行'), self.tr('{n} 次').format(n=run_count)),
+            (self.tr('消耗体力'), self.tr('{n} 点').format(n=stamina_total)),
+            (self.tr('完成时间'), _finish_time(row.get('finished_at'))),
+        )
+        for key, value in summary:
+            line = QHBoxLayout()
+            line.setContentsMargins(0, 0, 0, 0)
+            line.addWidget(Label(key, 'secondary'))
+            line.addStretch(1)
+            line.addWidget(Label(str(value), 'strong'))
+            right.addLayout(line)
+        right.addWidget(Label(self.tr('奖励汇总'), 'strong'))
+        aggregated = _aggregate_rewards(groups)
+        reward_tags = [(f'{name}×{qty}', REWARD_COLORS.get(name, '#8DD6A1'))
+                       for name, qty in aggregated]
+        if reward_tags:
+            right.addWidget(_tag_grid(
+                panel, reward_tags, dark, columns=2, limit=6))
+        else:
+            right.addWidget(Label(self.tr('无'), 'secondary'))
+        right.addStretch(1)
+
+        grid.addLayout(left, 3)
+        grid.addLayout(right, 1)
+        outer.addLayout(grid)
         self.table.setSpan(index, 0, 1, 8)
         self.table.setCellWidget(index, 0, panel)
-        self.table.setRowHeight(index, max(60, 28 + 22 * sum(
-            len(g.get('steps') or []) for g in groups if isinstance(g, dict))))
+        step_count = sum(len(g.get('steps') or [])
+                         for g in groups if isinstance(g, dict))
+        right_height = 120 + 26 * max(
+            1, (min(6, len(_aggregate_rewards(groups))) + 1) // 2)
+        self.table.setRowHeight(index, max(
+            140, 50 + max(44 * step_count, right_height)))
 
     def _toggle_row(self, row, column):
         if self.table is None:
@@ -457,8 +716,9 @@ class DailyReportTab(CustomTab):
             with open(path, 'w', encoding='utf-8-sig', newline='') as stream:
                 writer = csv.writer(stream)
                 writer.writerow([
-                    '账号', '区服', '状态', '任务组', '子条目', '次数',
-                    '体力', '奖励', '时间', '完成时间'])
+                    '游戏日', '账号', '区服', '状态', '任务组', '子条目',
+                    '次数', '体力', '奖励', '时间', '完成时间'])
+                day = self._dates[self._date_idx] if self._dates else ''
                 for row in self._rows():
                     for group in (row.get('groups') or []):
                         if not isinstance(group, dict):
@@ -467,7 +727,7 @@ class DailyReportTab(CustomTab):
                             if not isinstance(step, dict):
                                 continue
                             writer.writerow([
-                                row.get('account', ''), row.get('server', ''),
+                                day, row.get('account', ''), row.get('server', ''),
                                 STATUS_LABELS.get(str(row.get('status', '')),
                                                   str(row.get('status', ''))),
                                 group.get('name', ''), step.get('name', ''),

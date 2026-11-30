@@ -261,6 +261,48 @@ class TestSourceGuards(unittest.TestCase):
         self.assertNotIn('QFrame#', source)
         self.assertIn('self.search.setMinimumWidth(220)', source)
 
+    def test_daily_report_time_and_pills_readable(self):
+        """完成时间不得截到时区尾巴，标签背景必须用 rgba 保持文字对比度。"""
+        source = Path('src/gui/DailyReportTab.py').read_text(encoding='utf-8')
+        self.assertIn('from datetime import datetime', source)
+        self.assertIn('def _finish_time(', source)
+        self.assertIn("strftime('%H:%M')", source)
+        self.assertNotIn("['finished_at', '')[-8:]", source)
+        self.assertIn('background-color: rgba(', source)
+        self.assertNotIn('{color}{alpha}', source)
+        self.assertIn("self.tr('全部区服')", source)
+        self.assertIn("self.tr('全部状态')", source)
+        self.assertIn('self.row_count_label', source)
+        self.assertIn('self.table.setRowHeight(target', source)
+
+    def test_daily_report_layout_and_theme_guards(self):
+        """日期切换、进度条、网格换行和双主题对比度必须保持。"""
+        source = Path('src/gui/DailyReportTab.py').read_text(encoding='utf-8')
+        # 日期切换与最新徽标
+        self.assertIn('self._dates = store.available_dates()', source)
+        self.assertIn('self._report = store.load_date(day)', source)
+        self.assertIn('self.latest_badge', source)
+        self.assertIn('def _date_prev(', source)
+        self.assertIn('def _date_next(', source)
+        # 体力进度条
+        self.assertIn('QProgressBar', source)
+        self.assertIn('STAMINA_DAY_CAP = 300', source)
+        self.assertIn('self.table.setCellWidget(index, 4, stamina_cell)', source)
+        # 标签网格换行，禁止单排 QHBoxLayout 挤压长中文标签
+        self.assertIn('def _tag_grid(', source)
+        self.assertIn('_tag_grid(\n                group_widget, step_tags', source)
+        self.assertIn('_tag_grid(\n                reward_widget, reward_tags', source)
+        # 主题对比度：浅色主题下强调色必须调暗
+        self.assertIn('def _pill_text_color(', source)
+        self.assertIn('_pill_text_color(color, dark)', source)
+        self.assertIn('_pill_text_color(\'#4FC1CF\', dark)', source)
+        # 详情右侧汇总
+        self.assertIn("self.tr('当日汇总')", source)
+        self.assertIn("self.tr('奖励汇总')", source)
+        # 行高必须跟随换行后的标签行数，否则内容被裁切
+        self.assertIn('reward_height = 26 * max(', source)
+        self.assertIn('right_height = 120 + 26 * max(', source)
+
     def test_account_resolved_by_feature_for_direct_runs(self):
         """直接运行（未指定账号）时从游戏内特征码定位账号并归属统计。"""
         routine = Path('src/task/RoutineTask.py').read_text(encoding='utf-8')

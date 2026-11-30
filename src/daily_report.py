@@ -1,4 +1,4 @@
-"""Per-account daily execution report (game-day based, latest day only).
+"""Per-account daily execution report (game-day based).
 
 Pure-Python store: no Mon / Qt imports, so it can be unit tested directly and
 stays importable in the frozen build. All write failures are swallowed by the
@@ -17,11 +17,18 @@ Storage: configs/DailyReport.json
                         "sub": "...", "reward": [...], "time": "06:12"}]}
           ]
         }
+      },
+      "archive": {
+        "2026-11-28": {"accounts": { ... }},
+        "2026-11-27": {"accounts": { ... }}
       }
     }
 
-Only the latest game day is kept: loading a file stamped with an older day
-returns an empty report, so yesterday's rows never leak into today's view.
+The top-level ``date``/``accounts`` is always the current game day so every
+existing writer/reader keeps working. ``archive`` keeps the last HISTORY_DAYS
+game days for the report tab's date switcher. ``load()`` deliberately returns
+an empty report for a stale top-level date, so yesterday's rows never leak
+into today's view; ``load_date()`` explicitly fetches an archived day.
 """
 
 import json
@@ -33,6 +40,7 @@ from pathlib import Path
 
 REPORT_NAME = 'DailyReport.json'
 RESET_HOUR = 4
+HISTORY_DAYS = 30
 
 # entry_id -> (display name, default stamina per run, reward categories)
 ENTRY_META = {
@@ -108,18 +116,54 @@ class DailyReportStore:
     def __init__(self, folder='configs'):
         self.path = Path(folder) / REPORT_NAME
 
-    def load(self, now=None):
+    def _read_raw(self):
+        """Return the whole on-disk document, including the date archive."""
         try:
             with self.path.open(encoding='utf-8') as stream:
                 data = json.load(stream)
         except (OSError, ValueError):
-            return empty_report(now)
-        if not isinstance(data, dict) or data.get('date') != game_day(now):
+            return {}
+        return data if isinstance(data, dict) else {}
+
+    def load(self, now=None):
+        """Current game day only. A stale top-level date yields an empty report."""
+        data = self._read_raw()
+        if not data or data.get('date') != game_day(now):
             return empty_report(now)
         accounts = data.get('accounts')
         if not isinstance(accounts, dict):
             return empty_report(now)
         return {'date': data['date'], 'accounts': accounts}
+
+    def load_date(self, day, now=None):
+        """Explicitly load one archived game day; missing days return empty."""
+        if not day:
+            return empty_report(now)
+        data = self._read_raw()
+        if data.get('date') == day and isinstance(data.get('accounts'), dict):
+            return {'date': day, 'accounts': data['accounts']}
+        archive = data.get('archive')
+        if isinstance(archive, dict):
+            entry = archive.get(day)
+            if isinstance(entry, dict) and isinstance(entry.get('accounts'), dict):
+                return {'date': day, 'accounts': entry['accounts']}
+        return {'date': day, 'accounts': {}}
+
+    def available_dates(self, now=None):
+        """All selectable game days, newest first; today is always present."""
+        data = self._read_raw()
+        dates = {game_day(now)}
+        current = data.get('date')
+        if isinstance(current, str) and isinstance(data.get('accounts'), dict) \
+                and data['accounts']:
+            dates.add(current)
+        archive = data.get('archive')
+        if isinstance(archive, dict):
+            for day, entry in archive.items():
+                if isinstance(day, str) and isinstance(entry, dict) \
+                        and isinstance(entry.get('accounts'), dict):
+                    dates.add(day)
+        return sorted(dates, reverse=True)
 
     def record_step(self, entry_id, params, used_stamina, account='', server='',
                     status='success', plan='', name=None, reward=None,
@@ -282,8 +326,20 @@ class DailyReportStore:
         return step
 
     def _save(self, data):
+        # Keep the top-level document shaped for existing readers while
+        # archiving this game day for the tab's date switcher.
+        archive = self._read_raw().get('archive')
+        if not isinstance(archive, dict):
+            archive = {}
+        day = data.get('date')
+        if day and isinstance(data.get('accounts'), dict):
+            archive[day] = {'accounts': deepcopy(data['accounts'])}
+        for stale in sorted(archive)[:-HISTORY_DAYS]:
+            archive.pop(stale, None)
+        stored = dict(data)
+        stored['archive'] = archive
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        content = json.dumps(data, ensure_ascii=False, indent=2, allow_nan=False)
+        content = json.dumps(stored, ensure_ascii=False, indent=2, allow_nan=False)
         temporary = None
         try:
             with tempfile.NamedTemporaryFile(mode='w', encoding='utf-8',

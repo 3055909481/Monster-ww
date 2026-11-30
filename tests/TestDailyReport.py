@@ -80,6 +80,33 @@ class TestDailyReportStore(unittest.TestCase):
         store._save(old)
         self.assertEqual(store.load(), empty_report())
 
+    def test_history_dates_are_archived_and_queryable(self):
+        store = DailyReportStore(self.folder)
+        store.record_step('forgery', {}, 40, account='A')
+        today = game_day()
+        yesterday = (datetime.now() - timedelta(days=1)).date().isoformat()
+        store._save({'date': yesterday, 'accounts': {
+            'B': {'account': 'B', 'server': '国服', 'status': 'success',
+                  'date': yesterday, 'groups': []},
+        }})
+        dates = store.available_dates()
+        self.assertEqual(dates, sorted(dates, reverse=True))
+        self.assertIn(today, dates)
+        self.assertIn(yesterday, dates)
+        self.assertEqual(store.load_date(yesterday)['accounts']['B']['server'], '国服')
+        self.assertEqual(store.load_date(today)['accounts']['A']['account'], 'A')
+        self.assertEqual(store.load(), empty_report())
+        self.assertEqual(store.load_date('2020-01-01'),
+                         {'date': '2020-01-01', 'accounts': {}})
+
+    def test_history_trims_old_days(self):
+        store = DailyReportStore(self.folder)
+        for offset in range(35):
+            day = (datetime.now() - timedelta(days=offset)).date().isoformat()
+            store._save({'date': day, 'accounts': {
+                'X': {'account': 'X', 'date': day, 'groups': []}}})
+        self.assertLessEqual(len(store.available_dates()), 31)
+
     def test_multiple_steps_accumulate(self):
         store = DailyReportStore(self.folder)
         store.record_step('forgery', {}, 120, account='X')
