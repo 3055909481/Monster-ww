@@ -189,6 +189,9 @@ class DailyReportTab(CustomTab):
         self._dates = []
         self._date_idx = 0
         self.table = None
+        # 详情放在表格下方的独立滚动面板，而不是塞进跨列单元格。Qt 对
+        # 跨列 cellWidget 的测高反复失准（第三次重叠事故的根因）。
+        self.detail_scroll = None
         self.row_count_label = None
         self.date_label = None
         self.latest_badge = None
@@ -362,6 +365,22 @@ class DailyReportTab(CustomTab):
         self.table.setColumnWidth(5, 210)
         self.table.cellClicked.connect(self._toggle_row)
         layout.addWidget(self.table, 1)
+
+        # 独立详情面板：切换账号时重建内容并整体替换 scroll 的 widget，
+        # 不占用表格行、不做 setSpan，因此不可能再压到相邻行。
+        self.detail_scroll = QScrollArea(body)
+        self.detail_scroll.setObjectName('DailyReportDetailScroll')
+        self.detail_scroll.setFrameShape(QFrame.Shape.NoFrame)
+        self.detail_scroll.setWidgetResizable(True)
+        self.detail_scroll.setVerticalScrollBarPolicy(
+            Qt.ScrollBarPolicy.ScrollBarAsNeeded)
+        self.detail_scroll.setHorizontalScrollBarPolicy(
+            Qt.ScrollBarPolicy.ScrollBarAsNeeded)
+        self.detail_scroll.setStyleSheet(
+            'QScrollArea { border: 0; background: transparent; }')
+        self.detail_scroll.setVisible(False)
+        layout.addWidget(self.detail_scroll, 1)
+
         layout.addWidget(Label(
             self.tr('数据统计截止到所选游戏日 23:59 · 点击任意行展开子条目级明细（次数 / 体力 / 奖励）'),
             'caption', body))
@@ -486,38 +505,35 @@ class DailyReportTab(CustomTab):
 
     def _render_table(self, rows):
         dark = _dark(self.table)
-        # Collapse expanded keys that are no longer visible.
-        visible_keys = {str(r.get('account', '')) for r in rows}
-        self._expanded &= visible_keys
-        # Spans from previously expanded rows survive a row-count change. If a
-        # detail row is collapsed, its 8-column span can land on the next
-        # normal row and make that row's widgets paint across the table, which
-        # is what caused the expanded/collapsed rows to overlap.
+        # 详情已移出表格，表只保留一行一个账号。清掉历史残留的 span，
+        # 行高按标签数显式计算，彻底不再有跨列 widget 测高问题。
         self.table.clearSpans()
-        total_rows = sum(1 + (1 if str(r.get('account', '')) in self._expanded else 0)
-                         for r in rows)
-        self.table.setRowCount(total_rows)
-        target = 0
-        for ordinal, row in enumerate(rows, 1):
-            key = str(row.get('account', ''))
-            # resizeRowToContents() under-measures nested tag grids, so the
-            # group title painted over the detail row. Use the same data that
-            # builds the widgets to derive a deterministic row height.
+        self.table.setRowCount(len(rows))
+        for target, (ordinal, row) in enumerate(enumerate(rows, 1)):
             self.table.setRowHeight(target, self._fill_row(target, row, dark, ordinal))
-            target += 1
-            if key in self._expanded:
-                detail = self._fill_detail(target, row, dark)
-                self.table.setRowHeight(target, self._detail_height(detail))
-                target += 1
+        self._render_detail(rows)
 
-    @staticmethod
-    def _detail_height(scroll):
-        """Bound the expanded row so its content can never overlap neighbours."""
-        try:
-            hint = scroll.sizeHint().height()
-        except Exception:
-            hint = DETAIL_MAX_HEIGHT
-        return max(DETAIL_MIN_HEIGHT, min(DETAIL_MAX_HEIGHT, hint + 12))
+    def _render_detail(self, rows):
+        """在表格下方的独立面板渲染选中账号的详情（单选，无跨列单元格）。"""
+        if self.detail_scroll is None:
+            return
+        selected = None
+        for row in rows:
+            if str(row.get('account', '')) in self._expanded:
+                selected = row
+                break
+        if selected is None:
+            self.detail_scroll.setVisible(False)
+            return
+        panel = self._build_detail_panel(selected, _dark(self.table))
+        self.detail_scroll.setWidget(panel)
+        # 内容自适应宽度，高度按内容但设上下界，超出时面板内滚动，
+        # 不会挤占表格行的任何空间。
+        height = max(DETAIL_MIN_HEIGHT, min(
+            DETAIL_MAX_HEIGHT, panel.sizeHint().height() + 12))
+        self.detail_scroll.setMinimumHeight(height)
+        self.detail_scroll.setMaximumHeight(height)
+        self.detail_scroll.setVisible(True)
 
     def _fill_row(self, index, row, dark, ordinal=1):
         status_key = str(row.get('status', ''))
@@ -633,10 +649,12 @@ class DailyReportTab(CustomTab):
         self.table.setCellWidget(index, 5, reward_widget)
         return int(max(64, task_height, reward_height, 40) + 10)
 
-    def _fill_detail(self, index, row, dark):
-        # The detail content is placed in a non-resizable scroll widget. With
-        # the old bare panel Qt shrank it to the measured row height and the
-        # nested layouts painted over each other (see screenshot 2026-11-30).
+    def _build_detail_panel(self, row, dark):
+        """构建详情内容 widget；由表格下方的独立 QScrollArea 承载。
+
+        不接收行号、不做 setSpan/setCellWidget——详情与表格彻底解耦，
+        内容再多也只在自己的滚动区内排布，不可能覆盖账号行。
+        """
         panel = QWidget()
         panel.setObjectName('DailyReportDetailContent')
         panel.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
@@ -723,41 +741,22 @@ class DailyReportTab(CustomTab):
         grid.addLayout(left, 3)
         grid.addLayout(right, 1)
         outer.addLayout(grid)
-        # Give the content a real width before asking Qt for its height; an
-        # unconstrained panel reports a single-line height and gets squashed.
-        panel.setFixedWidth(max(640, self.table.viewport().width() - 12))
         panel.adjustSize()
-
-        scroll = QScrollArea(self.table)
-        scroll.setObjectName('DailyReportDetailScroll')
-        scroll.setFrameShape(QFrame.Shape.NoFrame)
-        scroll.setWidgetResizable(False)
-        scroll.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
-        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
-        scroll.setStyleSheet(
-            'QScrollArea { border: 0; background: transparent; }')
-        scroll.setWidget(panel)
-        self.table.setSpan(index, 0, 1, 8)
-        self.table.setCellWidget(index, 0, scroll)
-        return scroll
+        return panel
 
     def _toggle_row(self, row, column):
-        if self.table is None:
+        if self.table is None or row < 0:
             return
         rows = self._rows()
-        # Map visual row to account, skipping detail rows.
-        index = 0
-        target = None
-        for data in rows:
-            if index == row:
-                target = str(data.get('account', ''))
-                break
-            index += 2 if str(data.get('account', '')) in self._expanded else 1
-        if target is None:
+        if row >= len(rows):
             return
+        target = str(rows[row].get('account', ''))
+        # 单选：再点同一账号收起，点其它账号切换。详情在独立面板渲染，
+        # 不再影响表格行数，所以行号与账号是一一对应的。
         if target in self._expanded:
             self._expanded.discard(target)
         else:
+            self._expanded.clear()
             self._expanded.add(target)
         self._render_table(rows)
 

@@ -159,6 +159,18 @@ class TestMonitorTabGuards(unittest.TestCase):
         self.assertIn('self._recorded.add(key)', capture)
         self.assertIn('getattr(task, \'running\', False)', capture)
 
+    def test_history_captured_on_task_done_signal(self):
+        # 快照必须在任务结束事件里抓，而非只靠监控页可见时的定时器——
+        # 否则用户没打开监控页时跑完的任务永远不会被记录（历史一直为空）。
+        self.assertIn('from Mon.ui.qt.Communicate import communicate', TAB)
+        self.assertIn('communicate.task_done.connect(self._on_task_done)', TAB)
+        done = _method_source(TAB, '_on_task_done')
+        self.assertIn('capture_task(task)', done)
+        self.assertIn('self._history.add(record)', done)
+        self.assertIn('self._recorded.add(key)', done)
+        # 去重键跨重启一致：内存、事件回调、磁盘加载都用 record['key']。
+        self.assertIn("str(record.get('key', ''))", TAB)
+
     def test_clear_spans_before_rebuild(self):
         fill = _method_source(TAB, '_fill_history')
         self.assertIn('table.clearSpans()', fill)

@@ -16,6 +16,7 @@ from PySide6.QtWidgets import (
 )
 
 from Mon import og, TriggerTask
+from Mon.ui.qt.Communicate import communicate
 from Mon.ui.qt.kit.buttons import Button
 from Mon.ui.qt.kit.labels import Label
 from Mon.ui.qt.kit.theme import theme
@@ -145,12 +146,16 @@ class TaskMonitorTab(CustomTab):
         self.manual_stop_all = None
         self.trigger_stop_all = None
         self.stop_button = None
-        # 手动任务结束快照：id(task)+start_time -> 已记录标记，避免重复入库。
+        # 手动任务结束快照：用 record['key']（名称+开始时间）去重，跨重启一致。
         self._history = TaskHistory()
         self._history_folder = None
         self._recorded = set()
         self._expanded_history = set()
         self.history_table = None
+        # 任务结束事件在 executor 线程发出，但框架已装 UI dispatcher；这里
+        # 直接连接即可收到快照。不依赖监控页可见——否则没打开页面时跑完的
+        # 任务永远抓不到（历史一直为空的根因）。
+        communicate.task_done.connect(self._on_task_done)
         super().__init__()
         self.setObjectName('TaskMonitorTab')
         self.tr_name = self.tr('任务监控')
@@ -281,10 +286,14 @@ class TaskMonitorTab(CustomTab):
         # 构造之后才注入，拿到 config_folder 时再切换到持久化存储。
         folder = getattr(value, 'config_folder', None) if value is not None else None
         if folder and folder != self._history_folder:
+            previous = set(str(record.get('key', ''))
+                           for record in self._history.all())
             self._history = TaskHistory(folder=folder)
             self._history_folder = folder
-            self._recorded = {str(record.get('key', ''))
-                              for record in self._history.all()}
+            # 切换持久化存储时保留内存期已抓到的 key，避免重复写同一条。
+            self._recorded |= previous
+            self._recorded |= {str(record.get('key', ''))
+                               for record in self._history.all()}
         if self.manual_table is None and value is not None:
             self._build()
         elif self.manual_table is not None:
@@ -378,12 +387,30 @@ class TaskMonitorTab(CustomTab):
         self.trigger_stop_all.setEnabled(bool(trigger))
         self.manual_stop_all.setEnabled(bool(manual))
 
-    def _capture_finished(self, now):
-        """任务结束后从全量一次性任务抓取快照；用 id+start_time 去重。
+    def _on_task_done(self, task):
+        """任务一结束就抓快照：不依赖监控页是否打开，历史不再漏记。
 
-        手动任务结束后会被 disable 并从可见列表移除，但对象仍留在 executor，
-        info 里的步骤状态还在。逐轮扫描所有一次性任务，对已停止且未记录的
-        任务抓一次快照，覆盖正常完成、异常失败和手动停止三种情况。
+        communicate.task_done 在 executor 的任务线程发出，框架已装 UI
+        dispatcher，因此回调运行在主线程，可直接访问 TaskHistory。
+        """
+        if not task or self._is_trigger(task):
+            return
+        record = capture_task(task)
+        if not record:
+            return
+        key = str(record.get('key', ''))
+        if key in self._recorded:
+            return
+        if self._history.add(record):
+            self._recorded.add(key)
+            if self.history_table is not None:
+                self._fill_history()
+
+    def _capture_finished(self, now):
+        """兜底扫描：补抓信号连接前就已结束、或异常退出未发信号的任务。
+
+        主路径是 _on_task_done；这里只扫描仍留在 executor 且已停止的
+        一次性任务，用 record['key'] 去重（与事件回调、磁盘加载一致）。
         """
         if self.executor is None:
             return
@@ -397,11 +424,13 @@ class TaskMonitorTab(CustomTab):
             started = float(getattr(task, 'start_time', 0) or 0)
             if not started or getattr(task, 'running', False):
                 continue
-            key = (id(task), started)
+            record = capture_task(task, now)
+            if not record:
+                continue
+            key = str(record.get('key', ''))
             if key in self._recorded:
                 continue
-            record = capture_task(task, now)
-            if record and self._history.add(record):
+            if self._history.add(record):
                 self._recorded.add(key)
 
     def _clear_history(self):

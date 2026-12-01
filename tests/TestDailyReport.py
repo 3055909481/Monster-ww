@@ -171,11 +171,17 @@ class TestRegistration(unittest.TestCase):
         self.assertIn('CustomTab', tab_source)
         self.assertIn('DailyReportStore', tab_source)
         self.assertIn('导出 CSV', tab_source)
-        # Expanded detail rows must be clipped by a scroll viewport. The old
-        # bare panel was compressed by resizeRowToContents and its labels
-        # overlapped each other and the following account row.
+        # 详情必须放在表格下方的独立滚动面板，而不是塞进跨列单元格。
+        # 旧机制（QScrollArea 作为 cellWidget + 手动行高）三次测高失准，
+        # 详情标签压到下一账号行；独立面板与表格彻底解耦。
         self.assertIn('QScrollArea', tab_source)
-        self.assertIn('setWidgetResizable(False)', tab_source)
+        self.assertIn('self.detail_scroll', tab_source)
+        self.assertIn('def _build_detail_panel(', tab_source)
+        self.assertIn('def _render_detail(', tab_source)
+        detail_panel = tab_source[tab_source.index('def _build_detail_panel('):]
+        self.assertNotIn('setSpan(', detail_panel)
+        self.assertNotIn('setCellWidget(', detail_panel)
+        self.assertNotIn('self.table.setSpan(', tab_source)
         self.assertIn('DETAIL_MIN_HEIGHT', tab_source)
         self.assertIn('DETAIL_MAX_HEIGHT', tab_source)
         self.assertIn('setHorizontalScrollBarPolicy', tab_source)
