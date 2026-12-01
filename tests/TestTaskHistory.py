@@ -186,6 +186,22 @@ class TestMonitorTabGuards(unittest.TestCase):
         fill = _method_source(TAB, '_fill')
         self.assertIn('self.table.setRowHeight(row, 46)', fill)
 
+    def test_history_colors_use_theme_tokens(self):
+        # 历史窗口配色必须来自 kit 主题 token，避免浅/深色切换后与页面脱节。
+        colors = TAB[TAB.index('def _history_colors():'):TAB.index('def _flow_progress(')]
+        for token in ('success', 'warning', 'danger', 'text_tertiary'):
+            self.assertIn(f"theme.color('{token}')", colors)
+        self.assertNotIn('HISTORY_STATUS_COLORS_DARK', TAB)
+        self.assertNotIn('HISTORY_STATUS_COLORS_LIGHT', TAB)
+
+    def test_history_cells_let_clicks_through(self):
+        # 任务名/进度条/结束时间用 cellWidget 显示，必须鼠标穿透，
+        # 否则点击这些区域无法展开详情；状态徽标在自身构造函数里穿透。
+        fill = _method_source(TAB, '_fill')
+        self.assertEqual(3, fill.count('WA_TransparentForMouseEvents'))
+        pill = TAB[TAB.index('class _StatusPill(QLabel):'):TAB.index('class HistoryDialog(QDialog):')]
+        self.assertIn('WA_TransparentForMouseEvents', pill)
+
     def test_uses_kit_theme(self):
         self.assertIn('from Mon.ui.qt.kit.labels import Label', TAB)
         self.assertIn('from Mon.ui.qt.kit.theme import theme', TAB)

@@ -78,12 +78,6 @@ def _status_colors(widget):
 HISTORY_STATUS_LABELS = {
     'success': '全部成功', 'partial': '部分完成', 'failed': '失败', 'stopped': '已停止',
 }
-HISTORY_STATUS_COLORS_DARK = {
-    'success': '#97C459', 'partial': '#E3B341', 'failed': '#F09595', 'stopped': '#9A9A94',
-}
-HISTORY_STATUS_COLORS_LIGHT = {
-    'success': '#3B8A0B', 'partial': '#9A6A00', 'failed': '#C42B1C', 'stopped': '#7A7A7A',
-}
 STEP_STATUS_LABELS = {
     'success': '成功', 'failed': '失败', 'skipped': '跳过',
     'pending': '未执行', 'running': '执行中',
@@ -91,10 +85,25 @@ STEP_STATUS_LABELS = {
 
 
 def _history_colors():
-    dark = theme.is_dark()
-    if dark:
-        return HISTORY_STATUS_COLORS_DARK, _STATUS_COLORS_DARK, _ROW_HIGHLIGHT_DARK
-    return HISTORY_STATUS_COLORS_LIGHT, _STATUS_COLORS_LIGHT, _ROW_HIGHLIGHT_LIGHT
+    """历史窗口配色：直接取 kit 主题 token，和 Pill/Label 的语义色保持一致。
+
+    不用自建十六进制色表——那样浅色/深色切换后历史窗口会与页面其它部分
+    脱节（用户曾多次反馈配色不一致）。
+    """
+    status = {
+        'success': theme.color('success'),
+        'partial': theme.color('warning'),
+        'failed': theme.color('danger'),
+        'stopped': theme.color('text_tertiary'),
+    }
+    step = {
+        'success': theme.color('success'),
+        'failed': theme.color('danger'),
+        'skipped': theme.color('text_tertiary'),
+        'pending': theme.color('text_tertiary'),
+        'running': theme.accent(),
+    }
+    return status, step
 
 
 def _flow_progress(task):
@@ -336,7 +345,7 @@ class HistoryDialog(QDialog):
         self.count_label.setText(self.tr('共 {n} 条').format(n=len(visible)))
         self.table.setRowCount(len(visible))
         self._rows = visible
-        history_colors, step_colors, _highlight = _history_colors()
+        history_colors, step_colors = _history_colors()
         for row, record in enumerate(visible):
             self.table.setRowHeight(row, 46)
             status = str(record.get('status', ''))
@@ -427,7 +436,7 @@ class HistoryDialog(QDialog):
         ok = int(record.get('ok') or 0)
         fail = int(record.get('fail') or 0)
         skip = int(record.get('skip') or 0)
-        colors, step_colors, _highlight = _history_colors()
+        colors, step_colors = _history_colors()
 
         head = QHBoxLayout()
         head.addWidget(Label(self.tr('步骤执行详情'), 'strong', self.detail_host))

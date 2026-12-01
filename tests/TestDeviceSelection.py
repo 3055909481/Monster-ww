@@ -138,6 +138,51 @@ class TestTaskServerWindow(unittest.TestCase):
             self.assertEqual(2, dsp._window_hwnd_for_server(mgr, '国际服'))
             self.assertEqual(1, dsp._window_hwnd_for_server(mgr, '国服'))
 
+    def test_visible_window_followed_when_task_unspecified(self):
+        # 任务没选客户端时跟随当前已打开、能识别的窗口，而不是全局默认。
+        accounts = [{'account_key': 'a', 'server': None, 'enabled': True}]
+        with patch.dict('sys.modules', {
+                'src.task.account.MultiAccountConfigStore': self._store_module(accounts)}), \
+                patch.object(dsp, '_visible_client_server', return_value='国际服'), \
+                patch('config.server_override', return_value=None), \
+                patch.dict('sys.modules', {'src.schedule_runtime': MagicMock(
+                    scheduled_server=lambda: None)}), \
+                patch('config.get_current_server', return_value='国服'):
+            self.assertEqual('国际服', dsp._desired_server(MultiAccountDailyTask()))
+
+    def test_no_visible_window_falls_back_to_default(self):
+        accounts = [{'account_key': 'a', 'server': None, 'enabled': True}]
+        with patch.dict('sys.modules', {
+                'src.task.account.MultiAccountConfigStore': self._store_module(accounts)}), \
+                patch.object(dsp, '_visible_client_server', return_value=None), \
+                patch('config.server_override', return_value=None), \
+                patch.dict('sys.modules', {'src.schedule_runtime': MagicMock(
+                    scheduled_server=lambda: None)}), \
+                patch('config.get_current_server', return_value='国服'):
+            self.assertEqual('国服', dsp._desired_server(MultiAccountDailyTask()))
+
+    def test_task_choice_beats_visible_window(self):
+        accounts = [{'account_key': 'a', 'server': '国服', 'enabled': True}]
+        with patch.dict('sys.modules', {
+                'src.task.account.MultiAccountConfigStore': self._store_module(accounts)}), \
+                patch.object(dsp, '_visible_client_server', return_value='国际服'), \
+                patch('config.server_override', return_value=None), \
+                patch.dict('sys.modules', {'src.schedule_runtime': MagicMock(
+                    scheduled_server=lambda: None)}), \
+                patch('config.get_current_server', return_value='国际服'):
+            self.assertEqual('国服', dsp._desired_server(MultiAccountDailyTask()))
+
+    def test_two_servers_open_returns_none(self):
+        mgr = FakeDeviceManager([])
+        with patch('config.configured_client_path', side_effect=lambda server: None), \
+                patch('Mon.util.window.find_all_visible_windows', return_value=[
+                    (1, '鸣潮', 'Client-Win64-Shipping.exe',
+                     'D:/Games/国服/Client/Binaries/Win64/Client-Win64-Shipping.exe'),
+                    (2, '鸣潮', 'Client-Win64-Shipping.exe',
+                     'D:/Games/GJ/Client/Binaries/Win64/Client-Win64-Shipping.exe'),
+                ]):
+            self.assertIsNone(dsp._visible_client_server())
+
     def test_update_preselects_task_window(self):
         mgr = FakeDeviceManager([])
         mgr.windows_capture_config = {'exe': 'Client-Win64-Shipping.exe'}

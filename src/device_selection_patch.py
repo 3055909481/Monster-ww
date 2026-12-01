@@ -138,12 +138,50 @@ def _task_selected_server(task):
     return None
 
 
+def _visible_client_server():
+    """从当前可见客户端窗口识别服务器；识别不出或存在多个不同服则返回 None。
+
+    任务没有指定客户端时，跟随用户已经打开的那个窗口，避免全局默认与当前
+    窗口不一致导致抓错画面。只认能明确判定的窗口：优先配置的安装目录，
+    其次安装路径里的 GJ/global 标记（国际服）；两个服同时开着时无法唯一
+    确定，返回 None 交给全局默认，绝不瞎猜。
+    """
+    try:
+        from config import SERVER_OPTIONS, configured_client_path
+        from Mon.util.window import find_all_visible_windows
+        paths = {server: configured_client_path(server) for server in SERVER_OPTIONS}
+        windows = find_all_visible_windows()
+    except Exception as error:
+        logger.debug('visible client server detection failed: %s', error)
+        return None
+
+    found = set()
+    global_markers = ('gj', 'global', 'international', '国际')
+    for hwnd, title, exe_name, full_path in windows:
+        if not full_path or _CLIENT_EXE not in os.path.basename(full_path).lower():
+            continue
+        server = None
+        for candidate, target in paths.items():
+            if target and _client_dir_matches_target(full_path, target):
+                server = candidate
+                break
+        if server is None:
+            is_global = any(marker in os.path.normcase(full_path)
+                            for marker in global_markers)
+            server = '国际服' if is_global else '国服'
+        found.add(server)
+    return next(iter(found)) if len(found) == 1 else None
+
+
 def _desired_server(task=None):
     """本次启动应使用的服务器。
 
     优先级：任务运行时覆盖（多账号切号 / 工作流步骤）> 计划任务参数 >
-    任务自身保存的选择（多账号首个账号 / 工作流 start_game 步骤）> 全局默认。
-    只有任务没有选择时才落到全局默认。
+    任务自身保存的选择（多账号首个账号 / 工作流 start_game 步骤）>
+    当前可识别的客户端窗口 > 全局默认。
+
+    任务没有指定客户端时，先看当前开着哪个服的窗口并跟随它；只有识别不到
+    窗口（或双服窗口并存）才回退全局默认配置。
 
     显式传入 task 时优先用它（启动钩子里 _active_task 尚未赋值）；不传才从
     框架的当前任务回退，供设备刷新等场景使用。
@@ -172,6 +210,10 @@ def _desired_server(task=None):
         except Exception:
             pass
     server = _task_selected_server(task)
+    if server:
+        return server
+    # 任务没有指定客户端：跟随当前已打开且能识别的窗口。
+    server = _visible_client_server()
     if server:
         return server
     if get_current_server is not None:
