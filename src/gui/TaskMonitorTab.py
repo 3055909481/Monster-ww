@@ -147,6 +147,7 @@ class TaskMonitorTab(CustomTab):
         self.stop_button = None
         # 手动任务结束快照：id(task)+start_time -> 已记录标记，避免重复入库。
         self._history = TaskHistory()
+        self._history_folder = None
         self._recorded = set()
         self._expanded_history = set()
         self.history_table = None
@@ -276,6 +277,14 @@ class TaskMonitorTab(CustomTab):
         # MainWindow assigns this right after constructing the tab; build the
         # controls on first assignment (showEvent alone is too late for _refresh).
         self._executor = value
+        # 执行历史与每日统计共用 %APPDATA%/Monster-ww/configs。executor 在
+        # 构造之后才注入，拿到 config_folder 时再切换到持久化存储。
+        folder = getattr(value, 'config_folder', None) if value is not None else None
+        if folder and folder != self._history_folder:
+            self._history = TaskHistory(folder=folder)
+            self._history_folder = folder
+            self._recorded = {str(record.get('key', ''))
+                              for record in self._history.all()}
         if self.manual_table is None and value is not None:
             self._build()
         elif self.manual_table is not None:

@@ -5,11 +5,12 @@
 """
 
 import re
+import tempfile
 import unittest
 from pathlib import Path
 
 from src.gui.task_history import (
-    RUN_FAILED, RUN_PARTIAL, RUN_STOPPED, RUN_SUCCESS,
+    HISTORY_NAME, RUN_FAILED, RUN_PARTIAL, RUN_STOPPED, RUN_SUCCESS,
     TaskHistory, capture_task, elapsed_text, summarize_steps,
 )
 
@@ -119,10 +120,39 @@ class TestTaskHistoryStore(unittest.TestCase):
         self.assertFalse(store.add(None))
         self.assertFalse(store.add({}))
 
+    def test_persists_under_config_folder(self):
+        with tempfile.TemporaryDirectory() as folder:
+            store = TaskHistory(folder=folder)
+            store.add({'key': 'a', 'name': '登录', 'status': 'success'})
+            self.assertTrue((Path(folder) / HISTORY_NAME).exists())
+            restarted = TaskHistory(folder=folder)
+            self.assertEqual([r['name'] for r in restarted.all()], ['登录'])
+
+    def test_clear_is_persisted(self):
+        with tempfile.TemporaryDirectory() as folder:
+            store = TaskHistory(folder=folder)
+            store.add({'key': 'a', 'name': '登录'})
+            store.clear()
+            self.assertEqual(TaskHistory(folder=folder).all(), [])
+
+    def test_limit_and_duplicate_keys_on_load(self):
+        with tempfile.TemporaryDirectory() as folder:
+            store = TaskHistory(limit=2, folder=folder)
+            store.add({'key': 'a', 'name': 'A'})
+            store.add({'key': 'b', 'name': 'B'})
+            store.add({'key': 'c', 'name': 'C'})
+            (Path(folder) / HISTORY_NAME).write_text(
+                '[{"key":"a"},{"key":"a"},{"key":"b"},{"key":"c"}]',
+                encoding='utf-8')
+            self.assertEqual(
+                [r['key'] for r in TaskHistory(limit=2, folder=folder).all()],
+                ['a', 'b'])
+
 
 class TestMonitorTabGuards(unittest.TestCase):
     def test_history_snapshot_on_finish(self):
-        self.assertIn('TaskHistory()', TAB)
+        self.assertIn('TaskHistory(folder=folder)', TAB)
+        self.assertIn("getattr(value, 'config_folder', None)", TAB)
         capture = _method_source(TAB, '_capture_finished')
         self.assertIn("getattr(self.executor, 'onetime_tasks'", capture)
         self.assertIn("capture_task(task, now)", capture)

@@ -4,9 +4,12 @@
 """
 
 import unittest
+from pathlib import Path
 from unittest.mock import Mock
 
 from Mon.util.windows_schedule import WindowsScheduleManager
+
+from src.schedule_patch import schedule_delete_candidates
 
 
 class TestOwnScheduleTasksOnly(unittest.TestCase):
@@ -27,6 +30,37 @@ class TestOwnScheduleTasksOnly(unittest.TestCase):
         self.assertTrue(mgr._should_include_task_path("\\Monster-ww\\日常任务"))
         self.assertFalse(mgr._should_include_task_path("\\OK-WW\\多账号每日任务"))
         self.assertFalse(mgr._should_include_task_path("\\ok-genshin\\某任务"))
+
+
+class TestScheduleDeleteFallback(unittest.TestCase):
+    def test_finds_real_task_by_original_display_name(self):
+        entries = [{
+            'name': 'MONSTER-WW_1_abcd1234',
+            'path': '\\Monster-ww\\MONSTER-WW_1_abcd1234',
+            'description': 'daily\n[ok-original-name]"MONSTER-WW 1"',
+        }]
+        candidates = schedule_delete_candidates(
+            'MONSTER-WW 1', None, entries, '\\Monster-ww')
+        self.assertIn('\\Monster-ww\\MONSTER-WW_1_abcd1234', candidates)
+        self.assertIn('\\Monster-ww\\MONSTER-WW 1', candidates)
+
+    def test_root_fallback_when_cache_is_stale(self):
+        candidates = schedule_delete_candidates(
+            'MONSTER-WW 1', None, [], '\\Monster-ww')
+        self.assertIn('\\Monster-ww\\MONSTER-WW 1', candidates)
+
+    def test_strips_framework_uuid_suffix(self):
+        candidates = schedule_delete_candidates(
+            'MONSTER-WW 1_abcd1234', None, [], '\\Monster-ww')
+        self.assertIn('\\Monster-ww\\MONSTER-WW 1_abcd1234', candidates)
+        self.assertIn('\\Monster-ww\\MONSTER-WW 1', candidates)
+
+    def test_install_wires_delete_fallback(self):
+        source = (Path(__file__).resolve().parents[1]
+                  / 'src' / 'schedule_patch.py').read_text(encoding='utf-8')
+        self.assertIn('_patch_delete_task()', source)
+        self.assertIn('schedule_delete_candidates(', source)
+        self.assertIn('_enumerate_schedule_entries(', source)
 
 
 if __name__ == '__main__':

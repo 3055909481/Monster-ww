@@ -5,7 +5,10 @@
 """
 
 import copy
+import json
+import os
 import time
+from pathlib import Path
 
 STEP_SUCCESS = 'success'
 STEP_FAILED = 'failed'
@@ -20,6 +23,9 @@ RUN_FAILED = 'failed'
 RUN_STOPPED = 'stopped'
 
 DEFAULT_LIMIT = 50
+# Stored next to DailyReport.json under %APPDATA%/Monster-ww/configs so a full
+# package swap (including the offline build) never drops finished-task history.
+HISTORY_NAME = 'TaskHistory.json'
 
 
 def summarize_steps(steps):
@@ -98,17 +104,58 @@ def capture_task(task, now=None):
 
 
 class TaskHistory:
-    """内存中的执行历史：最新在前，超过上限丢弃最旧记录。"""
+    """执行历史：最新在前，超过上限丢弃最旧记录。
 
-    def __init__(self, limit=DEFAULT_LIMIT):
+    传入 config_folder 时原子写入 ``TaskHistory.json``，因此升级或整包替换
+    离线安装包后仍能看到之前的执行记录；不传文件夹时保持纯内存行为。
+    """
+
+    def __init__(self, limit=DEFAULT_LIMIT, folder=None):
         self.limit = max(1, int(limit))
         self._records = []
+        self.path = Path(folder) / HISTORY_NAME if folder else None
+        if self.path is not None:
+            self._load()
+
+    def _load(self):
+        try:
+            with self.path.open(encoding='utf-8') as stream:
+                data = json.load(stream)
+        except (OSError, ValueError):
+            return
+        if not isinstance(data, list):
+            return
+        records, seen = [], set()
+        for item in data:
+            if not isinstance(item, dict):
+                continue
+            key = str(item.get('key', ''))
+            if key and key in seen:
+                continue
+            if key:
+                seen.add(key)
+            records.append(item)
+        self._records = records[:self.limit]
+
+    def _save(self):
+        if self.path is None:
+            return
+        try:
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            tmp = self.path.with_name(self.path.name + '.tmp')
+            with tmp.open('w', encoding='utf-8') as stream:
+                json.dump(self._records, stream, ensure_ascii=False, indent=2)
+            os.replace(tmp, self.path)
+        except OSError:
+            # History is best-effort: a full disk must never break the UI.
+            pass
 
     def add(self, record):
         if not record:
             return False
-        self._records.insert(0, record)
+        self._records.insert(0, copy.deepcopy(record))
         del self._records[self.limit:]
+        self._save()
         return True
 
     def all(self):
@@ -116,6 +163,7 @@ class TaskHistory:
 
     def clear(self):
         self._records.clear()
+        self._save()
 
     def __len__(self):
         return len(self._records)
