@@ -12,9 +12,16 @@ main.py 启动早期 monkeypatch 三个点：
 任何一步出错都静默降级为框架原行为，不影响原本的定时任务功能。
 """
 
+import json
 import logging
+import re
 
 logger = logging.getLogger(__name__)
+
+# 创建计划任务时框架会给真实任务名加 8 位随机后缀；缓存丢失或旧版本遗留时，
+# 用显示名直接删除会找不到真实任务。删除失败时按这些线索逐个回退。
+_UUID_SUFFIX_RE = re.compile(r'_[0-9a-f]{8}$', re.I)
+_ORIGINAL_NAME_TAG = '[ok-original-name]'
 
 _INSTALLED = False
 
@@ -65,6 +72,119 @@ def _tr(text):
         return text
 
 
+def _sanitize_task_name(name):
+    text = str(name or '').strip()
+    text = re.sub(r'[\\/:*?"<>|]+', '_', text)
+    return re.sub(r'\s+', ' ', text).strip() or 'AutoTask'
+
+
+def _display_name_from_description(description):
+    text = str(description or '')
+    marker = text.find(_ORIGINAL_NAME_TAG)
+    if marker < 0:
+        return ''
+    try:
+        value = json.loads(text[marker + len(_ORIGINAL_NAME_TAG):].strip())
+        return value.strip() if isinstance(value, str) else ''
+    except Exception:
+        return ''
+
+
+def schedule_delete_candidates(task_name, cached=None, entries=(), root=''):
+    """生成删除候选路径：缓存路径 → 真实任务名 → 去后缀显示名 → 根目录拼接。
+
+    只做纯数据推导，便于本地测试；真正的 COM / schtasks 调用在补丁里完成。
+    """
+    targets = []
+
+    def add_target(value):
+        text = str(value or '').strip()
+        if text and text.lower() not in {item.lower() for item in targets}:
+            targets.append(text)
+
+    add_target(task_name)
+    if cached is not None:
+        add_target(getattr(cached, 'name', ''))
+        cached_path = str(getattr(cached, 'path', '') or '')
+        if cached_path:
+            add_target(cached_path)
+            add_target(cached_path.rsplit('\\', 1)[-1])
+
+    wanted = {item.lower() for item in targets}
+    for entry in entries or ():
+        if not isinstance(entry, dict):
+            continue
+        path = str(entry.get('path', '') or '')
+        name = str(entry.get('name', '') or '')
+        display = _display_name_from_description(entry.get('description')) or name
+        leaf = path.rsplit('\\', 1)[-1] if path else ''
+        keys = {key.lower() for key in (path, name, display, leaf) if key}
+        if keys & wanted:
+            add_target(path)
+            add_target(name)
+            add_target(display)
+
+    candidates = []
+    root_text = str(root or '').rstrip('\\')
+
+    def add_path(value):
+        text = str(value or '').strip()
+        if not text:
+            return
+        if '\\' not in text and root_text:
+            text = f'{root_text}\\{text}'
+        if text and text.lower() not in {item.lower() for item in candidates}:
+            candidates.append(text)
+
+    for target in list(targets):
+        add_path(target)
+        add_path(_sanitize_task_name(target))
+        stripped = _UUID_SUFFIX_RE.sub('', target)
+        if stripped != target:
+            add_path(stripped)
+            add_path(_sanitize_task_name(stripped))
+    return candidates
+
+
+def _enumerate_schedule_entries(manager):
+    """从 Windows 任务计划读取真实任务名与原始显示名。"""
+    entries = []
+    pythoncom = None
+    initialized = False
+    try:
+        try:
+            import pythoncom as com
+            com.CoInitialize()
+            pythoncom, initialized = com, True
+        except Exception:
+            pass
+        import win32com.client
+        service = win32com.client.Dispatch('Schedule.Service')
+        service.Connect()
+        folder = service.GetFolder(manager.SCHEDULE_ROOT_PATH)
+        collection = folder.GetTasks(0)
+        for index in range(collection.Count):
+            com_task = collection.Item(index + 1)
+            try:
+                description = str(com_task.Definition.RegistrationInfo.Description or '')
+            except Exception:
+                description = ''
+            entries.append({
+                'name': str(com_task.Name or ''),
+                'path': f'{manager.SCHEDULE_ROOT_PATH}\\{com_task.Name}',
+                'description': description,
+            })
+    except Exception as exc:
+        logger.debug('schedule delete fallback enumeration failed: %s', exc)
+    finally:
+        if initialized and pythoncom is not None:
+            try:
+                pythoncom.CoUninitialize()
+            except Exception:
+                pass
+    return entries
+
+
 def install():
     """安装所有补丁；可重复调用，失败不影响主流程。"""
     global _INSTALLED
@@ -75,6 +195,7 @@ def install():
         _patch_create_dialog()
         _patch_task_created()
         _patch_create_task()
+        _patch_delete_task()
     except Exception:
         logger.exception('schedule_patch install failed; falling back to stock behavior')
 
@@ -243,3 +364,42 @@ def _patch_create_task():
         return xml
 
     mod.WindowsScheduleManager._generate_task_xml = patched_generate
+
+
+def _patch_delete_task():
+    """缓存路径失效时按真实任务名回退删除，避免「删除任务失败」死循环。"""
+    from Mon.util import windows_schedule as mod
+
+    original = mod.WindowsScheduleManager.delete_task
+
+    def patched(self, task_name):
+        if original(self, task_name):
+            return True
+        try:
+            cached = None
+            try:
+                cached = self.cache.get(task_name)
+            except Exception:
+                pass
+            candidates = schedule_delete_candidates(
+                task_name, cached, _enumerate_schedule_entries(self),
+                getattr(self, 'SCHEDULE_ROOT_PATH', ''))
+            for path in candidates:
+                try:
+                    if not self._delete_task_by_path(path):
+                        continue
+                    # 清掉所有指向同一任务的缓存键，刷新后不会再出现幽灵行。
+                    for info in list(self.cache.get_all()):
+                        if info.path == path or info.name == task_name or (
+                                cached is not None and info.name == cached.name):
+                            self.cache.remove(info.path or info.name)
+                    self.cache.remove(task_name)
+                    logger.info('schedule task deleted via fallback path: %s', path)
+                    return True
+                except Exception as exc:
+                    logger.debug('schedule delete fallback %s failed: %s', path, exc)
+        except Exception:
+            logger.exception('schedule delete fallback failed')
+        return False
+
+    mod.WindowsScheduleManager.delete_task = patched
