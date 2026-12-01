@@ -43,9 +43,9 @@ if (root / 'config.cp312-win_amd64.pyd').is_file():
 # Patch modules must stay as source (runtime monkeypatches need real descriptors).
 # This list mirrors setup.py EXCLUDE_FILES so the offline build keeps exactly the
 # same source modules the online slim build keeps.
-for name in ('__init__.py', 'identity.py', 'schedule_patch.py', 'adaptive_interval.py',
-             'team_overlay.py', 'click_jitter.py', 'log_crypto.py', 'humanize_patch.py',
-             'daily_report.py'):
+for name in ('__init__.py', 'identity.py', 'schedule_patch.py', 'schedule_serials.py',
+             'adaptive_interval.py', 'team_overlay.py', 'click_jitter.py', 'log_crypto.py',
+             'humanize_patch.py', 'daily_report.py'):
     src = root / 'src' / name
     if src.is_file():
         datas.append((str(src), 'src'))
@@ -55,9 +55,9 @@ for name in ('__init__.py', 'identity.py', 'schedule_patch.py', 'adaptive_interv
 # .pyd 模块由 datas 原样复制到 exe 同级 src/ 下，运行时靠 sys.path 加载
 # （xjtu 同款模式）。patch 模块是源码，显式列出确保被记录。
 hiddenimports = collect_submodules('src')
-hiddenimports += ['src.identity', 'src.schedule_patch', 'src.adaptive_interval',
-                  'src.team_overlay', 'src.click_jitter', 'src.log_crypto',
-                  'src.humanize_patch', 'src.daily_report']
+hiddenimports += ['src.identity', 'src.schedule_patch', 'src.schedule_serials',
+                  'src.adaptive_interval', 'src.team_overlay', 'src.click_jitter',
+                  'src.log_crypto', 'src.humanize_patch', 'src.daily_report']
 # config.py (compiled to config.pyd) imports this pure helper; PyInstaller
 # cannot see through the .pyd, so name it explicitly.
 hiddenimports += ['adb_probe']
