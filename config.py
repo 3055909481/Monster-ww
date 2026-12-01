@@ -299,6 +299,19 @@ _basic_desc.update({
     SERVER_PATH_KEYS[SERVER_GLOBAL]: '国际服客户端 Wuthering Waves.exe 完整路径；留空则自动探测',
 })
 
+# 多余客户端清理：任务启动前关掉非本任务所选服务器的鸣潮客户端，
+# 避免双客户端残留导致 WGC 抓错窗口、任务卡在等主界面。默认关闭，
+# 行为完全不变；只有配置了目标服务器客户端路径时才敢动手，避免误杀。
+_EXTRA_CLIENT_OPTION_KEYS = {
+    'Close Extra Wuthering Waves Clients': False,
+}
+basic_config_option.default_config.update(_EXTRA_CLIENT_OPTION_KEYS)
+for _k in _EXTRA_CLIENT_OPTION_KEYS:
+    _basic_type[_k] = {'group': 'Game'}
+_basic_desc.update({
+    'Close Extra Wuthering Waves Clients': '开启后，任务启动前自动关闭非本任务所选服务器的其他鸣潮客户端，避免多客户端残留导致截图捕获选错窗口；默认关闭，且未配置目标客户端路径时不会关闭任何客户端',
+})
+
 key_config_option = ConfigOption('Game Hotkey', {
     'Echo Key': 'q',
     'Liberation Key': 'r',

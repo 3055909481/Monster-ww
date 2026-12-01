@@ -1,4 +1,5 @@
-"""设备选择：默认 PC、顺序 PC → 云鸣潮 → 安卓、绝不自动切换。
+"""设备选择：默认 PC、顺序 PC → 云鸣潮 → 安卓、绝不自动切换；
+可选地在任务启动前关闭非目标服务器的其他鸣潮客户端。
 
 框架 DeviceManager 有两处行为与本项目要求冲突：
   1. ``get_devices()`` 排序为 adb(0) → windows(1) → browser(2)，导致安卓排最前、
@@ -31,8 +32,14 @@ logger = logging.getLogger(__name__)
 _INSTALLED = False
 _PATCHED = None
 _PATCHED_UPDATE = None
+_PATCHED_START = None
 _original_set_preferred = None
 _original_update_pc_device = None
+_original_do_start = None
+
+# 与 config.py 的 Basic Options 开关同名；这里只读取，不写。
+CLOSE_EXTRA_CLIENTS_KEY = 'Close Extra Wuthering Waves Clients'
+_CLIENT_EXE = 'client-win64-shipping.exe'
 
 
 class _BoundMethod:
@@ -131,12 +138,15 @@ def _task_selected_server(task):
     return None
 
 
-def _desired_server():
+def _desired_server(task=None):
     """本次启动应使用的服务器。
 
     优先级：任务运行时覆盖（多账号切号 / 工作流步骤）> 计划任务参数 >
     任务自身保存的选择（多账号首个账号 / 工作流 start_game 步骤）> 全局默认。
     只有任务没有选择时才落到全局默认。
+
+    显式传入 task 时优先用它（启动钩子里 _active_task 尚未赋值）；不传才从
+    框架的当前任务回退，供设备刷新等场景使用。
     """
     try:
         from config import server_override, get_current_server
@@ -152,15 +162,15 @@ def _desired_server():
             return server
     except Exception:
         pass
-    task = None
-    try:
-        from Mon import og
-        controller = getattr(getattr(og, 'app', None), 'start_controller', None)
-        task = controller.__dict__.get('_active_task') if controller else None
-        if task is None:
-            task = getattr(getattr(og, 'executor', None), 'current_task', None)
-    except Exception:
-        pass
+    if task is None:
+        try:
+            from Mon import og
+            controller = getattr(getattr(og, 'app', None), 'start_controller', None)
+            task = controller.__dict__.get('_active_task') if controller else None
+            if task is None:
+                task = getattr(getattr(og, 'executor', None), 'current_task', None)
+        except Exception:
+            pass
     server = _task_selected_server(task)
     if server:
         return server
@@ -170,6 +180,17 @@ def _desired_server():
         except Exception:
             pass
     return None
+
+
+def _client_dir_matches_target(full_path, target):
+    """运行中客户端是否属于目标安装目录（窗口选择与多余客户端清理共用）。"""
+    if not target or not full_path:
+        return False
+    target_dir = os.path.normcase(os.path.dirname(target))
+    parts = os.path.normpath(full_path).split(os.sep)
+    # .../Wuthering Waves Game/Client/Binaries/Win64/Client.exe
+    return (len(parts) >= 4
+            and os.path.normcase(os.sep.join(parts[:-4])) == target_dir)
 
 
 def _window_hwnd_for_server(self, server):
@@ -200,11 +221,8 @@ def _window_hwnd_for_server(self, server):
         # 首选：配置的安装目录（Wuthering Waves.exe 所在目录）与窗口客户端目录一致。
         target = configured_client_path(server)
         if target:
-            target_dir = os.path.normcase(os.path.dirname(target))
             for hwnd, full_path in candidates:
-                parts = os.path.normpath(full_path).split(os.sep)
-                # .../Wuthering Waves Game/Client/Binaries/Win64/Client.exe
-                if len(parts) >= 4 and os.path.normcase(os.sep.join(parts[:-4])) == target_dir:
+                if _client_dir_matches_target(full_path, target):
                     return hwnd
 
         # 兜底：国际服安装目录通常带 GJ/global 标记；国服则没有。
@@ -233,9 +251,152 @@ def _update_pc_device(self, *args, **kwargs):
     return _original_update_pc_device(self, *args, **kwargs)
 
 
+def _wants_extra_client_cleanup():
+    """Basic Options 开关；默认关闭，读不到也当关闭。"""
+    try:
+        from Mon import og
+        cfg = og.global_config.get_config('Basic Options')
+        return bool(cfg.get(CLOSE_EXTRA_CLIENTS_KEY, False))
+    except Exception as error:
+        logger.debug('extra client cleanup switch read failed: %s', error)
+        return False
+
+
+def _close_extra_clients(task=None):
+    """开关开启时关掉非本任务所选服务器的其他鸣潮客户端。
+
+    只处理能明确识别的 Client-Win64-Shipping.exe 进程；目标客户端安装目录
+    必须能由配置解析出来，否则一个都不关，避免误杀用户唯一在跑的客户端。
+    """
+    if not _wants_extra_client_cleanup():
+        return
+    server = _desired_server(task)
+    try:
+        from config import configured_client_path
+        target = configured_client_path(server) if server else None
+    except Exception as error:
+        logger.debug('extra client target path failed: %s', error)
+        return
+    if not target:
+        logger.info('extra client cleanup skipped: no configured path for %s', server)
+        return
+    try:
+        from Mon.util.window import find_all_visible_windows
+        from Mon.util.process import kill_exe
+        windows = find_all_visible_windows()
+    except Exception as error:
+        logger.debug('extra client enumeration failed: %s', error)
+        return
+
+    for hwnd, title, exe_name, full_path in windows:
+        if not full_path or _CLIENT_EXE not in os.path.basename(full_path).lower():
+            continue
+        if _client_dir_matches_target(full_path, target):
+            continue
+        logger.info('closing extra WuWa client (%s): %s', server, full_path)
+        kill_exe(abs_path=full_path)
+
+
+def _running_client_exes(target):
+    """列出正在运行、且属于目标服务器安装目录的客户端 exe 路径。"""
+    import psutil
+
+    found = []
+    for proc in psutil.process_iter(['pid', 'exe', 'name']):
+        try:
+            exe = proc.info.get('exe')
+            if exe and _client_dir_matches_target(exe, target):
+                found.append(exe)
+        except (psutil.NoSuchProcess, psutil.AccessDenied, psutil.ZombieProcess):
+            continue
+        except Exception:
+            continue
+    return found
+
+
+def _capture_healthy(target):
+    """目标窗口已被截图方法绑定时探测一帧；判断不了就当作健康，避免误杀。"""
+    try:
+        from Mon import og
+        method = getattr(getattr(og, 'device_manager', None), 'capture_method', None)
+        if method is None:
+            return True
+        hwnd_window = getattr(method, 'hwnd_window', None)
+        exe = getattr(hwnd_window, 'exe_full_path', None)
+        if not exe or not _client_dir_matches_target(exe, target):
+            # 截图方法还绑在别的窗口/未就绪，交给框架 refresh 判断。
+            return True
+        probe = getattr(method, 'get_frame_for_probe', None)
+        if not callable(probe):
+            return True
+        return probe(2.0) is not None
+    except Exception as error:
+        # 探测本身失败（含 CaptureBusy：执行器正在取帧）不代表客户端坏。
+        logger.debug('capture probe inconclusive: %s', error)
+        return True
+
+
+def _ensure_target_client(task):
+    """目标客户端已存在则复用；存在但窗口/截图异常则重启；不存在交给框架启动。"""
+    server = _desired_server(task)
+    try:
+        from config import configured_client_path
+        target = configured_client_path(server) if server else None
+    except Exception as error:
+        logger.debug('target client path failed: %s', error)
+        return
+    if not target:
+        # 没配路径就无法区分服务器，回退框架自动探测，绝不误杀。
+        return
+
+    try:
+        import time
+        from Mon.util.window import find_all_visible_windows
+        from Mon.util.process import kill_exe
+
+        running = _running_client_exes(target)
+        if not running:
+            logger.info('task client not running; framework will start %s', server)
+            return
+
+        visible = [path for hwnd, title, exe_name, path in find_all_visible_windows()
+                   if path and _client_dir_matches_target(path, target)]
+        if not visible:
+            logger.info('task client running but window not found; restarting %s', server)
+        elif not _capture_healthy(target):
+            logger.info('task client window found but capture failed; restarting %s', server)
+        else:
+            logger.info('task client already running and usable; reusing %s', server)
+            return
+
+        for exe in running:
+            kill_exe(abs_path=exe)
+        time.sleep(2)
+    except Exception as error:
+        logger.debug('target client health check failed: %s', error)
+
+
+def _do_start(self, task=None, *args, **kwargs):
+    """任务启动前：按需清理多余客户端；始终校验目标客户端是否可复用。"""
+    try:
+        # 关闭其他客户端是可选行为，完全由 Basic Options 开关控制。
+        if _wants_extra_client_cleanup():
+            _close_extra_clients(task)
+    except Exception as error:
+        logger.debug('extra client cleanup failed: %s', error)
+    try:
+        # 复用/重启判断是基础修复：已存在且可用就不重复启动；
+        # 存在但窗口或截图异常则重启；不存在交给框架按原流程启动。
+        _ensure_target_client(task)
+    except Exception as error:
+        logger.debug('target client preflight failed: %s', error)
+    return _original_do_start(self, task, *args, **kwargs)
+
+
 def install():
     """包装 DeviceManager 的排序与默认选择。失败静默降级。"""
-    global _INSTALLED, _PATCHED, _PATCHED_UPDATE, _original_set_preferred, _original_update_pc_device
+    global _INSTALLED, _PATCHED, _PATCHED_UPDATE, _PATCHED_START, \
+        _original_set_preferred, _original_update_pc_device, _original_do_start
     if _INSTALLED:
         return
     try:
@@ -259,6 +420,18 @@ def install():
         DeviceManager.update_pc_device = patched_update
         _PATCHED = patched_get
         _PATCHED_UPDATE = patched_update
+
+        # 任务启动钩子：按需清理多余客户端 + 校验目标客户端可用性。
+        # 独立 try：Mon.core 的导入失败不应让设备补丁整体失效。
+        try:
+            from Mon.core.start_controller import StartController
+            _original_do_start = StartController.do_start
+            patched_start = _BoundMethod(_do_start)
+            StartController.do_start = patched_start
+            _PATCHED_START = patched_start
+        except Exception as error:
+            logger.debug('task start hook skipped: %s', error)
+
         _INSTALLED = True
         logger.info('device selection patch installed (PC first, task server window)')
     except Exception as error:

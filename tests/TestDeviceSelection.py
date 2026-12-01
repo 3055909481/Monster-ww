@@ -150,6 +150,114 @@ class TestTaskServerWindow(unittest.TestCase):
         self.assertEqual(['called'], recorded)
 
 
+class TestExtraClientCleanup(unittest.TestCase):
+    """多余客户端清理开关 + 目标客户端复用/重启判断。"""
+
+    CN_LAUNCHER = 'D:/Games/CN/Wuthering Waves Game/Wuthering Waves.exe'
+    GLOBAL_LAUNCHER = 'D:/Games/GJ/Wuthering Waves Game/Wuthering Waves.exe'
+    CN_EXE = 'D:/Games/CN/Wuthering Waves Game/Client/Binaries/Win64/Client-Win64-Shipping.exe'
+    GLOBAL_EXE = 'D:/Games/GJ/Wuthering Waves Game/Client/Binaries/Win64/Client-Win64-Shipping.exe'
+
+    def _windows(self):
+        return [(1, '鸣潮', 'Client-Win64-Shipping.exe', self.CN_EXE),
+                (2, '鸣潮', 'Client-Win64-Shipping.exe', self.GLOBAL_EXE)]
+
+    def _switch(self, enabled):
+        og = MagicMock()
+        og.global_config.get_config.return_value = {
+            dsp.CLOSE_EXTRA_CLIENTS_KEY: enabled}
+        return og
+
+    def test_switch_read_from_basic_options(self):
+        with patch('Mon.og', self._switch(False)):
+            self.assertFalse(dsp._wants_extra_client_cleanup())
+        with patch('Mon.og', self._switch(True)):
+            self.assertTrue(dsp._wants_extra_client_cleanup())
+
+    def test_closes_other_server_clients(self):
+        killed = []
+        with patch('Mon.og', self._switch(True)), \
+                patch.object(dsp, '_desired_server', return_value='国服'), \
+                patch('config.configured_client_path', return_value=self.CN_LAUNCHER), \
+                patch('Mon.util.window.find_all_visible_windows', return_value=self._windows()), \
+                patch('Mon.util.process.kill_exe', side_effect=lambda **kw: killed.append(kw['abs_path'])):
+            dsp._close_extra_clients()
+        self.assertEqual([self.GLOBAL_EXE], killed)
+
+    def test_no_configured_path_closes_nothing(self):
+        killed = []
+        with patch('Mon.og', self._switch(True)), \
+                patch.object(dsp, '_desired_server', return_value='国服'), \
+                patch('config.configured_client_path', return_value=None), \
+                patch('Mon.util.process.kill_exe', side_effect=lambda **kw: killed.append(kw['abs_path'])):
+            dsp._close_extra_clients()
+        self.assertEqual([], killed)
+
+    def test_reuses_running_healthy_client(self):
+        killed = []
+        with patch.object(dsp, '_desired_server', return_value='国服'), \
+                patch('config.configured_client_path', return_value=self.CN_LAUNCHER), \
+                patch.object(dsp, '_running_client_exes', return_value=[self.CN_EXE]), \
+                patch('Mon.util.window.find_all_visible_windows', return_value=self._windows()), \
+                patch.object(dsp, '_capture_healthy', return_value=True), \
+                patch('Mon.util.process.kill_exe', side_effect=lambda **kw: killed.append(kw['abs_path'])):
+            dsp._ensure_target_client(object())
+        self.assertEqual([], killed)
+
+    def test_restarts_client_without_window(self):
+        killed = []
+        with patch.object(dsp, '_desired_server', return_value='国服'), \
+                patch('config.configured_client_path', return_value=self.CN_LAUNCHER), \
+                patch.object(dsp, '_running_client_exes', return_value=[self.CN_EXE]), \
+                patch('Mon.util.window.find_all_visible_windows', return_value=[]), \
+                patch('time.sleep'), \
+                patch('Mon.util.process.kill_exe', side_effect=lambda **kw: killed.append(kw['abs_path'])):
+            dsp._ensure_target_client(object())
+        self.assertEqual([self.CN_EXE], killed)
+
+    def test_restarts_client_with_broken_capture(self):
+        killed = []
+        with patch.object(dsp, '_desired_server', return_value='国服'), \
+                patch('config.configured_client_path', return_value=self.CN_LAUNCHER), \
+                patch.object(dsp, '_running_client_exes', return_value=[self.CN_EXE]), \
+                patch('Mon.util.window.find_all_visible_windows', return_value=self._windows()), \
+                patch.object(dsp, '_capture_healthy', return_value=False), \
+                patch('time.sleep'), \
+                patch('Mon.util.process.kill_exe', side_effect=lambda **kw: killed.append(kw['abs_path'])):
+            dsp._ensure_target_client(object())
+        self.assertEqual([self.CN_EXE], killed)
+
+    def test_absent_client_left_to_framework(self):
+        killed = []
+        with patch.object(dsp, '_desired_server', return_value='国服'), \
+                patch('config.configured_client_path', return_value=self.CN_LAUNCHER), \
+                patch.object(dsp, '_running_client_exes', return_value=[]), \
+                patch('Mon.util.process.kill_exe', side_effect=lambda **kw: killed.append(kw['abs_path'])):
+            dsp._ensure_target_client(object())
+        self.assertEqual([], killed)
+
+    def test_do_start_respects_switch_and_always_preflights(self):
+        calls = []
+        recorded = []
+        dsp._original_do_start = lambda self, task=None, *a, **kw: recorded.append('original') or True
+        og = self._switch(False)
+        with patch('Mon.og', og), \
+                patch.object(dsp, '_close_extra_clients', side_effect=lambda t: calls.append('cleanup')), \
+                patch.object(dsp, '_ensure_target_client', side_effect=lambda t: calls.append('preflight')):
+            self.assertTrue(dsp._do_start(MagicMock()))
+        self.assertEqual(['preflight'], calls)
+        self.assertEqual(['original'], recorded)
+
+        calls.clear()
+        og = self._switch(True)
+        with patch('Mon.og', og), \
+                patch.object(dsp, '_close_extra_clients', side_effect=lambda t: calls.append('cleanup')), \
+                patch.object(dsp, '_ensure_target_client', side_effect=lambda t: calls.append('preflight')):
+            dsp._do_start(MagicMock())
+        self.assertEqual(['cleanup', 'preflight'], calls)
+        self.assertEqual(['original', 'original'], recorded)
+
+
 class TestInstall(unittest.TestCase):
 
     def test_patches_both_methods(self):
