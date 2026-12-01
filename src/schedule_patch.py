@@ -3,10 +3,12 @@
 框架 Mon-script 是 pip 包，不随本项目打包，因此不直接改框架源码；这里在
 main.py 启动早期 monkeypatch 三个点：
 
-1. CreateScheduleTaskDialog.__init__ —— 追加两个下拉框（选中「日常一条龙」时可用）
+1. CreateScheduleTaskDialog.__init__ —— 追加任务流/计划、账号、服务器下拉框
 2. CreateScheduleTaskDialog.on_create  —— 把下拉框选择暂存在实例上
-3. ScheduleTaskTab.on_task_created     —— 把选择传给 create_task
-4. WindowsScheduleManager.create_task  —— 把选择编码进命令行参数
+3. ModifyScheduleTaskDialog           —— 修改任务时同样显示并回填这些参数；
+   框架修改任务是「删旧建新」，不补这一步会让已选任务流静默丢失
+4. ScheduleTaskTab.on_task_created/on_task_modified —— 把选择传给 create_task
+5. WindowsScheduleManager.create_task  —— 把选择编码进命令行参数
 
 运行时由 src.schedule_runtime 从 sys.argv 读回，RoutineTask 据此切计划/切账号。
 任何一步出错都静默降级为框架原行为，不影响原本的定时任务功能。
@@ -67,6 +69,19 @@ def _flows():
 
 def _is_routine_task(task):
     return type(task).__name__ in ('RoutineTask', 'CustomFlowTask')
+
+
+def _task_at_index(index):
+    """按 -t 索引取当前应用的一键任务；取不到返回 None。"""
+    try:
+        from Mon import og
+
+        tasks = getattr(og.executor, 'onetime_tasks', None) or []
+        if isinstance(index, int) and 1 <= index <= len(tasks):
+            return tasks[index - 1]
+    except Exception:
+        pass
+    return None
 
 
 def _tr(text):
@@ -240,16 +255,15 @@ def install():
     if _INSTALLED:
         return
     _INSTALLED = True
-    try:
-        _patch_create_dialog()
-        _patch_task_created()
-        _patch_create_task()
-        _patch_serialized_task_name()
-        _patch_description()
-        _patch_com_parse()
-        _patch_delete_task()
-    except Exception:
-        logger.exception('schedule_patch install failed; falling back to stock behavior')
+    # 每个补丁独立兜底：一个 UI 补丁失败不能连带禁用 COM 容错/删除回退。
+    for patch in (_patch_create_dialog, _patch_modify_dialog, _patch_task_created,
+                  _patch_task_modified, _patch_create_task,
+                  _patch_serialized_task_name, _patch_description,
+                  _patch_com_parse, _patch_delete_task):
+        try:
+            patch()
+        except Exception:
+            logger.exception('schedule patch %s failed; falling back', patch.__name__)
 
 
 def _patch_create_dialog():
@@ -358,6 +372,92 @@ def _patch_create_dialog():
     mod.CreateScheduleTaskDialog.on_create = patched_on_create
 
 
+def _patch_modify_dialog():
+    """修改已有计划任务时保留任务流/账号/服务器选择。
+
+    框架的 on_task_modified 会先 delete_task 再 create_task；修改弹窗没有
+    我们的扩展控件，旧参数不会写回 XML，于是定时任务回退到配置默认流程。
+    """
+    from PySide6.QtWidgets import QLabel
+    from Mon.ui.qt.kit.inputs import ComboBox
+    from Mon.ui.qt.tasks import ScheduleTaskTab as mod
+
+    original_init = mod.ModifyScheduleTaskDialog.__init__
+
+    def patched_init(self, task_info, parent=None):
+        original_init(self, task_info, parent)
+        try:
+            from src.schedule_runtime import parse_task_args
+
+            old = parse_task_args(getattr(task_info, 'actions', ''))
+            grid = self.form.grid
+            row = getattr(self.form, '_row', 0)
+            any_plan = _tr('不限制（沿用计划默认）')
+            current_account = _tr('当前账号')
+            follow_server = _tr('跟随全局')
+
+            selected = _task_at_index(getattr(self, 'task_index', 0))
+            is_routine = _is_routine_task(selected)
+            kind = type(selected).__name__ if selected is not None else ''
+            plan_options = _flows() if kind == 'CustomFlowTask' else _plans()
+            plan_label = _tr('任务流') if kind == 'CustomFlowTask' else _tr('计划配置')
+            plan_value = old.get('plan') or any_plan
+            if plan_value not in [any_plan] + plan_options:
+                plan_value = any_plan
+            account_value = old.get('account') or current_account
+            server_value = old.get('server') or follow_server
+
+            self.schedule_plan_label = QLabel(plan_label, self.panel)
+            self.schedule_plan_combo = ComboBox(parent=self.panel)
+            self.schedule_plan_combo.addItems([any_plan] + plan_options)
+            self.schedule_plan_combo.setCurrentText(plan_value)
+            self.schedule_plan_label.setVisible(is_routine)
+            self.schedule_plan_combo.setVisible(is_routine)
+            grid.addWidget(self.schedule_plan_label, row, 0)
+            grid.addWidget(self.schedule_plan_combo, row, 1)
+            row += 1
+
+            self.schedule_account_label = QLabel(_tr('执行账号'), self.panel)
+            self.schedule_account_combo = ComboBox(parent=self.panel)
+            self.schedule_account_combo.addItems([current_account] + _accounts())
+            self.schedule_account_combo.setCurrentText(account_value)
+            grid.addWidget(self.schedule_account_label, row, 0)
+            grid.addWidget(self.schedule_account_combo, row, 1)
+            row += 1
+
+            self.schedule_server_label = QLabel(_tr('客户端服务器'), self.panel)
+            self.schedule_server_combo = ComboBox(parent=self.panel)
+            self.schedule_server_combo.addItems([follow_server, '国服', '国际服'])
+            self.schedule_server_combo.setCurrentText(server_value)
+            grid.addWidget(self.schedule_server_label, row, 0)
+            grid.addWidget(self.schedule_server_combo, row, 1)
+            self.form._row = row
+        except Exception:
+            logger.exception('failed to add schedule extras to modify dialog')
+
+    mod.ModifyScheduleTaskDialog.__init__ = patched_init
+
+    original_modify = mod.ModifyScheduleTaskDialog.on_modify
+
+    def patched_modify(self):
+        try:
+            selected = _task_at_index(getattr(self, 'task_index', 0))
+            is_routine = _is_routine_task(selected)
+            _LAST_EXTRAS['plan'] = (self.schedule_plan_combo.currentText()
+                                    if is_routine and hasattr(self, 'schedule_plan_combo') else '')
+            _LAST_EXTRAS['account'] = (self.schedule_account_combo.currentText()
+                                       if hasattr(self, 'schedule_account_combo') else '')
+            _LAST_EXTRAS['server'] = (self.schedule_server_combo.currentText()
+                                      if hasattr(self, 'schedule_server_combo') else '')
+        except Exception:
+            _LAST_EXTRAS['plan'] = ''
+            _LAST_EXTRAS['account'] = ''
+            _LAST_EXTRAS['server'] = ''
+        return original_modify(self)
+
+    mod.ModifyScheduleTaskDialog.on_modify = patched_modify
+
+
 def _patch_task_created():
     from Mon.ui.qt.tasks import ScheduleTaskTab as mod
 
@@ -383,6 +483,33 @@ def _patch_task_created():
             _LAST_EXTRAS['server'] = ''
 
     mod.ScheduleTaskTab.on_task_created = patched
+
+
+def _patch_task_modified():
+    """修改任务走 delete+create，同样要把弹窗里的参数传给 create_task。"""
+    from Mon.ui.qt.tasks import ScheduleTaskTab as mod
+
+    original = mod.ScheduleTaskTab.on_task_modified
+
+    def patched(self, name, task_index, trigger_type, timeout_hours, start_hour,
+                start_minute, auto_exit, interval_days=0, interval_hours=0):
+        plan = _LAST_EXTRAS.get('plan', '')
+        account = _LAST_EXTRAS.get('account', '')
+        server = _LAST_EXTRAS.get('server', '')
+        manager = getattr(self, 'schedule_manager', None)
+        if manager is not None:
+            manager._next_plan = plan
+            manager._next_account = account
+            manager._next_server = server
+        try:
+            return original(self, name, task_index, trigger_type, timeout_hours, start_hour,
+                            start_minute, auto_exit, interval_days, interval_hours)
+        finally:
+            _LAST_EXTRAS['plan'] = ''
+            _LAST_EXTRAS['account'] = ''
+            _LAST_EXTRAS['server'] = ''
+
+    mod.ScheduleTaskTab.on_task_modified = patched
 
 
 def _patch_create_task():
