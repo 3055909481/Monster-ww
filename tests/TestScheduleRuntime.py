@@ -1,12 +1,15 @@
 """定时任务启动参数：计划配置/账号的读写与命令行编码。"""
 
 import sys
+import types
 import unittest
+from types import SimpleNamespace
 from unittest.mock import patch
 
+from src import schedule_runtime
 from src.schedule_runtime import (
-    ACCOUNT_ARG, PLAN_ARG, SERVER_ARG, build_task_args, scheduled_account,
-    scheduled_plan, scheduled_server,
+    ACCOUNT_ARG, PLAN_ARG, SERVER_ARG, build_task_args, parse_task_args,
+    scheduled_account, scheduled_plan, scheduled_plan_for, scheduled_server,
 )
 
 
@@ -58,6 +61,50 @@ class TestScheduleRuntime(unittest.TestCase):
         self.assertEqual(
             encoded,
             f'{PLAN_ARG} "默认" {ACCOUNT_ARG} "abc" {SERVER_ARG} "国服"')
+
+    def test_parse_task_args_from_actions_text(self):
+        actions = ('main.py -t 1 ' + build_task_args('国服 声骸', 'a b@example.com', '国服'))
+        self.assertEqual(parse_task_args(actions), {
+            'plan': '国服 声骸', 'account': 'a b@example.com', 'server': '国服'})
+
+    def test_parse_task_args_empty(self):
+        self.assertEqual(parse_task_args(''), {})
+        self.assertEqual(parse_task_args(None), {})
+
+
+class TestLaunchPlanScope(unittest.TestCase):
+    """启动参数只能作用于 -t 自动启动的任务，不能污染后续手动运行。"""
+
+    def _fake_mon(self, tasks):
+        module = types.ModuleType('Mon')
+        module.og = SimpleNamespace(
+            ok=SimpleNamespace(args={'task': 1}, get_onetime_task=None),
+            executor=SimpleNamespace(onetime_tasks=tasks),
+        )
+        return module
+
+    def test_launch_task_consumes_plan_once(self):
+        task = SimpleNamespace(name='flow')
+        mon = self._fake_mon([task])
+        argv = ['main.py', '-t', '1', PLAN_ARG, '流程B']
+        with patch.dict(sys.modules, {'Mon': mon}), \
+                patch.object(sys, 'argv', argv), \
+                patch.object(schedule_runtime, '_launch_plan_used', False):
+            self.assertEqual(scheduled_plan_for(task, consume=True), '流程B')
+            self.assertIsNone(scheduled_plan_for(task, consume=True))
+            # 嵌套任务仍从原始启动参数读取，不受消费标记影响。
+            self.assertEqual(scheduled_plan(), '流程B')
+
+    def test_other_task_ignores_launch_plan(self):
+        launched = SimpleNamespace(name='launched')
+        manual = SimpleNamespace(name='manual')
+        mon = self._fake_mon([launched])
+        argv = ['main.py', '-t', '1', PLAN_ARG, '流程B']
+        with patch.dict(sys.modules, {'Mon': mon}), \
+                patch.object(sys, 'argv', argv), \
+                patch.object(schedule_runtime, '_launch_plan_used', False):
+            self.assertIsNone(scheduled_plan_for(manual, consume=True))
+            self.assertEqual(scheduled_plan_for(launched, consume=True), '流程B')
 
 
 if __name__ == '__main__':

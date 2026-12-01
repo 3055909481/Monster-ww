@@ -8,6 +8,7 @@ Windows 计划任务以 ``main.py -t <task> --routine-plan <计划名> --schedul
 """
 
 import sys
+import threading
 from typing import Optional
 
 # 命令行开关名（同时作为 Windows 计划任务参数写入）
@@ -19,6 +20,12 @@ SERVER_ARG = '--schedule-server'
 # 流程里切号后它不会变; 流程内嵌任务还会临时屏蔽它(_no_scheduled_account)。
 # 登录成功后写入这里, 让体力账本等按账号隔离的逻辑拿到真实账号。
 _current_account = None
+
+# ``--routine-plan`` 属于进程启动时由 -t 自动拉起的那个任务，不能在同进程的
+# 后续手动运行中继续生效。这里记录是否已被启动任务消费过；嵌套任务仍可通过
+# scheduled_plan() 读到原参数，不受影响。
+_launch_plan_used = False
+_LAUNCH_PLAN_LOCK = threading.Lock()
 
 
 def set_current_account(account):
@@ -56,8 +63,74 @@ def _read_arg(name: str) -> Optional[str]:
 
 
 def scheduled_plan() -> Optional[str]:
-    """本次定时任务指定的一条龙计划名；未指定返回 None。"""
+    """本次定时任务指定的一条龙计划名；未指定返回 None。
+
+    注意：这是进程级的原始启动参数，嵌套任务仍需读取它。判断某个具体任务
+    是否应该采用该参数请用 :func:`scheduled_plan_for`。
+    """
     return _read_arg(PLAN_ARG)
+
+
+def _read_task_arg() -> Optional[str]:
+    """读取启动时的 ``-t`` 目标（数字索引 / 任务名 / 类名）。"""
+    argv = list(getattr(sys, 'argv', []) or [])
+    for index, token in enumerate(argv):
+        if token in ('-t', '--task'):
+            return _clean(argv[index + 1]) if index + 1 < len(argv) else None
+        if token.startswith('--task='):
+            return _clean(token.split('=', 1)[1])
+    return None
+
+
+def _is_launch_task(task) -> bool:
+    """判断 task 是否就是本次进程由 -t 自动启动的任务。"""
+    target = _read_task_arg()
+    if target is None or task is None:
+        return False
+    try:
+        from Mon import og
+
+        ok = getattr(og, 'ok', None)
+        args = getattr(ok, 'args', None) or {}
+        launch = args.get('task', target)
+        if isinstance(launch, str) and launch.strip().isdigit():
+            launch = int(launch.strip())
+        if isinstance(launch, str):
+            resolver = getattr(ok, 'get_onetime_task', None)
+            if callable(resolver):
+                try:
+                    return resolver(launch) is task
+                except Exception:
+                    pass
+            return launch in (type(task).__name__,
+                              f'{type(task).__module__}.{type(task).__name__}')
+        if isinstance(launch, int) and launch > 0:
+            executor = getattr(og, 'executor', None) or getattr(task, 'executor', None)
+            tasks = getattr(executor, 'onetime_tasks', None) or []
+            return 1 <= launch <= len(tasks) and tasks[launch - 1] is task
+    except Exception:
+        pass
+    return False
+
+
+def scheduled_plan_for(task, consume: bool = False) -> Optional[str]:
+    """返回该任务应采用的启动计划名；非本次启动任务一律返回 None。
+
+    定时任务进程在完成自动启动后仍保留 ``--routine-plan``。如果后续在同一
+    进程里手动运行自定义任务流，旧参数会覆盖页面当前选择——这正是“执行的
+    不是当前选择的任务流”的根因。启动任务首次取用后打上已消费标记，之后
+    手动运行只读取任务配置。嵌套任务仍走 :func:`scheduled_plan`，不受影响。
+    """
+    plan = scheduled_plan()
+    if not plan or not _is_launch_task(task):
+        return None
+    if consume:
+        global _launch_plan_used
+        with _LAUNCH_PLAN_LOCK:
+            if _launch_plan_used:
+                return None
+            _launch_plan_used = True
+    return plan
 
 
 def scheduled_account() -> Optional[str]:
@@ -68,6 +141,29 @@ def scheduled_account() -> Optional[str]:
 def scheduled_server() -> Optional[str]:
     """本次定时任务指定的客户端服务器（国服/国际服）；未指定返回 None。"""
     return _read_arg(SERVER_ARG)
+
+
+def parse_task_args(text: Optional[str]) -> dict:
+    """从计划任务的 Actions 参数文本读回 plan/account/server。
+
+    修改已有计划任务时框架会删掉旧任务再重建；必须把旧参数回填到修改弹窗，
+    否则任务流/账号/服务器选择会在“修改”后静默丢失。
+    """
+    import shlex
+
+    result = {}
+    try:
+        tokens = shlex.split(text or '')
+    except ValueError:
+        tokens = (text or '').split()
+    for index, token in enumerate(tokens):
+        for arg, key in ((PLAN_ARG, 'plan'), (ACCOUNT_ARG, 'account'),
+                         (SERVER_ARG, 'server')):
+            if token == arg and index + 1 < len(tokens):
+                result[key] = _clean(tokens[index + 1])
+            elif token.startswith(arg + '='):
+                result[key] = _clean(token.split('=', 1)[1])
+    return result
 
 
 def build_task_args(plan: Optional[str] = None, account: Optional[str] = None,

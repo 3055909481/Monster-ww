@@ -202,6 +202,14 @@ class TestFlowStore(unittest.TestCase):
 
 
 class TestSourceGuards(unittest.TestCase):
+    def test_flow_selection_ignores_stale_launch_args(self):
+        task = Path('src/task/CustomFlowTask.py').read_text(encoding='utf-8')
+        self.assertIn('scheduled_plan_for(self, consume=True)', task)
+        self.assertNotIn('scheduled = scheduled_plan()', task)
+        patch = Path('src/flow_start_patch.py').read_text(encoding='utf-8')
+        self.assertIn('scheduled_plan_for(task)', patch)
+        self.assertIn("if name not in flows:", patch)
+
     def test_task_uses_config_folder_not_hardcoded(self):
         source = Path('src/task/CustomFlowTask.py').read_text(encoding='utf-8')
         self.assertIn('FlowStepStore(self.executor.config_folder)', source)

@@ -58,7 +58,12 @@ def _flow_starts_game(task):
         if not folder:
             return False
         flows = FlowStepStore(folder).load()
-        name = task.config.get(FLOW_SELECTOR, DEFAULT_FLOW_NAME)
+        # 与 CustomFlowTask.run 用同一套流程解析（含定时任务 --routine-plan），
+        # 否则预启动按 A 流程判断、实际执行 B 流程，会重复启动游戏。
+        from src.schedule_runtime import scheduled_plan_for
+        name = scheduled_plan_for(task) or task.config.get(FLOW_SELECTOR, DEFAULT_FLOW_NAME)
+        if name not in flows:
+            name = DEFAULT_FLOW_NAME
         steps = normalize_items(flows.get(name, []))
         enabled = [s for s in steps if s.get('enabled')]
         return bool(enabled) and enabled[0].get('id') == 'start_game'

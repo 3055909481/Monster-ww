@@ -81,6 +81,29 @@ class TestScheduleDeleteFallback(unittest.TestCase):
         self.assertIn('_enumerate_schedule_entries(', source)
 
 
+class TestScheduleExtrasPreservedOnModify(unittest.TestCase):
+    """修改计划任务是 delete+create；扩展参数必须在修改弹窗里回填并写回。"""
+
+    def setUp(self):
+        self.source = (Path(__file__).resolve().parents[1]
+                       / 'src' / 'schedule_patch.py').read_text(encoding='utf-8')
+
+    def test_modify_dialog_patched(self):
+        self.assertIn('def _patch_modify_dialog(', self.source)
+        self.assertIn('ModifyScheduleTaskDialog.__init__ = patched_init', self.source)
+        self.assertIn('ModifyScheduleTaskDialog.on_modify = patched_modify', self.source)
+        self.assertIn("parse_task_args(getattr(task_info, 'actions', ''))", self.source)
+
+    def test_modified_signal_wires_extras(self):
+        self.assertIn('def _patch_task_modified(', self.source)
+        self.assertIn('ScheduleTaskTab.on_task_modified = patched', self.source)
+        self.assertIn('_next_plan = plan', self.source)
+
+    def test_install_wires_both_patches_independently(self):
+        self.assertIn('_patch_modify_dialog, _patch_task_created,\n                  _patch_task_modified', self.source)
+        self.assertIn('for patch in (', self.source)
+
+
 class _BoomTime:
     """模拟缺 win32timezone 的 PyTime：str() 抛异常，但 strftime 可用。"""
     def __str__(self):

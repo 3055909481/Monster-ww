@@ -392,15 +392,18 @@ class CustomFlowTask(WWOneTimeTask, BaseCombatTask):
     # ------------------------------------------------------------------ run
     def run(self):
         WWOneTimeTask.run(self)
-        from src.schedule_runtime import scheduled_plan
+        from src.schedule_runtime import scheduled_plan_for
 
         store = FlowStepStore(self.executor.config_folder)
         flows = store.load()
-        scheduled = scheduled_plan()
+        # 只认本次由 -t 自动启动的任务携带的 --routine-plan；同一进程后续
+        # 手动运行时不再被旧启动参数覆盖页面当前选择的任务流。
+        scheduled = scheduled_plan_for(self, consume=True)
         self.flow_name = scheduled if scheduled and scheduled in flows \
             else self.config.get(FLOW_SELECTOR, DEFAULT_FLOW_NAME)
         if self.flow_name not in flows:
             self.flow_name = DEFAULT_FLOW_NAME
+        self.log_info(self.tr('执行任务流：{name}').format(name=self.flow_name))
 
         steps = normalize_items(flows[self.flow_name])
         selected = [step for step in steps if step['enabled']]
