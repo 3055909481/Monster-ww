@@ -3,21 +3,24 @@
 Two separate groups are shown: trigger-style tasks (auto combat, auto pick,
 auto login, ... which stay resident) and manually queued one-time tasks.
 Every row has its own stop button, and names are shown translated (Chinese).
+Finished one-time tasks are kept in a separate "执行记录" window so the live
+monitor stays uncluttered and detail rows can never overlap table cells.
 Registered as a custom tab so the framework itself is untouched.
 """
 
 import time
 
 from PySide6.QtCore import Qt, QTimer
-from PySide6.QtGui import QBrush, QColor, QPalette
+from PySide6.QtGui import QBrush, QColor, QFont, QPainter, QPalette
 from PySide6.QtWidgets import (
-    QHBoxLayout, QHeaderView, QLabel, QTableWidget, QTableWidgetItem,
-    QVBoxLayout, QWidget,
+    QComboBox, QDialog, QHBoxLayout, QHeaderView, QLabel, QLineEdit,
+    QScrollArea, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget,
 )
 
 from Mon import og, TriggerTask
 from Mon.ui.qt.Communicate import communicate
 from Mon.ui.qt.kit.buttons import Button
+from Mon.ui.qt.kit.cards import Card
 from Mon.ui.qt.kit.labels import Label
 from Mon.ui.qt.kit.theme import theme
 from Mon.ui.qt.widget.CustomTab import CustomTab
@@ -85,15 +88,19 @@ STEP_STATUS_LABELS = {
     'success': '成功', 'failed': '失败', 'skipped': '跳过',
     'pending': '未执行', 'running': '执行中',
 }
-# 详情面板背景用主题色 token，避免写死深色导致浅色主题下文字不可见。
-DETAIL_BG_DARK = '#1D2024'
-DETAIL_BG_LIGHT = '#F5F6F8'
+
+
+def _history_colors():
+    dark = theme.is_dark()
+    if dark:
+        return HISTORY_STATUS_COLORS_DARK, _STATUS_COLORS_DARK, _ROW_HIGHLIGHT_DARK
+    return HISTORY_STATUS_COLORS_LIGHT, _STATUS_COLORS_LIGHT, _ROW_HIGHLIGHT_LIGHT
 
 
 def _flow_progress(task):
     """提取工作流任务的步骤进度，返回 (flow_name, current, steps)。
 
-    无步骤状态时返回 (None, '', [])；UI 据此隐藏进度面板。纯函数，便于测试。
+    无步骤状态时返回 (None, '', '', [])；UI 据此隐藏进度面板。纯函数，便于测试。
     """
     if task is None:
         return None, '', '', []
@@ -131,6 +138,344 @@ def _display_name(task):
     return name
 
 
+class _Meter(QWidget):
+    """小型步骤完成度进度条，自绘圆角，避免裸 QFrame 与写死主题色。"""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self._value = 0.0
+        self._color = QColor('#97C459')
+        self.setFixedSize(78, 4)
+
+    def set_value(self, value, color):
+        self._value = max(0.0, min(1.0, float(value or 0)))
+        self._color = QColor(color)
+        self.update()
+
+    def paintEvent(self, _event):
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        track = QColor(self._color)
+        track.setAlpha(40)
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(track)
+        painter.drawRoundedRect(self.rect(), 2, 2)
+        if self._value > 0:
+            filled = self.rect()
+            filled.setWidth(int(filled.width() * self._value))
+            painter.setBrush(self._color)
+            painter.drawRoundedRect(filled, 2, 2)
+
+
+class _StatusPill(QLabel):
+    """带状态圆点的徽标，颜色跟随主题语义色。"""
+
+    def __init__(self, text, color, parent=None):
+        super().__init__(parent)
+        self.setText(text)
+        self._plain = text
+        self._color = QColor(color)
+        # 让点击穿透到表格行，点击状态徽标也能展开详情。
+        self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
+        self._apply()
+
+    def set_status(self, text, color):
+        self._plain = text
+        self._color = QColor(color)
+        self._apply()
+
+    def _apply(self):
+        self.setText(f'● {self._plain}')
+        self.setStyleSheet(f'color:{self._color.name()};font-weight:600;')
+
+
+class HistoryDialog(QDialog):
+    """独立执行记录窗口：统计卡片 + 搜索筛选 + 明细表 + 表格外详情面板。
+
+    详情展示放在表格下方的独立滚动面板里，不使用 setSpan/cellWidget，
+    因此不会出现跨列控件压住相邻行的问题。
+    """
+
+    def __init__(self, store, parent=None):
+        super().__init__(parent)
+        self._store = store
+        self._selected = None
+        self._set_window()
+        self._build()
+
+    def _set_window(self):
+        self.setWindowTitle(self.tr('执行记录'))
+        self.setObjectName('HistoryDialog')
+        self.resize(1080, 680)
+        theme.install(self)
+
+    def _build(self):
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(18, 16, 18, 16)
+        layout.setSpacing(12)
+
+        title_row = QHBoxLayout()
+        title = Label(self.tr('执行记录'), 'subtitle', self)
+        title_row.addWidget(title)
+        self.count_label = Label('', 'secondary', self)
+        title_row.addWidget(self.count_label)
+        title_row.addStretch(1)
+        self.clear_button = Button(self.tr('清空历史'), parent=self, size='small')
+        self.clear_button.clicked.connect(self._clear)
+        title_row.addWidget(self.clear_button)
+        close = Button(self.tr('关闭'), parent=self, size='small')
+        close.clicked.connect(self.close)
+        title_row.addWidget(close)
+        layout.addLayout(title_row)
+
+        self.kpi_values = []
+        kpis = QHBoxLayout()
+        for key, text in (('total', self.tr('今日执行任务')),
+                          ('success', self.tr('全部成功')),
+                          ('partial', self.tr('部分完成')),
+                          ('failed', self.tr('失败步骤'))):
+            card = Card(self, look='inset')
+            inner = QVBoxLayout(card)
+            inner.setContentsMargins(14, 12, 14, 12)
+            inner.addWidget(Label(text, 'secondary', card))
+            value = Label('0', 'title', card)
+            font = QFont(value.font())
+            font.setPointSize(22)
+            font.setBold(True)
+            value.setFont(font)
+            inner.addWidget(value)
+            self.kpi_values.append(value)
+            kpis.addWidget(card, 1)
+        layout.addLayout(kpis)
+
+        toolbar = QHBoxLayout()
+        self.search = QLineEdit(self)
+        self.search.setPlaceholderText(self.tr('搜索任务 / 账号…'))
+        self.search.textChanged.connect(self._fill)
+        toolbar.addWidget(self.search, 1)
+        self.filter = QComboBox(self)
+        self.filter.addItems([
+            self.tr('全部状态'), self.tr('全部成功'), self.tr('部分完成'),
+            self.tr('失败'), self.tr('已停止'),
+        ])
+        self.filter.currentIndexChanged.connect(self._fill)
+        toolbar.addWidget(self.filter)
+        layout.addLayout(toolbar)
+
+        self.table = QTableWidget(self)
+        self.table.setColumnCount(7)
+        self.table.setHorizontalHeaderLabels([
+            self.tr('任务'), self.tr('状态'), self.tr('步骤'), self.tr('账号'),
+            self.tr('耗时'), self.tr('结束时间'), self.tr('操作'),
+        ])
+        self.table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
+        self.table.verticalHeader().setVisible(False)
+        self.table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
+        self.table.clicked.connect(self._on_row_clicked)
+        header = self.table.horizontalHeader()
+        for column, width in ((0, 260), (1, 104), (2, 150), (3, 140),
+                              (4, 88), (5, 110), (6, 88)):
+            self.table.setColumnWidth(column, width)
+            header.setSectionResizeMode(column, QHeaderView.ResizeMode.Fixed)
+        header.setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
+        layout.addWidget(self.table, 2)
+
+        # 详情面板独立于表格：切换记录时整体替换内容，不会与单元格重叠。
+        self.detail_scroll = QScrollArea(self)
+        self.detail_scroll.setWidgetResizable(True)
+        self.detail_host = QWidget(self.detail_scroll)
+        self.detail_scroll.setWidget(self.detail_host)
+        self.detail_layout = QVBoxLayout(self.detail_host)
+        self.detail_layout.setContentsMargins(4, 4, 4, 4)
+        self.detail_layout.setSpacing(4)
+        self.detail_scroll.setVisible(False)
+        layout.addWidget(self.detail_scroll, 1)
+
+        self._fill()
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        self._fill()
+
+    def refresh(self):
+        if self.isVisible():
+            self._fill()
+
+    def _visible_records(self):
+        records = self._store.all()
+        keyword = self.search.text().strip().lower() if self.search else ''
+        status = ('', 'success', 'partial', 'failed', 'stopped')[
+            max(0, min(4, self.filter.currentIndex() if self.filter else 0))]
+        result = []
+        for record in records:
+            if status and str(record.get('status', '')) != status:
+                continue
+            if keyword:
+                haystack = ' '.join(str(record.get(key, '') or '') for key in
+                                    ('name', 'sub', 'account')).lower()
+                if keyword not in haystack:
+                    continue
+            result.append(record)
+        return result
+
+    def _fill(self, *_args):
+        if not hasattr(self, 'table') or self.table is None:
+            return
+        records = self._store.all()
+        today = time.strftime('%Y-%m-%d')
+        self.kpi_values[0].setText(str(sum(
+            1 for r in records if time.strftime('%Y-%m-%d', time.localtime(
+                float(r.get('end') or 0))) == today)))
+        self.kpi_values[1].setText(str(sum(
+            1 for r in records if r.get('status') == 'success')))
+        self.kpi_values[2].setText(str(sum(
+            1 for r in records if r.get('status') == 'partial')))
+        self.kpi_values[3].setText(str(sum(int(r.get('fail') or 0) for r in records)))
+
+        visible = self._visible_records()
+        self.count_label.setText(self.tr('共 {n} 条').format(n=len(visible)))
+        self.table.setRowCount(len(visible))
+        self._rows = visible
+        history_colors, step_colors, _highlight = _history_colors()
+        for row, record in enumerate(visible):
+            self.table.setRowHeight(row, 46)
+            status = str(record.get('status', ''))
+            # 任务名 + 副标题（两行），用独立 cellWidget 承载，不跨列不重叠。
+            task_cell = QWidget(self.table)
+            task_cell.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
+            task_box = QVBoxLayout(task_cell)
+            task_box.setContentsMargins(4, 2, 4, 2)
+            task_box.setSpacing(1)
+            name_label = Label(str(record.get('name', '')), 'strong', task_cell)
+            sub = str(record.get('sub', '') or self.tr('单步任务'))
+            task_box.addWidget(name_label)
+            task_box.addWidget(Label(sub, 'caption', task_cell))
+            self.table.setCellWidget(row, 0, task_cell)
+            pill = _StatusPill(HISTORY_STATUS_LABELS.get(status, status),
+                               history_colors.get(status, history_colors['stopped']),
+                               self.table)
+            self.table.setCellWidget(row, 1, pill)
+            # 步骤成功/失败 + 进度条
+            ok = int(record.get('ok') or 0)
+            fail = int(record.get('fail') or 0)
+            total = max(1, len(record.get('steps') or []))
+            meter_widget = QWidget(self.table)
+            meter_widget.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
+            meter_layout = QHBoxLayout(meter_widget)
+            meter_layout.setContentsMargins(4, 0, 4, 0)
+            meter_layout.setSpacing(5)
+            ok_label = Label(f'{ok}✓', 'caption', meter_widget)
+            ok_label.setStyleSheet(f'color:{step_colors["success"]};')
+            fail_label = Label(f'{fail}✕', 'caption', meter_widget)
+            fail_label.setStyleSheet(f'color:{step_colors["failed"]};')
+            meter = _Meter(meter_widget)
+            meter.set_value(ok / total, history_colors.get(status, step_colors['success']))
+            meter_layout.addWidget(ok_label)
+            meter_layout.addWidget(fail_label)
+            meter_layout.addWidget(meter)
+            meter_layout.addStretch(1)
+            self.table.setCellWidget(row, 2, meter_widget)
+            self.table.setItem(row, 3, QTableWidgetItem(str(record.get('account', '') or '—')))
+            self.table.setItem(row, 4, QTableWidgetItem(str(record.get('elapsed', ''))))
+            end = float(record.get('end') or 0)
+            when_cell = QWidget(self.table)
+            when_cell.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
+            when_box = QVBoxLayout(when_cell)
+            when_box.setContentsMargins(4, 2, 4, 2)
+            when_box.setSpacing(1)
+            stamp = time.localtime(end) if end else None
+            when_box.addWidget(Label(
+                time.strftime('%H:%M', stamp) if stamp else '—', 'body', when_cell))
+            when_box.addWidget(Label(
+                time.strftime('%Y-%m-%d', stamp) if stamp else '', 'caption', when_cell))
+            self.table.setCellWidget(row, 5, when_cell)
+            action = QTableWidgetItem(self.tr('详情'))
+            self.table.setItem(row, 6, action)
+        self._restore_selection()
+
+    def _restore_selection(self):
+        key = str((self._selected or {}).get('key', ''))
+        for row, record in enumerate(getattr(self, '_rows', [])):
+            if str(record.get('key')) == key:
+                self.table.selectRow(row)
+                self._render_detail(record)
+                return
+        self.detail_scroll.setVisible(False)
+
+    def _on_row_clicked(self, index):
+        records = getattr(self, '_rows', [])
+        if index.row() < 0 or index.row() >= len(records):
+            return
+        record = records[index.row()]
+        if self._selected and str(self._selected.get('key')) == str(record.get('key')):
+            self._selected = None
+            self.detail_scroll.setVisible(False)
+            self.table.clearSelection()
+            return
+        self._selected = record
+        self.table.selectRow(index.row())
+        self._render_detail(record)
+
+    def _render_detail(self, record):
+        """在表格外渲染步骤执行详情，使用主题感知的 kit Label / Card。"""
+        while self.detail_layout.count():
+            item = self.detail_layout.takeAt(0)
+            widget = item.widget()
+            if widget is not None:
+                widget.deleteLater()
+        steps = record.get('steps') or []
+        ok = int(record.get('ok') or 0)
+        fail = int(record.get('fail') or 0)
+        skip = int(record.get('skip') or 0)
+        colors, step_colors, _highlight = _history_colors()
+
+        head = QHBoxLayout()
+        head.addWidget(Label(self.tr('步骤执行详情'), 'strong', self.detail_host))
+        head.addWidget(Label(
+            self.tr('共 {total} 步 · 成功 {ok} · 失败 {fail} · 跳过 {skip}').format(
+                total=len(steps), ok=ok, fail=fail, skip=skip),
+            'secondary', self.detail_host))
+        head.addStretch(1)
+        head.addWidget(Label(self.tr('任务结束后保留，可随时回看'),
+                             'caption', self.detail_host))
+        self.detail_layout.addLayout(head)
+
+        for index, step in enumerate(steps, 1):
+            status = str(step.get('status', ''))
+            color = step_colors.get(status, step_colors['pending'])
+            line = QWidget(self.detail_host)
+            row = QHBoxLayout(line)
+            row.setContentsMargins(6, 3, 6, 3)
+            row.setSpacing(8)
+            row.addWidget(Label(f'{index:02d}', 'caption', line), 0)
+            name_box = QVBoxLayout()
+            name_box.setSpacing(2)
+            name_box.addWidget(Label(str(step.get('label', '')), 'body', line))
+            error = str(step.get('error', '') or '')
+            if status == 'failed' and error:
+                err = Label(error, 'caption', line, word_wrap=True)
+                err.setStyleSheet(f'color:{step_colors["failed"]};')
+                name_box.addWidget(err)
+            row.addLayout(name_box, 1)
+            state = Label(STEP_STATUS_LABELS.get(status, status), 'caption', line)
+            state.setStyleSheet(f'color:{color};font-weight:600;')
+            row.addWidget(state)
+            row.addWidget(Label('—', 'caption', line), 0)
+            self.detail_layout.addWidget(line)
+
+        note = self.tr('所有步骤均按预期完成。') if not fail else self.tr(
+            '失败步骤未中断后续流程；可单独重跑失败步骤。')
+        foot = Label(note, 'caption', self.detail_host)
+        self.detail_layout.addWidget(foot)
+        self.detail_scroll.setVisible(True)
+
+    def _clear(self):
+        self._store.clear()
+        self._selected = None
+        self.detail_scroll.setVisible(False)
+        self._fill()
+
+
 class TaskMonitorTab(CustomTab):
     # Distinct sidebar icon (the default APPLICATION/grid collides with other
     # pages). 'monitor' is a bundled kit icon registered in nav_icons.
@@ -146,12 +491,12 @@ class TaskMonitorTab(CustomTab):
         self.manual_stop_all = None
         self.trigger_stop_all = None
         self.stop_button = None
+        self.history_button = None
+        self.history_dialog = None
         # 手动任务结束快照：用 record['key']（名称+开始时间）去重，跨重启一致。
         self._history = TaskHistory()
         self._history_folder = None
         self._recorded = set()
-        self._expanded_history = set()
-        self.history_table = None
         # 任务结束事件在 executor 线程发出，但框架已装 UI dispatcher；这里
         # 直接连接即可收到快照。不依赖监控页可见——否则没打开页面时跑完的
         # 任务永远抓不到（历史一直为空的根因）。
@@ -219,10 +564,14 @@ class TaskMonitorTab(CustomTab):
         self.trigger_table = self._make_table(body)
         layout.addWidget(self.trigger_table, 1)
 
-        # Manually queued one-time tasks.
+        # Manually queued one-time tasks + a button opening the finished-run
+        # history in its own window (keeps the live monitor uncluttered).
         manual_header = QHBoxLayout()
         manual_header.addWidget(QLabel(self.tr('手动任务'), body))
         manual_header.addStretch(1)
+        self.history_button = Button(self.tr('执行记录'), parent=body, size='small')
+        self.history_button.clicked.connect(self._open_history)
+        manual_header.addWidget(self.history_button)
         self.manual_stop_all = Button(self.tr('停止全部'), parent=body, size='small')
         self.manual_stop_all.clicked.connect(lambda: self._stop_group('manual'))
         manual_header.addWidget(self.manual_stop_all)
@@ -247,31 +596,17 @@ class TaskMonitorTab(CustomTab):
         flow_h.setSectionResizeMode(3, QHeaderView.ResizeMode.Stretch)
         layout.addWidget(self.flow_table, 2)
 
-        # 结束后的手动任务执行记录：点击行展开每一步成功/失败详情。
-        history_header = QHBoxLayout()
-        history_header.addWidget(Label(self.tr('执行历史'), 'strong', body))
-        history_header.addStretch(1)
-        self.clear_history_button = Button(self.tr('清空历史'), parent=body, size='small')
-        self.clear_history_button.clicked.connect(self._clear_history)
-        history_header.addWidget(self.clear_history_button)
-        layout.addLayout(history_header)
-        self.history_table = QTableWidget(body)
-        self.history_table.setColumnCount(7)
-        self.history_table.setHorizontalHeaderLabels([
-            self.tr('任务'), self.tr('状态'), self.tr('步骤'), self.tr('账号'),
-            self.tr('耗时'), self.tr('结束时间'), self.tr('操作'),
-        ])
-        self.history_table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
-        self.history_table.verticalHeader().setVisible(False)
-        hist_h = self.history_table.horizontalHeader()
-        for column, width in ((0, 230), (1, 92), (2, 120), (3, 130), (4, 88), (5, 110), (6, 76)):
-            self.history_table.setColumnWidth(column, width)
-            hist_h.setSectionResizeMode(column, QHeaderView.ResizeMode.Fixed)
-        self.history_table.clicked.connect(self._on_history_clicked)
-        layout.addWidget(self.history_table, 2)
-
         self.add_widget(body)
         self._refresh()
+
+    def _open_history(self):
+        """打开独立执行记录窗口，按需创建并复用。"""
+        if self.history_dialog is None:
+            self.history_dialog = HistoryDialog(self._history, self.window())
+        self.history_dialog.refresh()
+        self.history_dialog.show()
+        self.history_dialog.raise_()
+        self.history_dialog.activateWindow()
 
     @property
     def executor(self):
@@ -294,6 +629,8 @@ class TaskMonitorTab(CustomTab):
             self._recorded |= previous
             self._recorded |= {str(record.get('key', ''))
                                for record in self._history.all()}
+            if self.history_dialog is not None:
+                self.history_dialog._store = self._history
         if self.manual_table is None and value is not None:
             self._build()
         elif self.manual_table is not None:
@@ -381,11 +718,12 @@ class TaskMonitorTab(CustomTab):
         self._fill(self.trigger_table, trigger, current, now)
         self._fill(self.manual_table, manual, current, now)
         self._fill_flow(manual, current)
-        self._fill_history()
         has_tasks = bool(tasks)
         self.stop_button.setEnabled(has_tasks)
         self.trigger_stop_all.setEnabled(bool(trigger))
         self.manual_stop_all.setEnabled(bool(manual))
+        if self.history_dialog is not None and self.history_dialog.isVisible():
+            self.history_dialog.refresh()
 
     def _on_task_done(self, task):
         """任务一结束就抓快照：不依赖监控页是否打开，历史不再漏记。
@@ -403,8 +741,8 @@ class TaskMonitorTab(CustomTab):
             return
         if self._history.add(record):
             self._recorded.add(key)
-            if self.history_table is not None:
-                self._fill_history()
+            if self.history_dialog is not None and self.history_dialog.isVisible():
+                self.history_dialog.refresh()
 
     def _capture_finished(self, now):
         """兜底扫描：补抓信号连接前就已结束、或异常退出未发信号的任务。
@@ -432,123 +770,6 @@ class TaskMonitorTab(CustomTab):
                 continue
             if self._history.add(record):
                 self._recorded.add(key)
-
-    def _clear_history(self):
-        self._history.clear()
-        self._recorded.clear()
-        self._expanded_history.clear()
-        self._fill_history()
-
-    def _on_history_clicked(self, index):
-        table = self.history_table
-        if table is None:
-            return
-        rows = self._history.all()
-        visual = index.row()
-        # 详情行本身点击不处理；只切换其上方记录行的展开状态。
-        ordinal = 0
-        target = None
-        for record in rows:
-            if ordinal == visual:
-                target = record
-                break
-            ordinal += 1 + (1 if str(record.get('key')) in self._expanded_history else 0)
-        if target is None:
-            return
-        key = str(target.get('key'))
-        if key in self._expanded_history:
-            self._expanded_history.discard(key)
-        else:
-            self._expanded_history.add(key)
-        self._fill_history()
-
-    def _fill_history(self):
-        """填充执行历史表：每条记录一行，展开时插入跨列详情行。
-
-        与统计页同样在重建前 clearSpans()，并让 Qt 按内容测量行高，避免
-        折叠后遗留 span 落到普通行导致控件横跨表格、相互重叠。
-        """
-        if self.history_table is None:
-            return
-        table = self.history_table
-        colors, _ = _status_colors(table)
-        table.clearSpans()
-        rows = self._history.all()
-        visible_keys = {str(record.get('key')) for record in rows}
-        self._expanded_history &= visible_keys
-        total = sum(1 + (1 if str(r.get('key')) in self._expanded_history else 0)
-                    for r in rows)
-        table.setRowCount(total)
-        target = 0
-        for record in rows:
-            self._fill_history_row(target, record, colors)
-            table.resizeRowToContents(target)
-            table.setRowHeight(target, table.rowHeight(target) + 8)
-            target += 1
-            key = str(record.get('key'))
-            if key in self._expanded_history:
-                self._fill_history_detail(target, record)
-                table.resizeRowToContents(target)
-                table.setRowHeight(target, table.rowHeight(target) + 8)
-                target += 1
-
-    def _fill_history_row(self, row, record, colors):
-        table = self.history_table
-        status = str(record.get('status', ''))
-        steps = f"{record.get('ok', 0)}✓ / {record.get('fail', 0)}✕"
-        values = [
-            str(record.get('name', '')),
-            HISTORY_STATUS_LABELS.get(status, status),
-            steps,
-            str(record.get('account', '') or '—'),
-            str(record.get('elapsed', '')),
-            str(record.get('end', '') and time.strftime('%H:%M', time.localtime(record['end'])) or '—'),
-            self.tr('详情' if str(record.get('key')) not in self._expanded_history else '收起'),
-        ]
-        for column, value in enumerate(values):
-            item = table.item(row, column)
-            if item is None:
-                item = QTableWidgetItem()
-                table.setItem(row, column, item)
-            if item.text() != value:
-                item.setText(value)
-            if column == 1:
-                color = (HISTORY_STATUS_COLORS_DARK if theme.is_dark()
-                         else HISTORY_STATUS_COLORS_LIGHT).get(status)
-                if color:
-                    item.setForeground(QBrush(QColor(color)))
-
-    def _fill_history_detail(self, row, record):
-        """跨 7 列显示每一步的状态与错误信息。"""
-        table = self.history_table
-        panel = QWidget(table)
-        layout = QVBoxLayout(panel)
-        layout.setContentsMargins(12, 8, 12, 8)
-        layout.setSpacing(4)
-        steps = record.get('steps') or []
-        summary = self.tr('共 {total} 步 · 成功 {ok} · 失败 {fail} · 未执行 {skip}').format(
-            total=len(steps), ok=record.get('ok', 0), fail=record.get('fail', 0),
-            skip=record.get('skip', 0))
-        layout.addWidget(Label(summary, 'strong', panel))
-        colors, _ = _status_colors(table)
-        for index, step in enumerate(steps, 1):
-            status = str(step.get('status', ''))
-            label = f"{index:02d}  {step.get('label', '')}"
-            line = QHBoxLayout()
-            line.addWidget(Label(label, 'body', panel), 1)
-            state = Label(STEP_STATUS_LABELS.get(status, status), 'caption', panel)
-            color = colors.get(status)
-            if color:
-                state.setStyleSheet(f'color:{color};')
-            line.addWidget(state)
-            layout.addLayout(line)
-            error = str(step.get('error', '') or '')
-            if status == 'failed' and error:
-                err = Label(error, 'caption', panel)
-                err.setStyleSheet(f'color:{colors.get("failed", "#F09595")};')
-                layout.addWidget(err)
-        table.setSpan(row, 0, 1, 7)
-        table.setCellWidget(row, 0, panel)
 
     def _fill_flow(self, manual_tasks, current):
         """填充工作流步骤进度；没有工作流任务时隐藏面板。"""

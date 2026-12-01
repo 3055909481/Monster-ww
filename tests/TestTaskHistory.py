@@ -171,16 +171,20 @@ class TestMonitorTabGuards(unittest.TestCase):
         # 去重键跨重启一致：内存、事件回调、磁盘加载都用 record['key']。
         self.assertIn("str(record.get('key', ''))", TAB)
 
-    def test_clear_spans_before_rebuild(self):
-        fill = _method_source(TAB, '_fill_history')
-        self.assertIn('table.clearSpans()', fill)
-        self.assertLess(fill.index('table.clearSpans()'), fill.index('table.setRowCount'))
-        self.assertIn('table.setSpan(row, 0, 1, 7)', _method_source(TAB, '_fill_history_detail'))
+    def test_history_uses_separate_window(self):
+        # 执行历史在独立窗口展示，详情是表格外独立滚动面板；
+        # 绝不再用 setSpan/cellWidget 的可变高详情行（之前重叠的根因）。
+        self.assertIn('class HistoryDialog(QDialog):', TAB)
+        self.assertNotIn('setSpan(', TAB)
+        self.assertNotIn('clearSpans()', TAB)
+        self.assertIn('self.detail_scroll = QScrollArea(self)', TAB)
+        detail = _method_source(TAB, '_render_detail')
+        self.assertIn('self.detail_layout.addWidget(line)', detail)
+        self.assertIn('self.detail_scroll.setVisible(True)', detail)
 
-    def test_resize_row_to_contents(self):
-        fill = _method_source(TAB, '_fill_history')
-        self.assertIn('table.resizeRowToContents(target)', fill)
-        self.assertIn('table.setRowHeight(target, table.rowHeight(target) + 8)', fill)
+    def test_history_fixed_row_height(self):
+        fill = _method_source(TAB, '_fill')
+        self.assertIn('self.table.setRowHeight(row, 46)', fill)
 
     def test_uses_kit_theme(self):
         self.assertIn('from Mon.ui.qt.kit.labels import Label', TAB)
@@ -188,10 +192,20 @@ class TestMonitorTabGuards(unittest.TestCase):
         colors = TAB[TAB.index('def _status_colors('):TAB.index('HISTORY_STATUS_LABELS')]
         self.assertIn('theme.is_dark()', colors)
 
-    def test_history_table_wired(self):
-        self.assertIn('self.history_table.clicked.connect(self._on_history_clicked)', TAB)
-        self.assertIn('self.clear_history_button.clicked.connect(self._clear_history)', TAB)
+    def test_history_button_opens_window(self):
+        self.assertIn('self.history_button.clicked.connect(self._open_history)', TAB)
+        self.assertIn('def _open_history(self):', TAB)
+        self.assertIn('HistoryDialog(self._history, self.window())', TAB)
         self.assertIn('HISTORY_STATUS_LABELS', TAB)
+
+    def test_history_matches_prototype(self):
+        # 原型要素：KPI 卡片、搜索/状态筛选、状态圆点、步骤进度条、操作列。
+        self.assertIn('self.search = QLineEdit(self)', TAB)
+        self.assertIn('self.filter = QComboBox(self)', TAB)
+        self.assertIn('self.kpi_values = []', TAB)
+        self.assertIn('class _StatusPill(QLabel):', TAB)
+        self.assertIn('class _Meter(QWidget):', TAB)
+        self.assertIn('self.tr(\'详情\')', TAB)
 
 
 if __name__ == '__main__':
