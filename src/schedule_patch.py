@@ -246,6 +246,7 @@ def install():
         _patch_create_task()
         _patch_serialized_task_name()
         _patch_description()
+        _patch_com_parse()
         _patch_delete_task()
     except Exception:
         logger.exception('schedule_patch install failed; falling back to stock behavior')
@@ -493,6 +494,59 @@ def _patch_description():
 
         patched_extract._serialized_patched = True
         cls._extract_original_name_from_description = patched_extract
+
+
+def _safe_com_datetime(value):
+    """把 COM 的 PyTime 转成字符串；缺 win32timezone 时不能让整条任务解析失败。
+
+    pywin32 的 PyTime.__str__ 内部会 import win32timezone；精简/离线包若漏收
+    这个纯 Python 模块，访问 NextRunTime/LastRunTime 会抛 ImportError。框架的
+    _parse_task_from_com 用一个大 try 包住全部字段，于是返回一个 name="" 的空
+    任务——界面显示「未知/下次运行 -」，删除时又因空名被判只读而拒绝。
+    这里把时间字段单独降级为空串，保证名称/状态/路径仍能正确解析。
+    """
+    if value in (None, ''):
+        return ''
+    try:
+        return str(value)
+    except Exception:
+        try:
+            # PyTime 也提供 strftime，作为不依赖 win32timezone 的兜底
+            return value.strftime('%Y/%m/%d %H:%M:%S')
+        except Exception:
+            return ''
+
+
+def _patch_com_parse():
+    """让 COM 任务解析对时间字段的缺失datetime模块免疫。"""
+    from Mon.util import windows_schedule as mod
+
+    original = mod.WindowsScheduleManager._parse_task_from_com
+
+    # 部分 PyTime 实现连属性访问都会触发 win32timezone 导入，因此用代理对象
+    # 在访问 NextRunTime/LastRunTime/LastTaskResult 时就地降级。
+    class _SafeTask:
+        """递归代理 COM 对象：任意层级的 PyTime 字段都安全字符串化。"""
+
+        def __init__(self, wrapped):
+            object.__setattr__(self, '_wrapped', wrapped)
+
+        def __getattr__(self, name):
+            value = getattr(object.__getattribute__(self, '_wrapped'), name)
+            if name in ('NextRunTime', 'LastRunTime', 'Date'):
+                return _safe_com_datetime(value)
+            if name in ('Definition', 'RegistrationInfo', 'Triggers', 'Actions'):
+                return _SafeTask(value)
+            return value
+
+    def patched(self, com_task, schedule_root_path=""):
+        try:
+            return original(self, _SafeTask(com_task), schedule_root_path)
+        except Exception:
+            logger.exception('COM task parse failed even with safe time proxy')
+            return mod.ScheduleTaskInfo(name="", status="Unknown")
+
+    mod.WindowsScheduleManager._parse_task_from_com = patched
 
 
 def _patch_delete_task():
