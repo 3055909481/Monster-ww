@@ -20,6 +20,19 @@ SETUP = (ROOT / 'setup.py').read_text(encoding='utf-8')
 SPEC = (ROOT / 'Monster-ww.spec').read_text(encoding='utf-8')
 ONLINE = (ROOT / '.github' / 'workflows' / 'portable-release.yml').read_text(encoding='utf-8')
 OFFLINE = (ROOT / '.github' / 'workflows' / 'offline-release.yml').read_text(encoding='utf-8')
+SMOKE = (ROOT / '.github' / 'scripts' / 'test_portable.ps1').read_text(encoding='utf-8')
+
+# 单一权威清单：PyInstaller/pyappify 静态分析看不到的运行时动态导入依赖。
+# value = 打包收集方式：'explicit' 表示必须写进 spec 的 hiddenimports；
+# 'collect_all' 表示由 collect_all(<根包>) 覆盖，只需在 smoke 校验能 import。
+# 新增此类依赖只改这里，守卫会强制 spec / smoke 同步，避免「打包成功但用户
+# 现场才崩」的回归（历史：humanize_patch、pynput、win32timezone 都漏出去过）。
+DYNAMIC_IMPORTS = {
+    'win32timezone': 'explicit',
+    'pynput.keyboard._win32': 'collect_all',
+    'pynput.mouse._win32': 'collect_all',
+    'pynput._util.win32': 'collect_all',
+}
 
 # 所有必须保持源码的 patch 模块（Cython 编译后 cyfunction 不绑定 self）
 SOURCE_MODULES = ('identity.py', 'schedule_patch.py', 'schedule_serials.py',
@@ -56,6 +69,33 @@ class TestSourceWhitelist(unittest.TestCase):
             if name == '__init__.py':
                 continue
             self.assertIn(f"'src.{name[:-3]}'", SPEC, f'.spec hiddenimports 缺 {name}')
+
+    def test_dynamic_imports_collected_in_spec(self):
+        """需显式收集的动态依赖必须进入离线包 hiddenimports。"""
+        for name, mode in DYNAMIC_IMPORTS.items():
+            if mode == 'explicit':
+                self.assertIn(f"'{name}'", SPEC,
+                              f'Monster-ww.spec hiddenimports 缺动态依赖 {name}')
+
+    def test_collect_all_roots_cover_collect_all_deps(self):
+        """collect_all 覆盖的依赖，其根包必须在 spec 的 collect_all 列表里。
+
+        spec 用 ``for package in ('Mon', ..., 'pynput'):`` 循环调用 collect_all，
+        因此根包来自这个元组，而非 collect_all(package) 的变量名。
+        """
+        loop = re.search(r"for\s+package\s+in\s+\((.*?)\):\s*\n\s*package_data.*?collect_all",
+                         SPEC, re.S)
+        roots = set(re.findall(r"'(\w+)'", loop.group(1))) if loop else set()
+        for name, mode in DYNAMIC_IMPORTS.items():
+            if mode == 'collect_all':
+                self.assertIn(name.split('.')[0], roots,
+                              f'spec collect_all 循环未包含 {name.split(".")[0]}，无法覆盖 {name}')
+
+    def test_dynamic_imports_checked_in_smoke(self):
+        """动态依赖必须进入在线包 smoke preflight，打包后即可发现缺失。"""
+        for name in DYNAMIC_IMPORTS:
+            self.assertIn(f'"{name}"', SMOKE,
+                          f'test_portable.ps1 动态依赖校验缺 {name}')
 
     def test_axis_recorder_fully_removed(self):
         """跑轴记录/复盘已移除，任何发布配置都不应再引用它。"""

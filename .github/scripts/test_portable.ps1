@@ -55,8 +55,22 @@ if isinstance(scene, (list, tuple)) and len(scene) >= 1 and isinstance(scene[0],
 my_app = cfg.get("my_app")
 if isinstance(my_app, (list, tuple)) and len(my_app) >= 1 and isinstance(my_app[0], str):
     mods.add(my_app[0])
+# Runtime deps that PyInstaller/pyappify cannot discover statically (loaded by
+# importlib or only referenced from inside a C extension). Keep this list in
+# sync with DYNAMIC_IMPORTS in tests/TestSourceWhitelist.py: a missing one here
+# would only surface on a user's machine (e.g. win32timezone breaks COM task
+# parsing -> schedule tab shows "Unknown" and tasks cannot be deleted).
+dynamic_deps = (
+    "win32timezone",
+    "pynput.keyboard._win32", "pynput.mouse._win32", "pynput._util.win32",
+)
 failed = []
 for m in sorted(mods):
+    try:
+        importlib.import_module(m)
+    except Exception as e:
+        failed.append((m, type(e).__name__, str(e)))
+for m in dynamic_deps:
     try:
         importlib.import_module(m)
     except Exception as e:
@@ -65,7 +79,7 @@ if failed:
     for m, t, msg in failed:
         print(f"IMPORT_FAILED {m}: {t}: {msg}")
     sys.exit(2)
-print(f"PREFLIGHT_OK imported {len(mods)} registered modules")
+print(f"PREFLIGHT_OK imported {len(mods)} registered modules and {len(dynamic_deps)} dynamic deps")
 '@ -replace '\{working\}', $working
 
   $probeOut = Join-Path $buildRoot 'portable-smoke.preflight.log'

@@ -9,7 +9,7 @@ from unittest.mock import Mock
 
 from Mon.util.windows_schedule import WindowsScheduleManager
 
-from src.schedule_patch import schedule_delete_candidates
+from src.schedule_patch import _safe_com_datetime, schedule_delete_candidates
 from src.schedule_serials import encode_original_name
 
 
@@ -79,6 +79,44 @@ class TestScheduleDeleteFallback(unittest.TestCase):
         self.assertIn('_patch_delete_task()', source)
         self.assertIn('schedule_delete_candidates(', source)
         self.assertIn('_enumerate_schedule_entries(', source)
+
+
+class _BoomTime:
+    """模拟缺 win32timezone 的 PyTime：str() 抛异常，但 strftime 可用。"""
+    def __str__(self):
+        raise ImportError("No module named 'win32timezone'")
+
+    def strftime(self, fmt):
+        return '2026/12/01 20:00:00'
+
+
+class _FullyBrokenTime:
+    """str() 与 strftime 都不可用的极端情况。"""
+    def __str__(self):
+        raise ImportError("No module named 'win32timezone'")
+
+
+class TestComTimeSafety(unittest.TestCase):
+    """回归：COM 时间字段缺依赖时不能让整条任务解析失败（未知/删不掉）。"""
+
+    def test_plain_values(self):
+        self.assertEqual(_safe_com_datetime(None), '')
+        self.assertEqual(_safe_com_datetime(''), '')
+        self.assertEqual(_safe_com_datetime('2026/12/01 20:00:00'),
+                         '2026/12/01 20:00:00')
+
+    def test_strftime_fallback(self):
+        self.assertEqual(_safe_com_datetime(_BoomTime()), '2026/12/01 20:00:00')
+
+    def test_fully_broken_yields_empty_not_exception(self):
+        self.assertEqual(_safe_com_datetime(_FullyBrokenTime()), '')
+
+    def test_patch_installs_com_parse_fix(self):
+        source = (Path(__file__).resolve().parents[1]
+                  / 'src' / 'schedule_patch.py').read_text(encoding='utf-8')
+        self.assertIn('_patch_com_parse()', source)
+        self.assertIn('_safe_com_datetime(', source)
+        self.assertIn("name in ('NextRunTime', 'LastRunTime', 'Date')", source)
 
 
 if __name__ == '__main__':
