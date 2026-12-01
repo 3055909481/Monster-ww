@@ -10,6 +10,7 @@ from unittest.mock import Mock
 from Mon.util.windows_schedule import WindowsScheduleManager
 
 from src.schedule_patch import schedule_delete_candidates
+from src.schedule_serials import encode_original_name
 
 
 class TestOwnScheduleTasksOnly(unittest.TestCase):
@@ -54,6 +55,23 @@ class TestScheduleDeleteFallback(unittest.TestCase):
             'MONSTER-WW 1_abcd1234', None, [], '\\Monster-ww')
         self.assertIn('\\Monster-ww\\MONSTER-WW 1_abcd1234', candidates)
         self.assertIn('\\Monster-ww\\MONSTER-WW 1', candidates)
+
+    def test_finds_task_by_encoded_description(self):
+        entries = [{
+            'name': 'T0001',
+            'path': '\\Monster-ww\\T0001',
+            'description': ('daily\n[ok-original-name]'
+                            + encode_original_name('MONSTER-WW 1')
+                            + '\n[ww-serial]T0001'),
+        }]
+        candidates = schedule_delete_candidates(
+            'MONSTER-WW 1', None, entries, '\\Monster-ww')
+        self.assertIn('\\Monster-ww\\T0001', candidates)
+
+    def test_serial_candidate_from_mapping(self):
+        candidates = schedule_delete_candidates(
+            'MONSTER-WW 1', None, [], '\\Monster-ww', serials=('T0003',))
+        self.assertIn('\\Monster-ww\\T0003', candidates)
 
     def test_install_wires_delete_fallback(self):
         source = (Path(__file__).resolve().parents[1]

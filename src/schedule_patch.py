@@ -16,6 +16,11 @@ import json
 import logging
 import re
 
+from src.schedule_serials import (
+    SERIAL_TAG, allocate_serial, decode_original_name, encode_original_name,
+    normalize_serial, serial_from_path,
+)
+
 logger = logging.getLogger(__name__)
 
 # 创建计划任务时框架会给真实任务名加 8 位随机后缀；缓存丢失或旧版本遗留时，
@@ -83,17 +88,59 @@ def _display_name_from_description(description):
     marker = text.find(_ORIGINAL_NAME_TAG)
     if marker < 0:
         return ''
+    payload = text[marker + len(_ORIGINAL_NAME_TAG):].strip()
+    tag_pos = payload.rfind(SERIAL_TAG)
+    if tag_pos >= 0:
+        payload = payload[:tag_pos].strip()
+    return decode_original_name(payload)
+
+
+def _config_folder():
     try:
-        value = json.loads(text[marker + len(_ORIGINAL_NAME_TAG):].strip())
-        return value.strip() if isinstance(value, str) else ''
+        from Mon import og
+        return og.config.get('config_folder', 'configs') if og.config else 'configs'
     except Exception:
+        return 'configs'
+
+
+def _cached_serials(manager):
+    """从缓存路径里收集本应用已占用的序列号，避免复用或撞号。"""
+    serials = []
+    try:
+        for info in manager.cache.get_all() or ():
+            serial = serial_from_path(getattr(info, 'path', ''))
+            if serial:
+                serials.append(serial)
+    except Exception:
+        pass
+    return serials
+
+
+def _serial_for_display_name(name):
+    """按真实显示名查回序列号（映射文件）；找不到返回空串。"""
+    target = str(name or '').strip()
+    if not target:
         return ''
+    try:
+        from src.schedule_serials import SERIALS_NAME
+        folder = _config_folder()
+        path = __import__('pathlib').Path(folder) / SERIALS_NAME
+        with path.open(encoding='utf-8') as stream:
+            data = json.load(stream)
+        for serial, info in (data.get('serials') or {}).items():
+            if str((info or {}).get('name', '')).strip() == target:
+                return normalize_serial(serial)
+    except Exception:
+        pass
+    return ''
 
 
-def schedule_delete_candidates(task_name, cached=None, entries=(), root=''):
-    """生成删除候选路径：缓存路径 → 真实任务名 → 去后缀显示名 → 根目录拼接。
+def schedule_delete_candidates(task_name, cached=None, entries=(), root='',
+                               serials=()):
+    """生成删除候选路径：缓存路径 → 序列号 → 描述显示名 → 根目录拼接。
 
     只做纯数据推导，便于本地测试；真正的 COM / schtasks 调用在补丁里完成。
+    ``serials`` 是映射文件里与该显示名关联的序列号，供缓存失效时回退。
     """
     targets = []
 
@@ -103,6 +150,8 @@ def schedule_delete_candidates(task_name, cached=None, entries=(), root=''):
             targets.append(text)
 
     add_target(task_name)
+    for serial in serials or ():
+        add_target(normalize_serial(serial))
     if cached is not None:
         add_target(getattr(cached, 'name', ''))
         cached_path = str(getattr(cached, 'path', '') or '')
@@ -195,6 +244,8 @@ def install():
         _patch_create_dialog()
         _patch_task_created()
         _patch_create_task()
+        _patch_serialized_task_name()
+        _patch_description()
         _patch_delete_task()
     except Exception:
         logger.exception('schedule_patch install failed; falling back to stock behavior')
@@ -366,8 +417,86 @@ def _patch_create_task():
     mod.WindowsScheduleManager._generate_task_xml = patched_generate
 
 
+def _patch_serialized_task_name():
+    """Windows 任务计划里只显示中性序列号，真实名写入应用侧映射文件。
+
+    框架原本用「真实任务名_随机后缀」注册系统任务，任务计划程序里能直接
+    看到用户起的任务名。这里改为分配 T0001 这类序列号；每次创建新任务都
+    分配新号（replace_task 依赖新旧路径不同）。UI 显示名由描述元数据恢复，
+    因此应用界面看到的仍是原任务名，功能不受影响。
+    """
+    from Mon.util import windows_schedule as mod
+
+    if getattr(mod.WindowsScheduleManager._compose_unique_scheduler_task_name,
+               '_serialized_patched', False):
+        return
+    original = mod.WindowsScheduleManager._compose_unique_scheduler_task_name
+
+    def patched(self, original_task_name):
+        try:
+            serial, _ = allocate_serial(
+                original_task_name, _config_folder(),
+                taken=_cached_serials(self))
+            self._last_serial = serial
+            return serial
+        except Exception:
+            logger.exception('serial allocation failed; falling back to stock name')
+            self._last_serial = ''
+            return original(self, original_task_name)
+
+    patched._serialized_patched = True
+    mod.WindowsScheduleManager._compose_unique_scheduler_task_name = patched
+
+
+def _patch_description():
+    """描述里的真实任务名编码存储，UI 读取时解码恢复显示名。
+
+    Windows 任务属性里能看到描述，明文写真实名会泄露任务标识。编码只影响
+    系统侧可见文本；应用查询走 patch 后的 _extract_original_name_from_description
+    解码，显示与删除均不受影响。旧版明文描述也保持兼容。
+    """
+    from Mon.util import windows_schedule as mod
+
+    cls = mod.WindowsScheduleManager
+    compose = cls._compose_description_with_original_name
+    if not getattr(compose, '_serialized_patched', False):
+
+        def patched_compose(self, description, original_name):
+            desc = (description or '').strip()
+            meta = f'{self.ORIGINAL_NAME_TAG}{encode_original_name(original_name)}'
+            # 在系统任务属性里只暴露序列号，方便人工核对而不泄露真实任务名。
+            serial = getattr(self, '_last_serial', '') or ''
+            if serial:
+                meta = f'{meta}\n{SERIAL_TAG}{serial}'
+            return f'{desc}\n{meta}' if desc else meta
+
+        patched_compose._serialized_patched = True
+        cls._compose_description_with_original_name = patched_compose
+
+    extract = cls._extract_original_name_from_description
+    if not getattr(extract, '_serialized_patched', False):
+
+        def patched_extract(self, description):
+            text = str(description or '')
+            marker = text.rfind(self.ORIGINAL_NAME_TAG)
+            if marker < 0:
+                return None
+            payload = text[marker + len(self.ORIGINAL_NAME_TAG):].strip()
+            if not payload:
+                return None
+            # 描述尾部可能追加了 [ww-serial]，按标记截断后再解码。
+            tag_pos = payload.rfind(SERIAL_TAG)
+            if tag_pos >= 0:
+                payload = payload[:tag_pos].strip()
+            value = decode_original_name(payload)
+            return value or None
+
+        patched_extract._serialized_patched = True
+        cls._extract_original_name_from_description = patched_extract
+
+
 def _patch_delete_task():
-    """缓存路径失效时按真实任务名回退删除，避免「删除任务失败」死循环。"""
+    """缓存路径失效时按真实任务名/序列号回退删除，避免「删除失败」死循环。"""
     from Mon.util import windows_schedule as mod
 
     original = mod.WindowsScheduleManager.delete_task
@@ -383,7 +512,8 @@ def _patch_delete_task():
                 pass
             candidates = schedule_delete_candidates(
                 task_name, cached, _enumerate_schedule_entries(self),
-                getattr(self, 'SCHEDULE_ROOT_PATH', ''))
+                getattr(self, 'SCHEDULE_ROOT_PATH', ''),
+                serials=_serial_for_display_name(task_name))
             for path in candidates:
                 try:
                     if not self._delete_task_by_path(path):
