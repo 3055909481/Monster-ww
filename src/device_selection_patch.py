@@ -24,12 +24,15 @@ Cython 把模块级/嵌套函数编译成 builtin_function_or_method：
 """
 
 import logging
+import os
 
 logger = logging.getLogger(__name__)
 
 _INSTALLED = False
 _PATCHED = None
+_PATCHED_UPDATE = None
 _original_set_preferred = None
+_original_update_pc_device = None
 
 
 class _BoundMethod:
@@ -87,9 +90,152 @@ def _set_preferred_device(self, imei=None, index=-1):
     return _original_set_preferred(self, imei, index)
 
 
+def _task_selected_server(task):
+    """任务自身选择的客户端服务器；任务没有选择时返回 None。"""
+    if task is None:
+        return None
+    try:
+        from config import SERVER_OPTIONS
+    except Exception:
+        return None
+    cls = type(task).__name__
+    folder = getattr(getattr(task, 'executor', None), 'config_folder', None)
+
+    # 自定义任务流：第一个启用的 start_game 步骤明确选了服务器。
+    if cls == 'CustomFlowTask' and folder:
+        try:
+            from src.task.routine.FlowSteps import (
+                DEFAULT_FLOW_NAME, FLOW_SELECTOR, FlowStepStore, normalize_items,
+            )
+            from src.schedule_runtime import scheduled_plan_for
+            flows = FlowStepStore(folder).load()
+            name = scheduled_plan_for(task) or task.config.get(FLOW_SELECTOR, DEFAULT_FLOW_NAME)
+            for step in normalize_items(flows.get(name, [])):
+                if not step.get('enabled') or step.get('id') != 'start_game':
+                    continue
+                server = (step.get('params') or {}).get('服务器')
+                return server if server in SERVER_OPTIONS else None
+        except Exception as error:
+            logger.debug('custom flow server detection failed: %s', error)
+
+    # 多账号任务：按卡片顺序取第一个启用账号的服务器。
+    if cls in ('MultiAccountDailyTask', 'MultiAccountConfigTask') and folder:
+        try:
+            from src.task.account.MultiAccountConfigStore import MultiAccountConfigStore
+            for account in MultiAccountConfigStore(folder).load():
+                if account.get('enabled', True):
+                    server = account.get('server')
+                    return server if server in SERVER_OPTIONS else None
+        except Exception as error:
+            logger.debug('multi-account server detection failed: %s', error)
+    return None
+
+
+def _desired_server():
+    """本次启动应使用的服务器。
+
+    优先级：任务运行时覆盖（多账号切号 / 工作流步骤）> 计划任务参数 >
+    任务自身保存的选择（多账号首个账号 / 工作流 start_game 步骤）> 全局默认。
+    只有任务没有选择时才落到全局默认。
+    """
+    try:
+        from config import server_override, get_current_server
+        server = server_override()
+        if server:
+            return server
+    except Exception:
+        get_current_server = None
+    try:
+        from src.schedule_runtime import scheduled_server
+        server = scheduled_server()
+        if server:
+            return server
+    except Exception:
+        pass
+    task = None
+    try:
+        from Mon import og
+        controller = getattr(getattr(og, 'app', None), 'start_controller', None)
+        task = controller.__dict__.get('_active_task') if controller else None
+        if task is None:
+            task = getattr(getattr(og, 'executor', None), 'current_task', None)
+    except Exception:
+        pass
+    server = _task_selected_server(task)
+    if server:
+        return server
+    if get_current_server is not None:
+        try:
+            return get_current_server()
+        except Exception:
+            pass
+    return None
+
+
+def _window_hwnd_for_server(self, server):
+    """在安装目录里找出属于目标服务器的游戏窗口 hwnd。"""
+    if not server:
+        return None
+    try:
+        from config import configured_client_path
+        from Mon.util.window import find_all_visible_windows
+
+        configured = getattr(self, 'windows_capture_config', None) or {}
+        exe_names = configured.get('exe') or []
+        if isinstance(exe_names, str):
+            exe_names = [exe_names]
+        exe_bases = {os.path.basename(str(name)).lower() for name in exe_names}
+
+        candidates = []
+        for hwnd, title, exe_name, full_path in find_all_visible_windows():
+            if not full_path:
+                continue
+            if exe_bases and (str(exe_name).lower() not in exe_bases
+                              and os.path.basename(full_path).lower() not in exe_bases):
+                continue
+            candidates.append((hwnd, full_path))
+        if not candidates:
+            return None
+
+        # 首选：配置的安装目录（Wuthering Waves.exe 所在目录）与窗口客户端目录一致。
+        target = configured_client_path(server)
+        if target:
+            target_dir = os.path.normcase(os.path.dirname(target))
+            for hwnd, full_path in candidates:
+                parts = os.path.normpath(full_path).split(os.sep)
+                # .../Wuthering Waves Game/Client/Binaries/Win64/Client.exe
+                if len(parts) >= 4 and os.path.normcase(os.sep.join(parts[:-4])) == target_dir:
+                    return hwnd
+
+        # 兜底：国际服安装目录通常带 GJ/global 标记；国服则没有。
+        global_markers = ('gj', 'global', 'international', '国际')
+        want_global = server == '国际服'
+        for hwnd, full_path in candidates:
+            lowered = os.path.normcase(full_path)
+            is_global = any(marker in lowered for marker in global_markers)
+            if is_global == want_global:
+                return hwnd
+    except Exception as error:
+        logger.debug('server window detection failed: %s', error)
+    return None
+
+
+def _update_pc_device(self, *args, **kwargs):
+    """刷新 PC 设备前，把窗口锁定到本次任务选择的服务器客户端。"""
+    try:
+        server = _desired_server()
+        hwnd = _window_hwnd_for_server(self, server)
+        if hwnd and hwnd != self.config.get('selected_hwnd'):
+            self.config['selected_hwnd'] = hwnd
+            logger.info('task client window selected: %s hwnd=%s', server, hwnd)
+    except Exception as error:
+        logger.debug('task client window preselect failed: %s', error)
+    return _original_update_pc_device(self, *args, **kwargs)
+
+
 def install():
     """包装 DeviceManager 的排序与默认选择。失败静默降级。"""
-    global _INSTALLED, _PATCHED, _original_set_preferred
+    global _INSTALLED, _PATCHED, _PATCHED_UPDATE, _original_set_preferred, _original_update_pc_device
     if _INSTALLED:
         return
     try:
@@ -102,14 +248,18 @@ def install():
             return
 
         _original_set_preferred = DeviceManager.set_preferred_device
+        _original_update_pc_device = DeviceManager.update_pc_device
 
         patched_get = _BoundMethod(_sorted_devices)
         patched_set = _BoundMethod(_set_preferred_device)
+        patched_update = _BoundMethod(_update_pc_device)
 
         DeviceManager.get_devices = patched_get
         DeviceManager.set_preferred_device = patched_set
+        DeviceManager.update_pc_device = patched_update
         _PATCHED = patched_get
+        _PATCHED_UPDATE = patched_update
         _INSTALLED = True
-        logger.info('device selection patch installed (PC first, no auto switch)')
+        logger.info('device selection patch installed (PC first, task server window)')
     except Exception as error:
         logger.warning('failed to install device selection patch: %s', error)

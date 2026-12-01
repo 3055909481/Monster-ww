@@ -158,6 +158,11 @@ def set_server_override(server):
     _server_override = server if server in SERVER_OPTIONS else None
 
 
+def server_override():
+    """任务运行时显式选择的服务器；未选择返回 None（用于设备窗口选择的优先级判断）。"""
+    return _server_override if _server_override in SERVER_OPTIONS else None
+
+
 def get_current_server():
     """Resolve the active server: per-account override, schedule arg, then global."""
     if _server_override in SERVER_OPTIONS:

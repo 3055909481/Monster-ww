@@ -96,6 +96,60 @@ class TestDefaultSelection(unittest.TestCase):
         self.assertEqual([], self.calls)
 
 
+class MultiAccountDailyTask:
+    """假任务：类名必须真实，patch 按类名判断任务类型。"""
+
+    def __init__(self, folder='cfg'):
+        self.executor = MagicMock(config_folder=folder)
+
+
+class TestTaskServerWindow(unittest.TestCase):
+    """设备窗口跟随任务选择的客户端；任务没选才回退全局默认。"""
+
+    def _store_module(self, accounts):
+        store_cls = MagicMock()
+        store_cls.return_value.load.return_value = accounts
+        return MagicMock(MultiAccountConfigStore=store_cls)
+
+    def test_multi_account_first_enabled_account_wins(self):
+        accounts = [
+            {'account_key': 'a', 'server': None, 'enabled': False},
+            {'account_key': 'b', 'server': '国际服', 'enabled': True},
+            {'account_key': 'c', 'server': '国服', 'enabled': True},
+        ]
+        with patch.dict('sys.modules', {
+                'src.task.account.MultiAccountConfigStore': self._store_module(accounts)}):
+            self.assertEqual('国际服', dsp._task_selected_server(MultiAccountDailyTask()))
+
+    def test_task_unselected_returns_none(self):
+        accounts = [{'account_key': 'a', 'server': None, 'enabled': True}]
+        with patch.dict('sys.modules', {
+                'src.task.account.MultiAccountConfigStore': self._store_module(accounts)}):
+            self.assertIsNone(dsp._task_selected_server(MultiAccountDailyTask()))
+
+    def test_window_marker_fallback(self):
+        mgr = FakeDeviceManager([])
+        mgr.windows_capture_config = {'exe': 'Client-Win64-Shipping.exe'}
+        with patch('config.configured_client_path', return_value=None), \
+                patch('Mon.util.window.find_all_visible_windows', return_value=[
+                    (1, '鸣潮', 'Client-Win64-Shipping.exe', 'D:/Games/国服/Client.exe'),
+                    (2, '鸣潮', 'Client-Win64-Shipping.exe', 'D:/Games/GJ/Client.exe'),
+                ]):
+            self.assertEqual(2, dsp._window_hwnd_for_server(mgr, '国际服'))
+            self.assertEqual(1, dsp._window_hwnd_for_server(mgr, '国服'))
+
+    def test_update_preselects_task_window(self):
+        mgr = FakeDeviceManager([])
+        mgr.windows_capture_config = {'exe': 'Client-Win64-Shipping.exe'}
+        recorded = []
+        dsp._original_update_pc_device = lambda self: recorded.append('called')
+        with patch.object(dsp, '_desired_server', return_value='国际服'), \
+                patch.object(dsp, '_window_hwnd_for_server', return_value=99):
+            dsp._update_pc_device(mgr)
+        self.assertEqual(99, mgr.config['selected_hwnd'])
+        self.assertEqual(['called'], recorded)
+
+
 class TestInstall(unittest.TestCase):
 
     def test_patches_both_methods(self):
@@ -106,6 +160,9 @@ class TestInstall(unittest.TestCase):
                 return []
 
             def set_preferred_device(self, imei=None, index=-1):
+                return None
+
+            def update_pc_device(self):
                 return None
 
         dsp._INSTALLED = False
