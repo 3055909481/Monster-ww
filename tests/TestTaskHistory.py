@@ -182,6 +182,15 @@ class TestMonitorTabGuards(unittest.TestCase):
         self.assertIn('self.detail_layout.addWidget(line)', detail)
         self.assertIn('self.detail_scroll.setVisible(True)', detail)
 
+    def test_history_detail_panel_theme_background(self):
+        # 详情滚动区必须显式透明背景：裸 QWidget/QScrollArea 在深色 dialog
+        # 里会露出默认白底，浅色文字配白底几乎看不清（用户截图反馈）。
+        build = _method_source(TAB, '_build')
+        self.assertIn("self.detail_scroll.setFrameShape(QFrame.Shape.NoFrame)", build)
+        self.assertIn("'QScrollArea { border: 0; background: transparent; }'", build)
+        self.assertIn("self.detail_host.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)", build)
+        self.assertIn("self.detail_host.setStyleSheet('background: transparent;')", build)
+
     def test_history_fixed_row_height(self):
         fill = _method_source(TAB, '_fill')
         self.assertIn('self.table.setRowHeight(row, 46)', fill)

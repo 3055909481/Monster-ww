@@ -13,7 +13,7 @@ import time
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QBrush, QColor, QFont, QPainter, QPalette
 from PySide6.QtWidgets import (
-    QComboBox, QDialog, QHBoxLayout, QHeaderView, QLabel, QLineEdit,
+    QComboBox, QDialog, QFrame, QHBoxLayout, QHeaderView, QLabel, QLineEdit,
     QScrollArea, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget,
 )
 
@@ -290,9 +290,18 @@ class HistoryDialog(QDialog):
         layout.addWidget(self.table, 2)
 
         # 详情面板独立于表格：切换记录时整体替换内容，不会与单元格重叠。
+        # 必须显式设透明背景并让内容 widget 跟随主题，否则裸 QWidget 在深色
+        # dialog 里会露出默认白底，浅色文字配白底几乎看不清（与主题不一致）。
         self.detail_scroll = QScrollArea(self)
+        self.detail_scroll.setObjectName('HistoryDetailScroll')
+        self.detail_scroll.setFrameShape(QFrame.Shape.NoFrame)
         self.detail_scroll.setWidgetResizable(True)
+        self.detail_scroll.setStyleSheet(
+            'QScrollArea { border: 0; background: transparent; }')
         self.detail_host = QWidget(self.detail_scroll)
+        self.detail_host.setObjectName('HistoryDetailContent')
+        self.detail_host.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+        self.detail_host.setStyleSheet('background: transparent;')
         self.detail_scroll.setWidget(self.detail_host)
         self.detail_layout = QVBoxLayout(self.detail_host)
         self.detail_layout.setContentsMargins(4, 4, 4, 4)
