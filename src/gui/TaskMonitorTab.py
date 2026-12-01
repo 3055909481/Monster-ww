@@ -147,6 +147,25 @@ def _display_name(task):
     return name
 
 
+def _clear_layout(layout):
+    """递归清空布局里的所有控件，包括嵌套布局。
+
+    普通 ``takeAt().widget()`` 只能删掉直接子控件；详情区里 head、
+    name_box 都是嵌套 QLayout，若只删 widget，嵌套布局内的 Label 会全部
+    残留，每次切换详情就叠加一层，最终文字重叠成一团。这里递归处理。
+    """
+    while layout.count():
+        item = layout.takeAt(0)
+        widget = item.widget()
+        if widget is not None:
+            widget.setParent(None)
+            widget.deleteLater()
+            continue
+        child = item.layout()
+        if child is not None:
+            _clear_layout(child)
+
+
 class _Meter(QWidget):
     """小型步骤完成度进度条，自绘圆角，避免裸 QFrame 与写死主题色。"""
 
@@ -436,23 +455,29 @@ class HistoryDialog(QDialog):
 
     def _render_detail(self, record):
         """在表格外渲染步骤执行详情，使用主题感知的 kit Label / Card。"""
-        while self.detail_layout.count():
-            item = self.detail_layout.takeAt(0)
-            widget = item.widget()
-            if widget is not None:
-                widget.deleteLater()
+        # 递归清空：head/name_box 是嵌套布局，只删直接 widget 会让里面的
+        # Label 残留，多次切换后文字层层叠加（用户截图反馈的重叠根因）。
+        _clear_layout(self.detail_layout)
         steps = record.get('steps') or []
         ok = int(record.get('ok') or 0)
         fail = int(record.get('fail') or 0)
         skip = int(record.get('skip') or 0)
         colors, step_colors = _history_colors()
 
+        # 头部统计：每个数字用语义色区开，一眼能看出成功/失败/跳过分布。
         head = QHBoxLayout()
         head.addWidget(Label(self.tr('步骤执行详情'), 'strong', self.detail_host))
         head.addWidget(Label(
-            self.tr('共 {total} 步 · 成功 {ok} · 失败 {fail} · 跳过 {skip}').format(
-                total=len(steps), ok=ok, fail=fail, skip=skip),
+            self.tr('共 {total} 步').format(total=len(steps)),
             'secondary', self.detail_host))
+        for part, color in (
+            (self.tr('成功 {n}').format(n=ok), step_colors['success']),
+            (self.tr('失败 {n}').format(n=fail), step_colors['failed']),
+            (self.tr('跳过 {n}').format(n=skip), step_colors['skipped']),
+        ):
+            stat = Label(part, 'secondary', self.detail_host)
+            stat.setStyleSheet(f'color:{color.name()};font-weight:600;')
+            head.addWidget(stat)
         head.addStretch(1)
         head.addWidget(Label(self.tr('任务结束后保留，可随时回看'),
                              'caption', self.detail_host))
@@ -465,18 +490,24 @@ class HistoryDialog(QDialog):
             row = QHBoxLayout(line)
             row.setContentsMargins(6, 3, 6, 3)
             row.setSpacing(8)
-            row.addWidget(Label(f'{index:02d}', 'caption', line), 0)
+            # 序号用主色加粗，作为视觉锚点；步骤名保持正文色。
+            seq = Label(f'{index:02d}', 'caption', line)
+            seq.setStyleSheet(f'color:{theme.accent().name()};font-weight:700;')
+            row.addWidget(seq, 0)
             name_box = QVBoxLayout()
             name_box.setSpacing(2)
             name_box.addWidget(Label(str(step.get('label', '')), 'body', line))
             error = str(step.get('error', '') or '')
             if status == 'failed' and error:
                 err = Label(error, 'caption', line, word_wrap=True)
-                err.setStyleSheet(f'color:{step_colors["failed"]};')
+                err.setStyleSheet(f'color:{step_colors["failed"].name()};'
+                                  'font-weight:600;')
                 name_box.addWidget(err)
             row.addLayout(name_box, 1)
-            state = Label(STEP_STATUS_LABELS.get(status, status), 'caption', line)
-            state.setStyleSheet(f'color:{color};font-weight:600;')
+            # 状态前加实心圆点并加粗，颜色直接取主题语义色，醒目且不脱节。
+            state = Label(f'● {STEP_STATUS_LABELS.get(status, status)}',
+                          'caption', line)
+            state.setStyleSheet(f'color:{color.name()};font-weight:700;')
             row.addWidget(state)
             row.addWidget(Label('—', 'caption', line), 0)
             self.detail_layout.addWidget(line)

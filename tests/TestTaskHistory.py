@@ -191,6 +191,24 @@ class TestMonitorTabGuards(unittest.TestCase):
         self.assertIn("self.detail_host.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)", build)
         self.assertIn("self.detail_host.setStyleSheet('background: transparent;')", build)
 
+    def test_history_detail_clears_nested_layouts(self):
+        # 切换详情时必须递归删除嵌套布局(head/name_box)里的控件；
+        # 只删 takeAt().widget() 会让旧 Label 残留，多次点击后文字重叠。
+        clear = TAB[TAB.index('def _clear_layout('):TAB.index('class _Meter(')]
+        self.assertIn('item = layout.takeAt(0)', clear)
+        self.assertIn('child = item.layout()', clear)
+        self.assertIn('_clear_layout(child)', clear)
+        self.assertIn('widget.deleteLater()', clear)
+        detail = _method_source(TAB, '_render_detail')
+        self.assertIn('_clear_layout(self.detail_layout)', detail)
+
+    def test_history_detail_status_colors_visible(self):
+        # 详情里的序号/状态要有醒目配色：序号用主色，状态带语义色圆点。
+        detail = _method_source(TAB, '_render_detail')
+        self.assertIn('theme.accent().name()', detail)
+        self.assertIn("f'● {STEP_STATUS_LABELS.get(status, status)}'", detail)
+        self.assertIn('color.name()', detail)
+
     def test_history_fixed_row_height(self):
         fill = _method_source(TAB, '_fill')
         self.assertIn('self.table.setRowHeight(row, 46)', fill)
