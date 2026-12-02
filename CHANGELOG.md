@@ -2,7 +2,7 @@
 
 Release history starts at v3.0.0.
 
-## v1.1.19 (2026-12-02)
+## v1.1.20 (2026-12-02)
 
 - Daily tasks now fall back to Tacet Suppression when Cultivation Target is unavailable in non-Simplified-Chinese game locales.
 - Daily activity above 100 is no longer clamped, so Echo box top-up and reward checks stay correct on over-completed days.

@@ -1,4 +1,4 @@
-param([int]$PerTestTimeoutSeconds = 90)
+param([int]$PerTestTimeoutSeconds = 240)
 
 $Python = if (Test-Path ".\.venv\Scripts\python.exe") {
   ".\.venv\Scripts\python.exe"
@@ -11,6 +11,8 @@ $Python = if (Test-Path ".\.venv\Scripts\python.exe") {
 # Run each test module in its own process with a hard timeout. A single test
 # whose framework leaves background threads running must not hang the whole
 # build for 20 minutes -- kill it and surface a clear failure instead.
+# OCR-backed modules (e.g. test_hsin.py) can take ~90s on loaded Windows runners,
+# so keep enough headroom to avoid flaky release failures.
 $failed = @()
 Get-ChildItem -Path ".\tests\*.py" | ForEach-Object {
   $test = $_.FullName

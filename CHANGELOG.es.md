@@ -2,7 +2,7 @@
 
 El historial comienza en v3.0.0.
 
-## v1.1.19 (2026-12-02)
+## v1.1.20 (2026-12-02)
 
 - Las tareas diarias ahora recurren a Supresión Tácita cuando Objetivo de mejora no está disponible en configuraciones regionales que no sean chino simplificado.
 - La actividad diaria superior a 100 ya no se limita, por lo que el complemento de la caja de eco y la comprobación de recompensas siguen siendo correctos en días ya completados.
