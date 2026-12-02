@@ -377,6 +377,9 @@ class RoutineTask(WWOneTimeTask, BaseCombatTask):
         if not selected:
             self.log_info(self.tr('流水线没有启用的步骤，无需执行。'), notify=True)
             return
+        # 同一实例可被自定义工作流多次调用；每次运行只统计本轮步骤，避免
+        # results 跨轮累积成 3 组、把完成数算成 12/12。
+        self.results = []
         self.ensure_main(time_out=180)
         # 直接运行日常一条龙（未指定账号）时，用游戏内特征码反查当前账号，
         # 注入进程级 current_account 供统计/体力账本使用。已由登录流程设置的

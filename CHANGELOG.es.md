@@ -2,6 +2,11 @@
 
 El historial comienza en v3.0.0.
 
+## v1.1.21 (2026-12-02)
+
+- Se corrige que las mazmorras ejecutaran el doble del número configurado: las reentradas tras fallos (F no encontrado, fallo al reclamar o muerte) conservan las rondas ya completadas, y la última usa recompensa sencilla.
+- Los resultados de la rutina se reinician en cada ejecución, de modo que los flujos personalizados que reutilizan la misma rutina ya no acumulan tres copias ni informan 12/12 para cinco pasos.
+
 ## v1.1.20 (2026-12-02)
 
 - Las tareas diarias ahora recurren a Supresión Tácita cuando Objetivo de mejora no está disponible en configuraciones regionales que no sean chino simplificado.
