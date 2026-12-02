@@ -2,6 +2,10 @@
 
 El historial comienza en v3.0.0.
 
+## v1.1.22 (2026-12-02)
+
+- Corrección de compilación para v1.1.21: la corrección de rondas ya no extrae el bucle de recuperación a un método aparte, por lo que las pruebas de guardia del código vuelven a pasar y ambos archivos se generan correctamente.
+
 ## v1.1.21 (2026-12-02)
 
 - Se corrige que las mazmorras ejecutaran el doble del número configurado: las reentradas tras fallos (F no encontrado, fallo al reclamar o muerte) conservan las rondas ya completadas, y la última usa recompensa sencilla.

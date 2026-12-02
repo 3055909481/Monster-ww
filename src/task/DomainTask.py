@@ -128,11 +128,6 @@ class DomainTask(WWOneTimeTask, BaseCombatTask):
         # runs 跨「退出重进」累计：恢复前已经领过的次数要算进配置次数，
         # 否则每次重进都从头双倍，3 次配置能跑出 6 次。
         runs = getattr(self, '_domain_runs_done', 0)
-        finished, must_use, runs = self._farm_in_domain_loop(must_use, max_runs, runs)
-        self._domain_runs_done = runs
-        return finished, must_use
-
-    def _farm_in_domain_loop(self, must_use, max_runs, runs):
         while True:
             # 进本后找不到 F（重新挑战没真正进本 / 被弹窗挡住）属于可恢复错误：
             # 退回大世界并从 F2 重进，而不是让整个流水线步骤直接失败。
@@ -143,7 +138,8 @@ class DomainTask(WWOneTimeTask, BaseCombatTask):
                 self.log_warning(self.tr('farm_in_domain: cannot find F ({error}), exit and re-enter domain').format(
                     error=f_error))
                 self.make_sure_in_world()
-                return False, must_use, runs
+                self._domain_runs_done = runs
+                return False, must_use
             self.pick_f()
             try:
                 self.combat_once()
@@ -161,12 +157,14 @@ class DomainTask(WWOneTimeTask, BaseCombatTask):
                 self._last_recovery_reason = 'death'
                 self.log_info(self.tr('farm_in_domain: death recovered, exiting domain'))
                 self.make_sure_in_world()
-                return False, must_use, runs
+                self._domain_runs_done = runs
+                return False, must_use
             except ClaimRewardException as claim_error:
                 self._last_recovery_reason = 'claim'
                 self.log_warning(self.tr('farm_in_domain: claim reward failed ({error}), exiting domain to retry').format(error=claim_error))
                 self.make_sure_in_world()
-                return False, must_use, runs
+                self._domain_runs_done = runs
+                return False, must_use
             # 按次数的副本：只剩最后一次时用单倍领取，避免双倍一次记 2 次
             # 导致 3 次配置跑出 4 次（双倍 + 双倍）；日常体力模式不限制。
             remaining_runs = max_runs - runs if max_runs else 0
@@ -178,6 +176,7 @@ class DomainTask(WWOneTimeTask, BaseCombatTask):
             must_use -= used
             # 双倍领取算两次：used=once→1 次，used=once*2→2 次。
             runs += used // self.stamina_once if self.stamina_once else 1
+            self._domain_runs_done = runs
             self.sleep(4)
             if max_runs and runs >= max_runs:
                 self.log_info(self.tr('reached configured run count ({runs})').format(runs=runs))
@@ -205,4 +204,5 @@ class DomainTask(WWOneTimeTask, BaseCombatTask):
         #
         self.click(0.42, 0.84, after_sleep=2)  # back to world
         self.make_sure_in_world()
-        return True, must_use, runs
+        self._domain_runs_done = runs
+        return True, must_use
