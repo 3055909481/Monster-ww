@@ -2622,3 +2622,7 @@ msgstr "不限制（沿用计划默认）"
 #: src/task/CustomFlowTask.py src/gui/CustomFlowDialog.py src/gui/CustomFlowTab.py
 msgid "按自定义顺序执行：启动国服/国际服、登录账号、执行任务、切换账号、退出客户端。"
 msgstr "按自定义顺序执行：启动国服/国际服、登录账号、执行任务、切换账号、退出客户端。"
+
+#: src/task/DailyTask.py
+msgid "Cultivation Target requires Simplified Chinese; farming Tacet Suppression instead."
+msgstr "培养目标仅支持简体中文，改为刷无音区。"

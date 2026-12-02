@@ -102,6 +102,11 @@ class DailyTask(EchoBoxMixin, WWOneTimeTask, BaseCombatTask):
         need_stamina = not daily_reward_ready and used_stamina < 180
         target = self.config.get('Which to Farm', self.support_tasks[0])
         cultivation_task = self.get_task_by_class(CultivationTask) if target == CULTIVATION_TARGET else None
+        if target == CULTIVATION_TARGET and cultivation_task is None:
+            # CultivationTask is only registered for zh_CN (supported_languages).
+            self.log_info(self.tr('Cultivation Target requires Simplified Chinese; farming Tacet Suppression instead.'),
+                          notify=True)
+            target = self.support_tasks[0]
 
         # Stamina farming first: if it yielded rewards, claim the daily reward
         # before Nightmare Nest so the guidebook is not closed by the nest run.
@@ -387,9 +392,7 @@ class DailyTask(EchoBoxMixin, WWOneTimeTask, BaseCombatTask):
         boxes = self.ocr(0.175, 0.82, 0.285, 0.885,
                          match=re.compile(r'^\s*[0-9]{1,3}\s*$'), threshold=0.8)
         if len(boxes) == 1 and re.fullmatch(r'\s*[0-9]{1,3}\s*', boxes[0].name):
-            points = int(boxes[0].name.strip())
-            if 0 <= points <= 100:
-                return points
+            return int(boxes[0].name.strip())
         return None
 
     def _wait_for_daily_points(self):

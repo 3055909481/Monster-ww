@@ -2296,3 +2296,7 @@ msgstr "為每個帳號分別設定任務。關閉時執行原有多帳號每日
 
 msgid "Edit account order, enabled accounts, tasks and task settings."
 msgstr "編輯帳號順序、啟用狀態、執行任務及任務設定。"
+
+#: src/task/DailyTask.py
+msgid "Cultivation Target requires Simplified Chinese; farming Tacet Suppression instead."
+msgstr "培養目標僅支援簡體中文，改為刷無音區。"

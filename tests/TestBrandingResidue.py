@@ -18,6 +18,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 LOADER = (ROOT / 'src' / 'char' / 'CustomCharLoader.py').read_text(encoding='utf-8')
 REQS = (ROOT / 'requirements.txt').read_text(encoding='utf-8')
+PYPROJECT = (ROOT / 'pyproject.toml').read_text(encoding='utf-8')
 
 
 class TestBrandingResidue(unittest.TestCase):
@@ -39,6 +40,9 @@ class TestBrandingResidue(unittest.TestCase):
         match = re.search(r'Mon-script\[ocr,qt\] @ (\S+)', REQS)
         self.assertIsNotNone(match, 'requirements.txt 缺 Mon-script 依赖')
         self.assertIn('v3.0.17-mon1', match.group(1), '未指向清洗后的 fork tag')
+
+        for pinned in re.findall(r'Mon-script(?:\[[^\]]+\])? @ (\S+)', PYPROJECT):
+            self.assertIn('v3.0.17-mon1', pinned, 'pyproject.toml 的 Mon-script pin 与 requirements.txt 不一致')
 
     def test_identity_source_has_no_plaintext_legacy_tokens(self):
         """identity.py 随包以源码发布，不能明文陈列它要清洗的遗留标识。"""

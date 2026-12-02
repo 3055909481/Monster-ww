@@ -329,6 +329,43 @@ class TestMultiAccountConfig(unittest.TestCase):
             MultiAccountConfigTask._select_target_account(runner, '1231234')
         runner.find_account_drop_down.assert_not_called()
 
+    def test_login_dropdown_ignores_title_screen_build_string(self):
+        build = SimpleNamespace(name='CN_Windows_Product 3.8.0 *')
+        account = SimpleNamespace(name='150****8102')
+        runner = SimpleNamespace(ocr=Mock(return_value=[build]),
+                                 find_boxes=Mock(return_value=['登入']))
+
+        self.assertIsNone(MultiAccountConfigTask.do_find_account_drop_down(runner))
+
+        runner.ocr.return_value = [build, account]
+        self.assertIs(MultiAccountConfigTask.do_find_account_drop_down(runner), account)
+
+    def test_wait_for_login_opens_title_screen_panel_once(self):
+        build = Box(630, 20, 330, 20, name='CN_Windows_Product 3.8.0 *')
+        sidebar_login = Box(930, 450, 30, 20, name='登入')
+        panel_login = Box(450, 610, 100, 30, name='登录')
+        account = Box(400, 430, 200, 30, name='150****8102')
+        runner = object.__new__(MultiAccountConfigTask)
+        runner._login_combo = Mock(return_value=None)
+        runner.box_of_screen = lambda x1, y1, x2, y2: Box(
+            x1 * 1000, y1 * 1000, (x2 - x1) * 1000, (y2 - y1) * 1000)
+        runner.click = Mock()
+        runner.ocr = Mock(side_effect=[
+            [build, sidebar_login],
+            [build, sidebar_login],
+            [build, sidebar_login, panel_login, account],
+        ])
+
+        def wait_until(callback, **kwargs):
+            self.assertIsNone(callback())
+            self.assertIsNone(callback())
+            self.assertIs(callback(), account)
+
+        runner.wait_until = wait_until
+        runner._wait_for_login_screen()
+
+        runner.click.assert_called_once_with(sidebar_login, after_sleep=1)
+
     def test_ocr_matches_email_and_name_after_removing_every_star(self):
         for text, target in [('Ab*1**2@outlook.com', 'Ab12@outlook.com'), ('Some Name', 'Some Name')]:
             with self.subTest(text=text):

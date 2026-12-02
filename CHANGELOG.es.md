@@ -2,6 +2,16 @@
 
 El historial comienza en v3.0.0.
 
+## v1.1.19 (2026-12-02)
+
+- Las tareas diarias ahora recurren a Supresión Tácita cuando Objetivo de mejora no está disponible en configuraciones regionales que no sean chino simplificado.
+- La actividad diaria superior a 100 ya no se limita, por lo que el complemento de la caja de eco y la comprobación de recompensas siguen siendo correctos en días ya completados.
+- La detección de la tarjeta mensual ya no confunde la pantalla de correo.
+- Omitir diálogos de misión y limpiar el combate ya no interfieren con el aviso de resurrección; un aviso persistente activa correctamente la recuperación.
+- La recolección de ecos en mundo abierto reanuda en el jefe tras resurregir, sin contar rondas extra ni abortar cuando el teletransporte al jefe está desactivado.
+- El inicio de sesión multicuenta abre el panel de cuentas una vez desde la pantalla de título e ignora el asterisco de la cadena de versión al detectar la lista de cuentas.
+- El marco integrado queda fijado a Mon-script 3.0.17-mon1, igual que la etiqueta del fork renombrado.
+
 ## v3.8.1 (2026-11-14)
 
 - Se corrigió que las tareas iniciadas desde la línea de comandos (`-t`/`-e`) no se ejecutaran tras iniciar el juego.

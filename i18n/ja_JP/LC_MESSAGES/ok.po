@@ -2170,3 +2170,7 @@ msgstr "アカウントごとにタスクを設定します。無効の場合は
 
 msgid "Edit account order, enabled accounts, tasks and task settings."
 msgstr "アカウントの順序、有効状態、実行タスクとタスク設定を編集します。"
+
+#: src/task/DailyTask.py
+msgid "Cultivation Target requires Simplified Chinese; farming Tacet Suppression instead."
+msgstr "育成目標は簡体字中国語のみ対応しています。代わりに無音区を周回します。"
