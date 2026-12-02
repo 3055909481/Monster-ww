@@ -93,11 +93,12 @@ class TestScheduleExtrasPreservedOnModify(unittest.TestCase):
         self.assertIn('ModifyScheduleTaskDialog.__init__ = patched_init', self.source)
         self.assertIn('ModifyScheduleTaskDialog.on_modify = patched_modify', self.source)
         self.assertIn("parse_task_args(getattr(task_info, 'actions', ''))", self.source)
+        self.assertIn("parse_task_args(getattr(task_info, 'xml_config', ''))", self.source)
 
     def test_modified_signal_wires_extras(self):
         self.assertIn('def _patch_task_modified(', self.source)
         self.assertIn('ScheduleTaskTab.on_task_modified = patched', self.source)
-        self.assertIn('_next_plan = plan', self.source)
+        self.assertIn('_set_manager_extras(manager, _take_extras())', self.source)
 
     def test_install_wires_both_patches_independently(self):
         self.assertIn('_patch_modify_dialog, _patch_task_created,\n                  _patch_task_modified', self.source)

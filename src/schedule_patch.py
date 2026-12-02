@@ -36,6 +36,36 @@ _INSTALLED = False
 _LAST_EXTRAS = {'plan': '', 'account': '', 'server': ''}
 
 
+def _reset_extras():
+    """清空跨弹窗暂存的选择，避免取消/关闭后污染下一次创建。"""
+    _LAST_EXTRAS.update({'plan': '', 'account': '', 'server': ''})
+
+
+def _take_extras():
+    """取出本次弹窗选择并立即清空暂存。"""
+    extras = dict(_LAST_EXTRAS)
+    _reset_extras()
+    return extras
+
+
+def _set_manager_extras(manager, extras):
+    """把本次选择写到 manager；空值也要写，覆盖上一次残留。"""
+    if manager is None:
+        return
+    manager._next_plan = extras.get('plan', '') or ''
+    manager._next_account = extras.get('account', '') or ''
+    manager._next_server = extras.get('server', '') or ''
+
+
+def _clear_manager_extras(manager):
+    """生成 XML 后清掉 manager 上的残留，后续 create_task 不再继承旧参数。"""
+    if manager is None:
+        return
+    manager._next_plan = ''
+    manager._next_account = ''
+    manager._next_server = ''
+
+
 def _accounts():
     try:
         from src.task.account.MultiAccountConfigStore import MultiAccountConfigStore
@@ -274,6 +304,8 @@ def _patch_create_dialog():
     original_init = mod.CreateScheduleTaskDialog.__init__
 
     def patched_init(self, parent=None):
+        # 上一次弹窗取消时 on_create 不会触发；不清空会让旧选择写进新任务。
+        _reset_extras()
         original_init(self, parent)
         grid = self.form.grid
         row = getattr(self.form, '_row', 0)
@@ -364,9 +396,7 @@ def _patch_create_dialog():
             _LAST_EXTRAS['server'] = (self.schedule_server_combo.currentText()
                                       if hasattr(self, 'schedule_server_combo') else '')
         except Exception:
-            _LAST_EXTRAS['plan'] = ''
-            _LAST_EXTRAS['account'] = ''
-            _LAST_EXTRAS['server'] = ''
+            _reset_extras()
         return original_create(self)
 
     mod.CreateScheduleTaskDialog.on_create = patched_on_create
@@ -385,11 +415,15 @@ def _patch_modify_dialog():
     original_init = mod.ModifyScheduleTaskDialog.__init__
 
     def patched_init(self, task_info, parent=None):
+        # 同上：打开修改弹窗即作废上一次未提交的选择。
+        _reset_extras()
         original_init(self, task_info, parent)
         try:
             from src.schedule_runtime import parse_task_args
 
             old = parse_task_args(getattr(task_info, 'actions', ''))
+            if not old:
+                old = parse_task_args(getattr(task_info, 'xml_config', ''))
             grid = self.form.grid
             row = getattr(self.form, '_row', 0)
             any_plan = _tr('不限制（沿用计划默认）')
@@ -450,9 +484,7 @@ def _patch_modify_dialog():
             _LAST_EXTRAS['server'] = (self.schedule_server_combo.currentText()
                                       if hasattr(self, 'schedule_server_combo') else '')
         except Exception:
-            _LAST_EXTRAS['plan'] = ''
-            _LAST_EXTRAS['account'] = ''
-            _LAST_EXTRAS['server'] = ''
+            _reset_extras()
         return original_modify(self)
 
     mod.ModifyScheduleTaskDialog.on_modify = patched_modify
@@ -466,21 +498,13 @@ def _patch_task_created():
     def patched(self, name, task_index, trigger_type, timeout_hours, start_hour, start_minute,
                 auto_exit, interval_days=0, interval_hours=0):
         # on_create 已把本次选择写入模块变量（signal 不带这两个值）
-        plan = _LAST_EXTRAS.get('plan', '')
-        account = _LAST_EXTRAS.get('account', '')
-        server = _LAST_EXTRAS.get('server', '')
         manager = getattr(self, 'schedule_manager', None)
-        if manager is not None:
-            manager._next_plan = plan
-            manager._next_account = account
-            manager._next_server = server
+        _set_manager_extras(manager, _take_extras())
         try:
             return original(self, name, task_index, trigger_type, timeout_hours, start_hour,
                             start_minute, auto_exit, interval_days, interval_hours)
         finally:
-            _LAST_EXTRAS['plan'] = ''
-            _LAST_EXTRAS['account'] = ''
-            _LAST_EXTRAS['server'] = ''
+            _clear_manager_extras(manager)
 
     mod.ScheduleTaskTab.on_task_created = patched
 
@@ -493,21 +517,13 @@ def _patch_task_modified():
 
     def patched(self, name, task_index, trigger_type, timeout_hours, start_hour,
                 start_minute, auto_exit, interval_days=0, interval_hours=0):
-        plan = _LAST_EXTRAS.get('plan', '')
-        account = _LAST_EXTRAS.get('account', '')
-        server = _LAST_EXTRAS.get('server', '')
         manager = getattr(self, 'schedule_manager', None)
-        if manager is not None:
-            manager._next_plan = plan
-            manager._next_account = account
-            manager._next_server = server
+        _set_manager_extras(manager, _take_extras())
         try:
             return original(self, name, task_index, trigger_type, timeout_hours, start_hour,
                             start_minute, auto_exit, interval_days, interval_hours)
         finally:
-            _LAST_EXTRAS['plan'] = ''
-            _LAST_EXTRAS['account'] = ''
-            _LAST_EXTRAS['server'] = ''
+            _clear_manager_extras(manager)
 
     mod.ScheduleTaskTab.on_task_modified = patched
 
@@ -521,9 +537,11 @@ def _patch_create_task():
 
     def patched_generate(self, *args, **kwargs):
         xml = original_generate(self, *args, **kwargs)
+        # 一次性消费：即使原流程后面再次生成 XML，也不会继承本次参数。
         plan = getattr(self, '_next_plan', '') or ''
         account = getattr(self, '_next_account', '') or ''
         server = getattr(self, '_next_server', '') or ''
+        _clear_manager_extras(self)
         extra = build_task_args(
             None if plan.startswith(('不限制', '当前账号')) or not plan else plan,
             None if account.startswith(('不限制', '当前账号')) or not account else account,
@@ -531,6 +549,8 @@ def _patch_create_task():
         )
         if not extra:
             return xml
+        logger.info('schedule task args encoded: plan_set=%s, server=%s',
+                    bool(plan), server or '-')
         # 把自定义参数追加进 <Arguments>main.py -t ...</Arguments>
         def append(match):
             inner = match.group(1).rstrip()
