@@ -2,6 +2,15 @@
 
 Release history starts at v3.0.0.
 
+## v1.1.22 (2026-12-02)
+
+- Build fix for v1.1.21: the run-count fix no longer extracts the retry loop into a helper, so the source-level recovery guards keep passing and both release archives build again.
+
+## v1.1.21 (2026-12-02)
+
+- Fixed domain steps running twice the configured count: recovery re-entries (missing F / failed claim / death) now keep the runs already completed, so the final run uses single reward instead of another double.
+- Routine plan results are reset per run, so custom flows reusing the same routine no longer accumulate three copies or report 12/12 for five steps.
+
 ## v1.1.20 (2026-12-02)
 
 - Daily tasks now fall back to Tacet Suppression when Cultivation Target is unavailable in non-Simplified-Chinese game locales.
