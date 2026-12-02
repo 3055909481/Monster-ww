@@ -2,6 +2,10 @@
 
 El historial comienza en v3.0.0.
 
+## v1.1.24 (2026-12-02)
+
+- Corrección de las tareas programadas que heredaban el flujo/servidor de la tarea anterior: las opciones temporales se limpian al abrir el diálogo y se consumen una sola vez al generar el XML, evitando que la tarea de las 21:30 ejecute silenciosamente el flujo "国服清体力" anterior con el servidor 国服.
+
 ## v1.1.23 (2026-12-02)
 
 - Corrección del doble inicio del cliente tras una actualización: al confirmar "actualización completada, el juego se reiniciará", se espera a que vuelva la ventana o el proceso del juego y solo se inicia manualmente si no queda ningún proceso del cliente.
