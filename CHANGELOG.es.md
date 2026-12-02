@@ -2,6 +2,10 @@
 
 El historial comienza en v3.0.0.
 
+## v1.1.23 (2026-12-02)
+
+- Corrección del doble inicio del cliente tras una actualización: al confirmar "actualización completada, el juego se reiniciará", se espera a que vuelva la ventana o el proceso del juego y solo se inicia manualmente si no queda ningún proceso del cliente.
+
 ## v1.1.22 (2026-12-02)
 
 - Corrección de compilación para v1.1.21: la corrección de rondas ya no extrae el bucle de recuperación a un método aparte, por lo que las pruebas de guardia del código vuelven a pasar y ambos archivos se generan correctamente.

@@ -2,6 +2,10 @@
 
 Release history starts at v3.0.0.
 
+## v1.1.23 (2026-12-02)
+
+- Game update restart no longer launches a second client: after confirming “update complete, restarting”, the bot waits for the game window/process to come back and only starts the game manually if no client process remains.
+
 ## v1.1.22 (2026-12-02)
 
 - Build fix for v1.1.21: the run-count fix no longer extracts the retry loop into a helper, so the source-level recovery guards keep passing and both release archives build again.

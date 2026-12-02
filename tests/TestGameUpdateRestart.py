@@ -9,6 +9,11 @@
 import ast
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import Mock, patch
+
+from src.task import BaseWWTask as base_module
+from src.task.BaseWWTask import BaseWWTask
 
 BASE_SRC = Path('src/task/BaseWWTask.py').read_text(encoding='utf-8')
 FLOW_SRC = Path('src/task/CustomFlowTask.py').read_text(encoding='utf-8')
@@ -46,7 +51,8 @@ class TestGameUpdateRestart(unittest.TestCase):
         self.assertIn('_update_restart_pending', src)   # anti-repeat guard
         self.assertIn('self.click(confirm', src)         # click found button
         self.assertIn('self.click(0.62, 0.62', src)      # coordinate fallback
-        self.assertIn('start_device()', src)             # relaunch game
+        self.assertIn('self._wait_game_restart_after_update()', src)  # wait first
+        self.assertIn('start_device()', src)             # fallback only
 
     def test_wait_login_uses_handler(self):
         src = _method_src(BASE_SRC, BASE_TREE, 'wait_login')
@@ -63,6 +69,53 @@ class TestGameUpdateRestart(unittest.TestCase):
         src = _method_src(FLOW_SRC, FLOW_TREE, '_game_state')
         self.assertIn('handle_game_update_restart(texts)', src)
         self.assertIn('_wait_for_login_or_main()', src)  # wait for restart
+
+    def test_handler_does_not_launch_when_game_restarts_itself(self):
+        task = SimpleNamespace(
+            _GAME_UPDATE_RESTART_TEXT=BaseWWTask._GAME_UPDATE_RESTART_TEXT,
+            find_boxes=Mock(side_effect=[[object()], [object()]]),
+            click=Mock(),
+            log_info=Mock(),
+            log_warning=Mock(),
+            tr=lambda text: text,
+            _wait_game_restart_after_update=Mock(return_value=True),
+            start_device=Mock(),
+        )
+        self.assertTrue(BaseWWTask.handle_game_update_restart(task, texts=[]))
+        task.start_device.assert_not_called()
+        task._wait_game_restart_after_update.assert_called_once_with()
+
+    def test_handler_launches_only_when_restart_wait_fails(self):
+        task = SimpleNamespace(
+            _GAME_UPDATE_RESTART_TEXT=BaseWWTask._GAME_UPDATE_RESTART_TEXT,
+            find_boxes=Mock(side_effect=[[object()], [object()]]),
+            click=Mock(),
+            log_info=Mock(),
+            log_warning=Mock(),
+            tr=lambda text: text,
+            _wait_game_restart_after_update=Mock(return_value=False),
+            start_device=Mock(return_value=True),
+        )
+        self.assertTrue(BaseWWTask.handle_game_update_restart(task, texts=[]))
+        task.start_device.assert_called_once_with()
+
+    def test_restart_wait_skips_launch_while_process_is_alive(self):
+        device = {'device': 'windows', 'real_hwnd': 100, 'connected': True}
+        device_manager = Mock()
+        device_manager.get_preferred_device.return_value = device
+        task = SimpleNamespace(
+            log_info=Mock(),
+            log_warning=Mock(),
+            sleep=Mock(),
+            tr=lambda text: text,
+            _game_window_connected=Mock(return_value=False),
+            _game_client_process_running=Mock(return_value=True),
+        )
+        with patch.object(base_module, 'og', SimpleNamespace(device_manager=device_manager)):
+            result = BaseWWTask._wait_game_restart_after_update(
+                task, time_out=0.02, poll_interval=0.001)
+        self.assertTrue(result)
+        task._game_client_process_running.assert_called_once_with()
 
 
 if __name__ == '__main__':

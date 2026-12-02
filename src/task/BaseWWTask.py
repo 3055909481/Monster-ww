@@ -1,4 +1,5 @@
 import math
+import os
 import re
 import time
 from contextlib import contextmanager
@@ -25,6 +26,10 @@ LOGIN_CLICK_SETTLE_TIME = 4  # seconds; keep below AutoLoginTask trigger_interva
 CLOUD_DISCONNECT_TEXTS = re.compile(r'云服务错误|服务器断开|断开连接')
 CLOUD_EXIT_GAME_TEXTS = re.compile(r'^(退出游戏|确定)$')
 CLOUD_RELOGIN_TIMEOUT = 600
+# 热更新弹窗确认后允许游戏自行重启的时间；期间绝不调用 start_device，
+# 否则更新程序拉起的客户端会被再启动一份。
+GAME_UPDATE_RESTART_TIMEOUT = 120
+GAME_UPDATE_RESTART_POLL_INTERVAL = 2
 
 
 def _cloud_mode(task):
@@ -1032,6 +1037,104 @@ class BaseWWTask(BaseTask):
     # 游戏启动时的热更新弹窗：「更新完成，游戏即将重启。」
     _GAME_UPDATE_RESTART_TEXT = [re.compile("游戏即将重启"), re.compile('遊戲即將重啟')]
 
+    def _game_client_process_names(self):
+        """PC 客户端进程名（游戏本体 + 启动器），用于避免重复拉起游戏。"""
+        device_manager = getattr(og, 'device_manager', None)
+        device = device_manager.get_preferred_device() if device_manager else None
+        if not device or device.get('device') != 'windows':
+            return set()
+
+        names = set()
+        exe_values = device.get('exe') or []
+        if isinstance(exe_values, str):
+            exe_values = [exe_values]
+        for exe in exe_values:
+            if exe:
+                names.add(os.path.basename(str(exe)).lower())
+        config = getattr(device_manager, 'config', {}) or {}
+        full_path = device.get('full_path') or config.get('pc_full_path')
+        if full_path:
+            names.add(os.path.basename(str(full_path)).lower())
+        try:
+            launcher_path = device_manager.get_exe_path(device)
+            if launcher_path and '://' not in launcher_path:
+                names.add(os.path.basename(str(launcher_path)).lower())
+        except Exception as error:
+            logger.debug(f'game launcher path check failed: {error}')
+        return names
+
+    def _game_client_process_running(self):
+        names = self._game_client_process_names()
+        if not names:
+            return False
+        try:
+            import psutil
+        except ImportError:
+            return False
+        try:
+            for process in psutil.process_iter(['name']):
+                try:
+                    name = (process.info.get('name') or '').lower()
+                except Exception:
+                    continue
+                if name in names:
+                    return True
+        except Exception as error:
+            logger.debug(f'game process check failed: {error}')
+        return False
+
+    def _game_window_connected(self):
+        device_manager = getattr(og, 'device_manager', None)
+        if not device_manager:
+            return False
+        device = device_manager.get_preferred_device()
+        if device and device.get('device') == 'windows' and device.get('connected'):
+            return True
+        hwnd_window = getattr(device_manager, 'hwnd_window', None)
+        capture_method = getattr(device_manager, 'capture_method', None)
+        try:
+            return bool(hwnd_window and hwnd_window.exists and capture_method
+                        and callable(getattr(capture_method, 'connected', None))
+                        and capture_method.connected())
+        except Exception:
+            return False
+
+    def _wait_game_restart_after_update(self,
+                                        time_out=GAME_UPDATE_RESTART_TIMEOUT,
+                                        poll_interval=GAME_UPDATE_RESTART_POLL_INTERVAL):
+        """等待更新弹窗触发的自动重启，返回 True 表示不应再手动启动游戏。"""
+        device_manager = getattr(og, 'device_manager', None)
+        device = device_manager.get_preferred_device() if device_manager else None
+        if not device or device.get('device') != 'windows':
+            return False
+
+        initial_hwnd = device.get('real_hwnd')
+        saw_disconnect = False
+        deadline = time.monotonic() + time_out
+        while time.monotonic() < deadline:
+            try:
+                device_manager.do_refresh(True)
+            except Exception as error:
+                logger.debug(f'refresh during game update restart failed: {error}')
+            if not self._game_window_connected():
+                saw_disconnect = True
+            else:
+                current = device_manager.get_preferred_device() or {}
+                restarted = (saw_disconnect
+                             or bool(initial_hwnd and current.get('real_hwnd') != initial_hwnd))
+                if restarted:
+                    self.log_info(self.tr('Game restarted after update; skipping duplicate launch'))
+                    return True
+            self.sleep(poll_interval)
+
+        # 窗口还没回来但游戏进程仍在，也是自动重启还没结束；此时再启动只会
+        # 多出一份进程。交给调用方继续等登录界面，而不是兜底 launch。
+        if self._game_client_process_running():
+            self.log_warning(self.tr('Game process is still restarting; skipping duplicate launch'))
+            return True
+        self.log_warning(self.tr('Game did not restart after update; launching it manually'))
+        return False
+
     def handle_game_update_restart(self, texts=None):
         """处理启动阶段「更新完成，游戏即将重启」弹窗。
 
@@ -1054,14 +1157,14 @@ class BaseWWTask(BaseTask):
             # OCR may miss the button while the dialog is still rendering;
             # fall back to its center instead of clicking an empty list.
             self.click(0.62, 0.62, after_sleep=2)
-        # The game may already be restarting (device still reports connected),
-        # so start_device() may be a no-op; callers keep polling and will pick
-        # up the fresh login screen once the restart finishes.
-        try:
-            result = self.start_device()
-            self.log_info(self.tr('start_device end {result}').format(result=result))
-        except Exception as error:
-            self.log_warning(self.tr('start_device after update failed: {error}').format(error=error))
+        # 确认按钮会让游戏/启动器自行重启。先等窗口回来；只有确认没有游戏
+        # 进程时才手动 start_device()，避免更新重启与手动启动叠成两份进程。
+        if not self._wait_game_restart_after_update():
+            try:
+                result = self.start_device()
+                self.log_info(self.tr('start_device end {result}').format(result=result))
+            except Exception as error:
+                self.log_warning(self.tr('start_device after update failed: {error}').format(error=error))
         return True
 
     def wait_login(self):
