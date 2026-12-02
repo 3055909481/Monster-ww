@@ -49,8 +49,23 @@ class SimulationTask(DomainTask):
         selection = config.get('Material Selection', 'Shell Credit')
         region = config.get('Region Selection', '瑾珑·梦州')
 
+        from src.task.routine import RoutineCatalog as catalog
+
         def teleport_once():
-            self.teleport_into_domain(selection, region)
+            # 配置地区优先，其余按目录顺序；关闭开关时基类只会尝试第一个，
+            # 因此原有行为完全不变。
+            regions = catalog.simulation_regions()
+            candidates = [(f'{region} / {selection}',
+                           lambda: self.teleport_into_domain(selection, region))]
+            for r in regions:
+                if r == region:
+                    continue
+                candidates.append((
+                    f'{r} / {selection}',
+                    lambda selected=r: self.teleport_into_domain(selection, selected),
+                ))
+            self.teleport_into_domain_with_fallback(
+                candidates, f'{region} / {selection}')
 
         self.farm_domain_with_recovery_loop(must_use, teleport_once, max_runs=max_runs)
 

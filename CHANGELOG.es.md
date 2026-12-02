@@ -2,6 +2,10 @@
 
 El historial comienza en v3.0.0.
 
+## v1.1.25 (2026-12-02)
+
+- Se añadió el interruptor "Fallback Domain Region If Not Found" (desactivado por defecto): cuando la mazmorra de Simulación/Forja no se encuentra en la región elegida (por ejemplo, mapa sin desbloquear), el bot prueba el mismo material/tipo de arma en las demás regiones y solo omite el paso si no encuentra ninguna.
+
 ## v1.1.24 (2026-12-02)
 
 - Corrección de las tareas programadas que heredaban el flujo/servidor de la tarea anterior: las opciones temporales se limpian al abrir el diálogo y se consumen una sola vez al generar el XML, evitando que la tarea de las 21:30 ejecute silenciosamente el flujo "国服清体力" anterior con el servidor 国服.

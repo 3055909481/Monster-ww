@@ -17,6 +17,7 @@ from Mon.task.exceptions import WaitFailedException
 
 from src.task.BaseCombatTask import BaseCombatTask
 from src.task.BaseWWTask import LOGIN_TEXTS
+from src.task.DomainTask import DomainNotFoundException
 from src.task.MouseResetTask import MouseResetTask
 from src.task.RoutineTask import RoutineTask, plan_options_for as routine_plan_options
 from src.task.WWOneTimeTask import WWOneTimeTask
@@ -436,6 +437,13 @@ class CustomFlowTask(WWOneTimeTask, BaseCombatTask):
             except TaskDisabledException:
                 entry['status'] = 'pending'  # 用户主动停止，不算失败
                 raise
+            except DomainNotFoundException as error:
+                # 副本在所有地区都不可用：按跳过继续后续步骤，不截图不报错。
+                entry['status'] = 'skipped'
+                entry['error'] = str(error)
+                self.results.append((label, 'skipped', str(error)))
+                self.log_warning(self.tr('Step "{step}" domain unavailable, skipped').format(step=label))
+                continue
             except Exception as error:
                 entry['status'] = 'failed'
                 entry['error'] = str(error)

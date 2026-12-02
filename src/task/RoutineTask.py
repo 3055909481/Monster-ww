@@ -17,6 +17,7 @@ from Mon.task.exceptions import WaitFailedException
 from src.task.BaseWWTask import LOGIN_TEXTS
 from src.task.BaseCombatTask import BaseCombatTask
 from src.task.DailyTask import DailyTask
+from src.task.DomainTask import DomainNotFoundException
 from src.task.FarmEchoTask import FarmEchoTask
 from src.task.ForgeryTask import ForgeryTask
 from src.task.SimulationTask import SimulationTask
@@ -420,6 +421,17 @@ class RoutineTask(WWOneTimeTask, BaseCombatTask):
                 if entry is not None:
                     entry['status'] = 'pending'
                 raise
+            except DomainNotFoundException as error:
+                # 所有地区的同类副本都不可用（多为地图未解锁）：跳过本步，
+                # 继续流水线后续步骤，不计为失败也不中断任务。
+                self.results.append((entry_id, 'skipped', str(error)))
+                if entry is not None:
+                    entry['status'] = 'skipped'
+                    entry['error'] = str(error)
+                self._record_daily_step(entry_id, item['params'], 'skipped')
+                self.log_warning(self.tr('步骤「{id}」副本不可用，已跳过：{error}').format(
+                    id=entry_id, error=error))
+                continue
             except Exception as error:
                 self.results.append((entry_id, 'failed', str(error)))
                 if entry is not None:

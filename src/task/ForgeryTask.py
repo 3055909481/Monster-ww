@@ -43,7 +43,32 @@ class ForgeryTask(DomainTask):
         serial = config.get('Which Forgery Challenge to Farm', 1)
 
         def teleport_once():
-            self.teleport_into_domain(serial, daily)
+            # 凝素领域按 F2 序号配置：序号 = 地区 * 5 + 武器类型。
+            # 回退时保持武器类型不变、只换地区。候选第一项必须原样使用配置
+            # 序号，保证开关关闭时行为与原来完全一致。
+            from src.task.routine import RoutineCatalog as catalog
+            regions = catalog.forgery_regions()
+            region_names = [region['name'] for region in regions]
+            per_region = self.total_number // len(regions) if regions else 0
+            primary_index = (serial - 1) // per_region if per_region else 0
+            weapon_order = regions[primary_index].get('weapon_order', []) if \
+                0 <= primary_index < len(regions) else []
+            weapon_index = (serial - 1) % per_region if per_region else 0
+            weapon = weapon_order[weapon_index] if 0 <= weapon_index < len(weapon_order) else ''
+            candidates = [(f'#{serial} {weapon}'.strip(),
+                           lambda: self.teleport_into_domain(serial, daily))]
+            # 其它地区按目录里的武器顺序取同类型副本。
+            for name in region_names:
+                if 0 <= primary_index < len(region_names) and name == region_names[primary_index]:
+                    continue
+                candidate_serial = catalog.forgery_serial(name, weapon) if weapon else None
+                if candidate_serial:
+                    candidates.append((
+                        f'{name} · {weapon}',
+                        lambda number=candidate_serial: self.teleport_into_domain(number, daily),
+                    ))
+            self.teleport_into_domain_with_fallback(
+                candidates, f'#{serial} {weapon}'.strip())
 
         self.farm_domain_with_recovery_loop(must_use, teleport_once, max_runs=max_runs)
 

@@ -2,6 +2,10 @@
 
 Release history starts at v3.0.0.
 
+## v1.1.25 (2026-12-02)
+
+- Added an optional "Fallback Domain Region If Not Found" switch (default off): when a Simulation/Forgery dungeon is missing in the selected region (e.g. its map is locked), the bot tries the same material/weapon type in every other region in catalog order, and skips the step only when none of them can be entered.
+
 ## v1.1.24 (2026-12-02)
 
 - Fixed scheduled tasks inheriting the previous task's flow/server: schedule extras are reset when a dialog opens and consumed once when XML is generated, so a 21:30 task can no longer silently run the earlier "国服清体力" flow with "国服" server.

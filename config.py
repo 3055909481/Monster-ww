@@ -284,6 +284,18 @@ _basic_desc.update({
     'Exit Realm on Death': '开启后：刷副本/日常时角色阵亡，若身处副本则先退出副本，再到大世界找传送锚点复活；关闭则沿用原地/信标复活',
 })
 
+# 副本地区回退：所选地区的模拟/凝素副本找不到时（例如地图未解锁），
+# 自动尝试其它地区的同材料/同武器副本；默认关闭以保持原有行为。
+_DOMAIN_FALLBACK_KEYS = {
+    'Fallback Domain Region If Not Found': False,
+}
+basic_config_option.default_config.update(_DOMAIN_FALLBACK_KEYS)
+for _k in _DOMAIN_FALLBACK_KEYS:
+    _basic_type[_k] = {'group': 'Tasks'}
+_basic_desc.update({
+    'Fallback Domain Region If Not Found': '开启后，模拟领域/凝素领域在所选地区找不到副本（如地图未解锁）时，自动尝试其它地区的同材料/同武器副本；全部找不到才跳过该步骤继续下一步。默认关闭，原行为不变',
+})
+
 # 客户端服选择与路径：放在 Game 分组，紧邻「Auto Start Game When App Starts」。
 # 留空则沿用原有的「最近运行 → 注册表」自动探测，老用户无需改动即可保持原行为。
 _SERVER_OPTION_KEYS = (SERVER_KEY, *SERVER_PATH_KEYS.values())

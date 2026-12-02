@@ -1,7 +1,7 @@
 import re
 
 
-from Mon import Logger
+from Mon import Logger, TaskDisabledException
 from Mon.task.exceptions import CannotFindException
 from src.task.BaseCombatTask import (
     BaseCombatTask, NotInCombatException, CharDeadException, ClaimRewardException,
@@ -10,6 +10,12 @@ from src.task.WWOneTimeTask import WWOneTimeTask
 
 logger = Logger.get_logger(__name__)
 
+DOMAIN_FALLBACK_KEY = 'Fallback Domain Region If Not Found'
+
+
+class DomainNotFoundException(Exception):
+    """配置的副本在所有备选地区都不可用（例如地图未解锁）。"""
+
 
 class DomainTask(WWOneTimeTask, BaseCombatTask):
 
@@ -17,6 +23,53 @@ class DomainTask(WWOneTimeTask, BaseCombatTask):
         super().__init__(*args, **kwargs)
         self.teleport_timeout = 100
         self.stamina_once = 0
+
+    # 「找不到副本」的底层异常文案（中英）。只有这类异常才触发地区回退；
+    # 其它错误（体力、OCR、战斗等）照常抛出，避免掩盖真实故障。
+    DOMAIN_NOT_FOUND_MARKERS = (
+        "can't find boss_proceed", "找不到前往挑战按钮",
+        "challenge: not in world after", "Index out of range", "索引超出范围",
+    )
+
+    @classmethod
+    def _is_domain_not_found(cls, error):
+        if isinstance(error, DomainNotFoundException):
+            return True
+        text = str(error)
+        return any(marker in text for marker in cls.DOMAIN_NOT_FOUND_MARKERS)
+
+    def teleport_into_domain_with_fallback(self, candidates, label):
+        """依次尝试候选副本；开关关闭时只尝试第一个，保持原有行为。
+
+        candidates: [(地区/副本名, callable)]，callable 负责传送进该副本。
+        找到副本后返回候选名；全部找不到抛 DomainNotFoundException，
+        让上层流水线按“跳过”处理并继续下一步。
+        """
+        config = getattr(self, 'config', None)
+        enabled = bool(config.get(DOMAIN_FALLBACK_KEY, False)) if config else False
+        attempts = list(candidates) if enabled else candidates[:1]
+        errors = []
+        for index, (name, attempt) in enumerate(attempts):
+            try:
+                attempt()
+                if index:
+                    self.log_info(self.tr('Domain fallback: using {name} for {label}').format(
+                        name=name, label=label), notify=True)
+                return name
+            except Exception as error:
+                if not enabled or not self._is_domain_not_found(error):
+                    raise
+                errors.append(f'{name}: {error}')
+                self.log_warning(self.tr('Domain {name} unavailable ({error}), try another region').format(
+                    name=name, error=error))
+                # 失败可能停在书页/队伍页，先回主界面再尝试下一个候选
+                try:
+                    self.make_sure_in_world()
+                except Exception:
+                    pass
+        raise DomainNotFoundException(self.tr(
+            'Domain {label} not found in any region: {errors}').format(
+            label=label, errors='; '.join(errors)))
 
     def revive_action(self):
         """副本内死亡恢复：关闭弹窗 → 退出副本 → 传最近传送点回血。"""
