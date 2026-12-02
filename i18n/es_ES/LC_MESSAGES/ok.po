@@ -2158,3 +2158,7 @@ msgstr ""
 msgid "Edit account order, enabled accounts, tasks and task settings."
 msgstr ""
 "Edita el orden de las cuentas, su activación, las tareas y sus ajustes."
+
+#: src/task/DailyTask.py
+msgid "Cultivation Target requires Simplified Chinese; farming Tacet Suppression instead."
+msgstr "El Objetivo de mejora requiere chino simplificado; se usará Supresión Tácita en su lugar."

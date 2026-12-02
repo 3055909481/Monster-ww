@@ -2,6 +2,16 @@
 
 Release history starts at v3.0.0.
 
+## v1.1.19 (2026-12-02)
+
+- Daily tasks now fall back to Tacet Suppression when Cultivation Target is unavailable in non-Simplified-Chinese game locales.
+- Daily activity above 100 is no longer clamped, so Echo box top-up and reward checks stay correct on over-completed days.
+- Monthly card detection now ignores mail-screen false matches.
+- Quest dialog skipping and combat cleanup no longer interfere with the revive confirmation prompt; persistent revive popups now trigger proper recovery.
+- Open-world echo farming resumes at the boss after revival, without spending extra rounds or aborting when teleport-to-boss is disabled.
+- Multi-account login opens the account panel from the title screen once and ignores the build-string star when detecting the account dropdown.
+- Bundled framework is pinned to Mon-script 3.0.17-mon1, matching the rebranded fork tag.
+
 ## v3.8.2 (2026-11-21)
 
 - Upgraded the bundled framework to Mon-script 3.0.7-mon1 (ok-script 3.0.7) and switched OCR from PP-OCRv5 to PP-OCRv6.
