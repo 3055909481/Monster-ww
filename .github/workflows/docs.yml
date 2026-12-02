@@ -29,6 +29,8 @@ concurrency:
 
 jobs:
   build:
+    outputs:
+      pages_ready: ${{ steps.pages.outcome == 'success' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
@@ -37,22 +39,25 @@ jobs:
           python-version: "3.12"
           cache: pip
           cache-dependency-path: pyproject.toml
+      # The workflow token cannot create a Pages site via the API when the
+      # repository has never enabled Pages. Keep the build green and skip
+      # deployment in that case; mkdocs build still validates the docs.
       - name: Configure GitHub Pages
+        id: pages
+        continue-on-error: true
         uses: actions/configure-pages@v6
-        with:
-          enablement: true
       - name: Install documentation dependencies
         run: |
           python -m pip install "mkdocs-material>=9.5,<10"
           python -m pip install --no-deps ".[docs]"
       - run: mkdocs build --strict
-      - if: github.event_name != 'pull_request'
+      - if: github.event_name != 'pull_request' && steps.pages.outcome == 'success'
         uses: actions/upload-pages-artifact@v5
         with:
           path: site
 
   deploy:
-    if: github.event_name != 'pull_request'
+    if: github.event_name != 'pull_request' && needs.build.outputs.pages_ready == 'true'
     needs: build
     runs-on: ubuntu-latest
     environment:
