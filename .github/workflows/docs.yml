@@ -39,6 +39,8 @@ jobs:
           cache-dependency-path: pyproject.toml
       - name: Configure GitHub Pages
         uses: actions/configure-pages@v6
+        with:
+          enablement: true
       - name: Install documentation dependencies
         run: |
           python -m pip install "mkdocs-material>=9.5,<10"
