@@ -2,6 +2,19 @@
 
 Release history starts at v3.0.0.
 
+## v1.1.31 (2026-12-03)
+
+- Fixed the v1.1.30 build failure: after the update-restart retry refactor, launcher login-gate handling moved to `_login_target_account`, while a source-guard test still checked its old location in `_login_step`, failing the offline and portable builds. The guard now follows the new method; no functional change.
+
+## v1.1.30 (2026-12-03)
+
+- Refined the update-restart login fix: if the client restarts into the game world and the feature-code association confirms the current account is the target account, the account switch is skipped entirely. Only when the account cannot be identified, or it is a different account, does the client return to the login screen to reselect.
+- Fixed auto combat turning itself off: an unhandled runtime error in a trigger task made the executor disable it, which persists the switch as off. Auto combat now logs the error, resets its combat state and keeps the user's switch setting.
+
+## v1.1.29 (2026-12-03)
+
+- Fixed login when a game update restarts the client mid-login: the stale login view is discarded (detected from the update dialog or a changed login window), then the flow re-runs "select directly from the account box if present, otherwise go through switch-account" before confirming any account. If the restart auto-logs into the world, the client is taken back to the login screen instead of being accepted; repeated restarts are retried with a bounded count and reported explicitly rather than treated as a login failure.
+
 ## v1.1.28 (2026-12-03)
 
 - Added the same "Start AK Accelerator" / "Stop AK Accelerator" steps to Custom Task Flows. Place them anywhere around start/login/run-task steps to control acceleration per flow; each step can be limited to Global, CN, or any server. The server chosen by a flow's start-game/login step takes priority, and a running acceleration is never started twice.
