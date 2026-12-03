@@ -2,6 +2,10 @@
 
 El historial comienza en v3.0.0.
 
+## v1.1.31 (2026-12-03)
+
+- Se corrigió el error de compilación de v1.1.30: tras la refactorización de reintentos tras una actualización, el manejo de la pantalla de acceso del lanzador se movió a `_login_target_account`, pero una prueba de guarda de código seguía comprobando su ubicación anterior en `_login_step`, lo que hacía fallar las compilaciones sin conexión y portátil. La prueba ahora apunta al método nuevo; no hay cambios funcionales.
+
 ## v1.1.30 (2026-12-03)
 
 - Se ajustó la corrección de inicio de sesión tras una actualización: si el cliente reinicia y entra directamente al mundo y la asociación por código de función confirma que la cuenta actual es la cuenta objetivo, se omite el cambio de cuenta y se continúa con las tareas. Solo si no se puede identificar la cuenta o es otra distinta se vuelve a la pantalla de acceso para seleccionarla de nuevo.

@@ -79,7 +79,9 @@ class TestLauncherLoginGate(unittest.TestCase):
         self.assertIn('^\\s*(登入|登录)\\s*$', pattern_src)
 
     def test_login_step_waits_for_combo(self):
-        src = _src('_login_step')
+        # 更新重启重试重构后，账号框判定与 gate 推进统一在
+        # _login_target_account 内完成，_login_step 只负责前置状态收敛。
+        src = _src('_login_target_account')
         self.assertIn('_handle_launcher_login_gate()', src)
         self.assertIn('_login_combo()', src)
         self.assertIn('time_out=120', src)

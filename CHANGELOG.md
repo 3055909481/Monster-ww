@@ -2,6 +2,10 @@
 
 Release history starts at v3.0.0.
 
+## v1.1.31 (2026-12-03)
+
+- Fixed the v1.1.30 build failure: after the update-restart retry refactor, launcher login-gate handling moved to `_login_target_account`, while a source-guard test still checked its old location in `_login_step`, failing the offline and portable builds. The guard now follows the new method; no functional change.
+
 ## v1.1.30 (2026-12-03)
 
 - Refined the update-restart login fix: if the client restarts into the game world and the feature-code association confirms the current account is the target account, the account switch is skipped entirely. Only when the account cannot be identified, or it is a different account, does the client return to the login screen to reselect.
