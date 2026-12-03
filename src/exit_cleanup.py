@@ -26,6 +26,12 @@ def stop_all_manual_tasks():
     - process exit stops their scheduling and must not erase the user's
     preference to have them auto-enabled next time.
     """
+    # 若国际服任务启用了 AK 自动加速且仍在进行，先干净地停止加速并退出 AK。
+    try:
+        from src.ak_accel_patch import stop_now as stop_ak_accel
+        stop_ak_accel()
+    except Exception as error:
+        logger.warning('AK accel exit cleanup failed: %s', error)
     try:
         from Mon import og
         executor = getattr(og, 'executor', None) or getattr(

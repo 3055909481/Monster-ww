@@ -76,6 +76,14 @@ if __name__ == '__main__':
     except Exception:
         pass
 
+    # 国际服任务自动 AK 加速：任务前加速、任务后停止加速+计时+退出 AK。
+    # 默认关闭，需在 Basic Options 打开 Auto Accelerate Global Server with AK。
+    try:
+        from src.ak_accel_patch import install as install_ak_accel_patch
+        install_ak_accel_patch()
+    except Exception:
+        pass
+
     # 退出时停掉所有手动任务，避免脚本残留到程序关闭之后
     try:
         from src.exit_cleanup import install as install_exit_cleanup

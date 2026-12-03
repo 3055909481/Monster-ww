@@ -204,6 +204,33 @@ def configured_client_path(server=None):
     return None
 
 
+AK_ACCEL_KEY = 'Auto Accelerate Global Server with AK'
+AK_EXE_KEY = 'AK Accelerator Path'
+
+
+def ak_accel_enabled():
+    """国际服任务是否启用 AK 自动加速；未配置/异常一律返回 False。"""
+    try:
+        from Mon import og
+        return bool(og.global_config.get_config('Basic Options').get(AK_ACCEL_KEY, False))
+    except Exception:
+        return False
+
+
+def ak_exe_path():
+    """AK.exe 配置路径；未配置或文件不存在时返回空串（由模块用默认位置兜底）。"""
+    try:
+        from Mon import og
+        value = og.global_config.get_config('Basic Options').get(AK_EXE_KEY, '')
+        if isinstance(value, str) and value.strip():
+            path = Path(os.path.expandvars(value.strip().strip('"')))
+            if path.is_file():
+                return str(path)
+    except Exception:
+        pass
+    return ''
+
+
 def calculate_pc_exe_path(running_path=None):
     # An explicit per-server path always wins: it is the whole point of the
     # dual-client config. Fall back to auto-detection only when unset/missing.
@@ -322,6 +349,21 @@ for _k in _EXTRA_CLIENT_OPTION_KEYS:
     _basic_type[_k] = {'group': 'Game'}
 _basic_desc.update({
     'Close Extra Wuthering Waves Clients': '开启后，任务启动前自动关闭非本任务所选服务器的其他鸣潮客户端，避免多客户端残留导致截图捕获选错窗口；默认关闭，且未配置目标客户端路径时不会关闭任何客户端',
+})
+
+# 国际服自动加速：开启后，运行国际服任务前用 AK 加速器一键加速鸣潮国际服，
+# 任务结束后停止加速并退出 AK 客户端。默认关闭以保持原行为。
+_AK_ACCEL_OPTION_KEYS = {
+    'Auto Accelerate Global Server with AK': False,
+    'AK Accelerator Path': '',
+}
+basic_config_option.default_config.update(_AK_ACCEL_OPTION_KEYS)
+for _k in _AK_ACCEL_OPTION_KEYS:
+    _basic_type[_k] = {'group': 'Game', 'type': 'file_selector', 'selector_type': 'file'} \
+        if _k == 'AK Accelerator Path' else {'group': 'Game'}
+_basic_desc.update({
+    'Auto Accelerate Global Server with AK': '开启后，运行国际服任务时自动用 AK 加速器一键加速鸣潮国际服（gameid 4642），任务结束后停止加速、停止计时并退出 AK；失败只记日志不影响任务。默认关闭',
+    'AK Accelerator Path': 'AK 加速器 AK.exe 完整路径；留空则使用默认安装位置 D:\\Program Files\\AKPlatform\\AK.exe',
 })
 
 key_config_option = ConfigOption('Game Hotkey', {

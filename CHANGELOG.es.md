@@ -2,6 +2,10 @@
 
 El historial comienza en v3.0.0.
 
+## v1.1.26 (2026-12-03)
+
+- Se añadió el interruptor "Auto Accelerate Global Server with AK" (desactivado por defecto): al ejecutar una tarea del servidor global, el bot inicia automáticamente el acelerador AK y acelera Wuthering Waves Global con un clic mediante el protocolo `ak://-oneaccel` (gameid 4642); al terminar la tarea, detiene la aceleración y el temporizador y cierra AK. Los fallos solo se registran en el log y nunca interrumpen la tarea.
+
 ## v1.1.25 (2026-12-02)
 
 - Se añadió el interruptor "Fallback Domain Region If Not Found" (desactivado por defecto): cuando la mazmorra de Simulación/Forja no se encuentra en la región elegida (por ejemplo, mapa sin desbloquear), el bot prueba el mismo material/tipo de arma en las demás regiones y solo omite el paso si no encuentra ninguna.

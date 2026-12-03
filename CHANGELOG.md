@@ -2,6 +2,10 @@
 
 Release history starts at v3.0.0.
 
+## v1.1.26 (2026-12-03)
+
+- Added an optional "Auto Accelerate Global Server with AK" switch (default off): when running a global-server task, the bot auto-starts AK accelerator and one-click accelerates Wuthering Waves Global (gameid 4642) via the `ak://-oneaccel` protocol; on task end it stops acceleration and timing, then exits AK. Failures are logged only and never interrupt the task.
+
 ## v1.1.25 (2026-12-02)
 
 - Added an optional "Fallback Domain Region If Not Found" switch (default off): when a Simulation/Forgery dungeon is missing in the selected region (e.g. its map is locked), the bot tries the same material/weapon type in every other region in catalog order, and skips the step only when none of them can be entered.
