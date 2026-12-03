@@ -37,6 +37,7 @@ from src.task.WWOneTimeTask import WWOneTimeTask
 from src.task.account.MultiAccountConfigStore import account_key_from_ocr, display_account
 from src.task.account.RuntimeTaskConfig import account_task_config
 from src.task.routine import RoutineCatalog as catalog
+from src.task.routine.AKStep import AK_START, AK_STOP, resolve_server, run_ak_step
 from src.task.routine.RoutinePlans import (
     DEFAULT_PLAN_NAME, EDIT_PLANS, ENTRIES_BY_ID, NIGHTMARE_MODE_ALL, PLAN_SELECTOR,
     USE_ECHO_BOX_KEY, RoutinePlanAccountStore, RoutinePlanStore, describe_params,
@@ -482,6 +483,13 @@ class RoutineTask(WWOneTimeTask, BaseCombatTask):
             except Exception:
                 pass
 
+    def _ak_control_step(self, entry_id, params):
+        """在流水线指定位置显式启动/停止 AK；服务器不匹配或失败都不阻断。"""
+        folder = getattr(self.executor, 'config_folder', None)
+        server = resolve_server(folder, getattr(self, 'plan_name', ''))
+        run_ak_step(entry_id, params, server=server,
+                    log_info=self.log_info, log_warning=self.log_warning)
+
     def _run_entry_impl(self, entry_id, params):
         params = deepcopy(params)
         self.log_info(self.tr('执行流水线步骤：{id} {params}').format(id=entry_id, params=params))
@@ -552,6 +560,8 @@ class RoutineTask(WWOneTimeTask, BaseCombatTask):
                 guide_config[key] = bool(params.get(key, default))
             with account_task_config(guide, guide_config):
                 guide.run()
+        elif entry_id in (AK_START, AK_STOP):
+            self._ak_control_step(entry_id, params)
         else:
             raise ValueError(self.tr('未知流水线步骤：{id}').format(id=entry_id))
         self.ensure_main()

@@ -109,6 +109,10 @@ class AKAccelerator:
         """
         try:
             self._apply_overrides(ak_exe, log_info, log_warning)
+            if self._accel_started:
+                # 全局自动开关与流水线显式步骤可能同时启用；已加速时不重复触发协议。
+                self._info('AK 已加速鸣潮国际服，跳过重复启动')
+                return True
             if not os.path.isfile(self.ak_exe):
                 self._warn('AK 加速器未找到：{}；跳过自动加速（请检查 AK 路径配置）'.format(
                     self.ak_exe))

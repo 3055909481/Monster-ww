@@ -19,6 +19,9 @@ from datetime import date
 from pathlib import Path
 
 from src.task.routine import RoutineCatalog as catalog
+from src.task.routine.AKStep import (
+    AK_SERVER_ANY, AK_SERVER_GLOBAL, AK_SERVER_OPTIONS, AK_SERVER_KEY,
+)
 
 DEFAULT_PLAN_NAME = '默认'
 PLAN_SELECTOR = 'Routine Plan'
@@ -251,6 +254,18 @@ def _build_entries():
                       '补凝素领域': {}, '补讨伐强敌': {}, '补战歌重奏': {}},
                      description='读成长目标与材料缺口，自动安排要刷的副本。',
                      icon='tasks'),
+        RoutineEntry('ak_start', '启动 AK 加速器', '工具',
+                     {AK_SERVER_KEY: AK_SERVER_GLOBAL},
+                     {AK_SERVER_KEY: '仅在该服务器执行加速；选「不限服务器」时总是启动。'},
+                     {AK_SERVER_KEY: {'type': 'drop_down', 'options': list(AK_SERVER_OPTIONS)}},
+                     description='用 AK 一键协议加速鸣潮国际服（gameid 4642）；失败只记日志，不影响后续步骤。',
+                     icon='bolt'),
+        RoutineEntry('ak_stop', '停止 AK 加速器', '工具',
+                     {AK_SERVER_KEY: AK_SERVER_GLOBAL},
+                     {AK_SERVER_KEY: '仅在该服务器执行停止；选「不限服务器」时总是停止。'},
+                     {AK_SERVER_KEY: {'type': 'drop_down', 'options': list(AK_SERVER_OPTIONS)}},
+                     description='停止 AK 加速与计时并退出 AK 客户端；可放在计划末尾，失败只记日志。',
+                     icon='stop'),
     ]
     return entries
 

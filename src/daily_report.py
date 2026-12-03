@@ -54,6 +54,8 @@ ENTRY_META = {
     'boss_challenge': ('讨伐强敌', 60, ('贝币', '声骸')),
     'weekly_boss': ('战歌重奏', 60, ('星声', '技能材料')),
     'training_guide': ('培养目标自动补齐', 0, ()),
+    'ak_start': ('启动 AK 加速器', 0, ()),
+    'ak_stop': ('停止 AK 加速器', 0, ()),
 }
 
 # Standalone task class -> (display name, stamina per run, reward categories).

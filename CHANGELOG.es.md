@@ -2,6 +2,10 @@
 
 El historial comienza en v3.0.0.
 
+## v1.1.27 (2026-12-03)
+
+- Se añadieron dos pasos opcionales al plan de rutina diaria: "Iniciar AK Accelerator" y "Detener AK Accelerator". Colócalos en cualquier punto del plan para decidir cuándo acelerar Wuthering Waves Global (gameid 4642) y cuándo detener la aceleración y la temporización y cerrar AK. Cada paso puede limitarse al servidor global, al chino o a cualquier servidor; los fallos solo se registran y no interrumpen el plan. El interruptor global de aceleración automática sigue igual y no se inicia dos veces una aceleración ya activa.
+
 ## v1.1.26 (2026-12-03)
 
 - Se añadió el interruptor "Auto Accelerate Global Server with AK" (desactivado por defecto): al ejecutar una tarea del servidor global, el bot inicia automáticamente el acelerador AK y acelera Wuthering Waves Global con un clic mediante el protocolo `ak://-oneaccel` (gameid 4642); al terminar la tarea, detiene la aceleración y el temporizador y cierra AK. Los fallos solo se registran en el log y nunca interrumpen la tarea.
