@@ -16,10 +16,15 @@ from src.task.routine.AKStep import (
     AK_SERVER_ANY, AK_SERVER_GLOBAL, AK_SERVER_KEY, AK_SERVER_OPTIONS,
     AK_START, AK_STOP, resolve_server, run_ak_step, server_matches,
 )
+from src.task.routine.FlowSteps import (
+    ENTRIES_BY_ID as FLOW_ENTRIES_BY_ID, default_items as flow_default_items,
+    normalize_items as normalize_flow_items,
+)
 from src.task.routine.RoutinePlans import ENTRIES_BY_ID
 
 ROOT = Path(__file__).resolve().parents[1]
 ROUTINE_SOURCE = (ROOT / 'src' / 'task' / 'RoutineTask.py').read_text(encoding='utf-8')
+FLOW_SOURCE = (ROOT / 'src' / 'task' / 'CustomFlowTask.py').read_text(encoding='utf-8')
 
 
 class TestRoutineAKRegistry(unittest.TestCase):
@@ -66,6 +71,15 @@ class TestAKServerCondition(unittest.TestCase):
         fake.current_account = lambda: None
         with patch.dict(sys.modules, {'src.schedule_runtime': fake}):
             self.assertEqual(resolve_server(), '国际服')
+
+    def test_flow_selected_server_wins(self):
+        """任务流里 start_game 选的服务器比定时任务/账号绑定更权威。"""
+        fake = types.ModuleType('src.schedule_runtime')
+        fake.scheduled_server = lambda: '国服'
+        fake.scheduled_account = lambda: None
+        fake.current_account = lambda: None
+        with patch.dict(sys.modules, {'src.schedule_runtime': fake}):
+            self.assertEqual(resolve_server(preferred='国际服'), '国际服')
 
 
 class TestAKStepRuntime(unittest.TestCase):
@@ -173,6 +187,40 @@ class TestRoutineWiring(unittest.TestCase):
         self.assertIn("elif entry_id in (AK_START, AK_STOP):", ROUTINE_SOURCE)
         self.assertIn('self._ak_control_step(entry_id, params)', ROUTINE_SOURCE)
         self.assertIn('run_ak_step(entry_id, params, server=server,', ROUTINE_SOURCE)
+
+
+class TestCustomFlowAKRegistry(unittest.TestCase):
+    def test_both_steps_are_available_in_flow_editor(self):
+        for entry_id in (AK_START, AK_STOP):
+            with self.subTest(entry_id=entry_id):
+                entry = FLOW_ENTRIES_BY_ID[entry_id]
+                self.assertEqual(entry.default_config[AK_SERVER_KEY], AK_SERVER_GLOBAL)
+                self.assertEqual(set(entry.config_type[AK_SERVER_KEY]['options']),
+                                 set(AK_SERVER_OPTIONS))
+                self.assertTrue(entry.description.endswith('。'))
+                self.assertEqual(set(entry.config_description), set(entry.default_config))
+
+    def test_normalize_keeps_server_condition(self):
+        items = normalize_flow_items([
+            {'id': AK_START, 'params': {AK_SERVER_KEY: AK_SERVER_ANY}},
+            {'id': AK_STOP, 'params': {'不存在': 'x'}},
+        ])
+        self.assertEqual(items[0]['params'][AK_SERVER_KEY], AK_SERVER_ANY)
+        self.assertEqual(items[1]['params'][AK_SERVER_KEY], AK_SERVER_GLOBAL)
+
+    def test_default_flow_is_unchanged(self):
+        ids = [item['id'] for item in flow_default_items()]
+        self.assertNotIn(AK_START, ids)
+        self.assertNotIn(AK_STOP, ids)
+
+
+class TestCustomFlowWiring(unittest.TestCase):
+    def test_flow_dispatches_both_steps(self):
+        self.assertIn('from src.task.routine.AKStep import', FLOW_SOURCE)
+        self.assertIn("elif step_id in (AK_START, AK_STOP):", FLOW_SOURCE)
+        self.assertIn('self._ak_flow_step(step_id, params)', FLOW_SOURCE)
+        self.assertIn('resolve_server(folder, preferred=', FLOW_SOURCE)
+        self.assertIn('run_ak_step(step_id, params, server=server,', FLOW_SOURCE)
 
 
 if __name__ == '__main__':

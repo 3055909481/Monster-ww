@@ -25,6 +25,7 @@ from src.task.account.MultiAccountConfigStore import (
     MultiAccountConfigStore, account_key_from_ocr, display_account,
 )
 from src.task.account.RuntimeTaskConfig import isolated_task_configs
+from src.task.routine.AKStep import AK_START, AK_STOP, resolve_server, run_ak_step
 from src.task.routine.FlowSteps import (
     DEFAULT_FLOW_NAME, EDIT_FLOWS, ENTRIES_BY_ID, FLOW_SELECTOR,
     ROUTINE_PLAN_KEY, ROUTINE_TASK_NAME, SERVER_CN, SERVER_FOLLOW, SERVER_GLOBAL,
@@ -483,12 +484,21 @@ class CustomFlowTask(WWOneTimeTask, BaseCombatTask):
             self._run_task_step(params)
         elif step_id == 'wait_stamina':
             self._wait_stamina_step(params)
+        elif step_id in (AK_START, AK_STOP):
+            self._ak_flow_step(step_id, params)
         elif step_id == 'exit_game':
             self._stop_client()
         elif step_id == 'exit_app':
             self._exit_app_step()
         else:
             raise ValueError(self.tr('未知任务流步骤：{step}').format(step=step_id))
+
+    def _ak_flow_step(self, step_id, params):
+        """在任务流指定位置启停 AK；流程内已选的服务器优先于账号/全局配置。"""
+        folder = getattr(self.executor, 'config_folder', None)
+        server = resolve_server(folder, preferred=getattr(self, 'current_server', None))
+        run_ak_step(step_id, params, server=server,
+                    log_info=self.log_info, log_warning=self.log_warning)
 
     def _wait_stamina_step(self, params):
         """Wait for natural stamina recovery, capped by today's 240 allowance.

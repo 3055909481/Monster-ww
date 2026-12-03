@@ -20,6 +20,10 @@ from copy import deepcopy
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from src.task.routine.AKStep import (
+    AK_SERVER_ANY, AK_SERVER_GLOBAL, AK_SERVER_KEY, AK_SERVER_OPTIONS,
+)
+
 DEFAULT_FLOW_NAME = '默认流程'
 FLOW_SELECTOR = 'Custom Flow'
 EDIT_FLOWS = 'Configure Custom Flows'
@@ -131,6 +135,22 @@ ENTRIES = [
          '单次消耗': {'min': 0, 'max': 240}},
         description='等到体力恢复到目标值再继续；按凌晨 4 点结算，每天最多等待 240 点自然恢复。',
         icon='timer',
+    ),
+    FlowEntry(
+        'ak_start', '启动 AK 加速器',
+        {AK_SERVER_KEY: AK_SERVER_GLOBAL},
+        {AK_SERVER_KEY: '仅在该服务器执行加速；选「不限服务器」时总是启动。'},
+        {AK_SERVER_KEY: {'type': 'drop_down', 'options': list(AK_SERVER_OPTIONS)}},
+        description='用 AK 一键协议加速鸣潮国际服（gameid 4642）；失败只记日志，不影响后续步骤。',
+        icon='bolt',
+    ),
+    FlowEntry(
+        'ak_stop', '停止 AK 加速器',
+        {AK_SERVER_KEY: AK_SERVER_GLOBAL},
+        {AK_SERVER_KEY: '仅在该服务器执行停止；选「不限服务器」时总是停止。'},
+        {AK_SERVER_KEY: {'type': 'drop_down', 'options': list(AK_SERVER_OPTIONS)}},
+        description='停止 AK 加速与计时并退出 AK 客户端；可放在任务流末尾，失败只记日志。',
+        icon='stop',
     ),
     FlowEntry(
         'exit_game', '退出游戏',

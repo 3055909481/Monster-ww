@@ -25,7 +25,7 @@ class TestFlowCatalog(unittest.TestCase):
         self.assertEqual(
             [entry.task_id for entry in ENTRIES],
             ['start_game', 'login', 'switch_account', 'run_task',
-             'wait_stamina', 'exit_game', 'exit_app'],
+             'wait_stamina', 'ak_start', 'ak_stop', 'exit_game', 'exit_app'],
         )
         self.assertEqual(set(ENTRIES_BY_ID), {entry.task_id for entry in ENTRIES})
 

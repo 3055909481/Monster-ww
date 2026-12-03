@@ -2,6 +2,10 @@
 
 El historial comienza en v3.0.0.
 
+## v1.1.28 (2026-12-03)
+
+- Se añadieron los mismos pasos "Iniciar AK Accelerator" y "Detener AK Accelerator" a los flujos personalizados. Colócalos en cualquier punto entre iniciar sesión, iniciar el juego y ejecutar tareas para controlar la aceleración de cada flujo; cada paso puede limitarse al servidor global, al chino o a cualquier servidor. El servidor elegido en el flujo tiene prioridad y una aceleración ya activa no se inicia dos veces.
+
 ## v1.1.27 (2026-12-03)
 
 - Se añadieron dos pasos opcionales al plan de rutina diaria: "Iniciar AK Accelerator" y "Detener AK Accelerator". Colócalos en cualquier punto del plan para decidir cuándo acelerar Wuthering Waves Global (gameid 4642) y cuándo detener la aceleración y la temporización y cerrar AK. Cada paso puede limitarse al servidor global, al chino o a cualquier servidor; los fallos solo se registran y no interrumpen el plan. El interruptor global de aceleración automática sigue igual y no se inicia dos veces una aceleración ya activa.

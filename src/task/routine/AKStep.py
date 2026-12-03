@@ -31,8 +31,10 @@ def server_matches(params, server):
     return wanted == server
 
 
-def resolve_server(config_folder=None, plan_name=None):
-    """推断当前账号所属服务器，优先级与AK全局开关一致：定时任务 > 账号绑定 > 全局配置。"""
+def resolve_server(config_folder=None, plan_name=None, preferred=None):
+    """推断当前账号所属服务器：当前流程服务器 > 定时任务 > 账号绑定 > 全局配置。"""
+    if preferred in (SERVER_CN, SERVER_GLOBAL):
+        return preferred
     try:
         from src.schedule_runtime import scheduled_server
         value = scheduled_server()
