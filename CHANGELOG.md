@@ -2,6 +2,10 @@
 
 Release history starts at v3.0.0.
 
+## v1.1.33 (2026-12-03)
+
+- Fixed the v1.1.32 build failure: the resource-recovery guard test called `inspect.getsource` on classes loaded from compiled `.pyd` modules, where source is unavailable. It now reads the retained source file and extracts the class definition with AST, so offline and portable builds pass again. No functional change.
+
 ## v1.1.32 (2026-12-03)
 
 - Detect the in-game "resource verification failed, restart to repair" dialog: confirm it, wait for the launcher to repair and restart the game (never force-launch or kill it), verify the target account by feature code, then retry the interrupted flow/routine step once.

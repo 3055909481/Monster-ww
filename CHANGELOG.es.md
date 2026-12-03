@@ -2,6 +2,10 @@
 
 El historial comienza en v3.0.0.
 
+## v1.1.33 (2026-12-03)
+
+- Se corrigió el error de compilación de v1.1.32: la prueba de guarda de recuperación de recursos llamaba a `inspect.getsource` sobre clases cargadas desde módulos `.pyd` compilados, que no conservan el código fuente. Ahora lee el archivo fuente conservado y extrae la definición de la clase con AST, de modo que las compilaciones sin conexión y portátil vuelven a pasar. Sin cambios funcionales.
+
 ## v1.1.32 (2026-12-03)
 
 - Detect the in-game "resource verification failed, restart to repair" dialog: confirm it, wait for the launcher to repair and restart the game (never force-launch or kill it), verify the target account by feature code, then retry the interrupted step once.

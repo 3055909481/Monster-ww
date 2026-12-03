@@ -1,6 +1,6 @@
 """资源校验失败弹窗检测、修复重启恢复与续跑的守卫测试。"""
 
-import inspect
+import ast
 import unittest
 from pathlib import Path
 
@@ -12,8 +12,25 @@ from src.task.RoutineTask import RoutineTask
 ROOT = Path(__file__).resolve().parents[1]
 
 
+SOURCE_PATHS = {
+    BaseWWTask.__name__: 'src/task/BaseWWTask.py',
+    CustomFlowTask.__name__: 'src/task/CustomFlowTask.py',
+    RoutineTask.__name__: 'src/task/RoutineTask.py',
+}
+
+
 def _source(cls):
-    return inspect.getsource(cls)
+    """从源文件读取类定义。
+
+    编译构建会把运行时模块打成 pyd，inspect.getsource 在这些模块上会抛出
+    OSError: source code not available。这里改为读取随仓库保留的源文件，
+    并用 AST 截取类定义，守卫范围与 inspect.getsource 一致。
+    """
+    source = (ROOT / SOURCE_PATHS[cls.__name__]).read_text(encoding='utf-8')
+    tree = ast.parse(source)
+    node = next(n for n in tree.body
+                if isinstance(n, ast.ClassDef) and n.name == cls.__name__)
+    return ast.get_source_segment(source, node)
 
 
 class TestResourceVerifyRecovery(unittest.TestCase):
