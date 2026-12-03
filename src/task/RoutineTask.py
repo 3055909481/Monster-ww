@@ -14,7 +14,9 @@ import win32api
 from Mon import Logger, PostMessageInteraction, TaskDisabledException
 from Mon.task.exceptions import WaitFailedException
 
-from src.task.BaseWWTask import LOGIN_TEXTS
+from src.task.BaseWWTask import (
+    LOGIN_TEXTS, LOGIN_UPDATE_RESTART_RETRIES, LoginRestartedException,
+)
 from src.task.BaseCombatTask import BaseCombatTask
 from src.task.DailyTask import DailyTask
 from src.task.DomainTask import DomainNotFoundException
@@ -177,6 +179,22 @@ class RoutineTask(WWOneTimeTask, BaseCombatTask):
         return max(boxes, key=lambda box: box.y + box.height / 2) if boxes else None
 
     def _select_target_account(self, account_key):
+        def ensure_no_restart():
+            if self.check_update_restart_during_login():
+                raise LoginRestartedException(
+                    self.tr('Game restarted during account selection'))
+
+        def not_found():
+            # 更新重启会让旧账号列表失效；这种情况交给重试流程重选，
+            # 不能直接判登录失败（否则任务流会继续跑在错误账号上）。
+            if getattr(self, '_login_restart_detected', False):
+                return LoginRestartedException(
+                    self.tr('Game restarted during account selection'))
+            return WaitFailedException(
+                self.tr('Account {account} not found in the login list').format(
+                    account=display_account(account_key)))
+
+        ensure_no_restart()
         combo = self._login_combo()
         if combo:
             items = combo_items(combo)
@@ -185,34 +203,48 @@ class RoutineTask(WWOneTimeTask, BaseCombatTask):
             if matches and select_combo_item(combo, matches[-1]):
                 self.sleep(1)
                 if account_key_from_ocr(combo_selected_item(combo)) == account_key:
+                    ensure_no_restart()
                     return
-            raise WaitFailedException(
-                self.tr('Account {account} not found in the login list').format(
-                    account=display_account(account_key)))
+            raise not_found()
         # OCR fallback for accounts that do not expose a native ComboBox.
         previous = getattr(self, '_ocr_account_selection', False)
         try:
             self._ocr_account_selection = True
             for attempt in range(5):
                 self.sleep(1)
+                ensure_no_restart()
                 box = self._at_login_screen()
                 if box is None:
                     continue
                 self.click(box, after_sleep=2)
                 self.sleep(1)
+                ensure_no_restart()
                 matches = [b for b in self.ocr()
                            if account_key_from_ocr(b.name) == account_key]
                 if matches:
                     self.click(max(matches, key=lambda b: b.y + b.height / 2), after_sleep=2)
                     self.sleep(1)
+                    ensure_no_restart()
                     return
-            raise WaitFailedException(
-                self.tr('Account {account} not found in the login list').format(
-                    account=display_account(account_key)))
+            raise not_found()
         finally:
             self._ocr_account_selection = previous
 
     def _login_target_account(self, account_key):
+        """选号遇到更新重启时重新选号，不把界面失效误判为登录失败。"""
+        for attempt in range(LOGIN_UPDATE_RESTART_RETRIES):
+            try:
+                self._login_target_account_once(account_key)
+                return
+            except LoginRestartedException as error:
+                if attempt + 1 >= LOGIN_UPDATE_RESTART_RETRIES:
+                    raise WaitFailedException(self.tr(
+                        'Account selection was interrupted by a restart {count} times'
+                    ).format(count=LOGIN_UPDATE_RESTART_RETRIES)) from error
+                self.log_warning(self.tr('{error}; waiting for restart and selecting again').format(error=error))
+                self.recover_login_after_update()
+
+    def _login_target_account_once(self, account_key):
         was_enabled = False
         mouse_reset = self.executor.get_task_by_class(MouseResetTask)
         if mouse_reset:

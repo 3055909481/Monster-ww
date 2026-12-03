@@ -16,7 +16,9 @@ from Mon import Config as _Config, Logger, PostMessageInteraction, TaskDisabledE
 from Mon.task.exceptions import WaitFailedException
 
 from src.task.BaseCombatTask import BaseCombatTask
-from src.task.BaseWWTask import LOGIN_TEXTS
+from src.task.BaseWWTask import (
+    LOGIN_TEXTS, LOGIN_UPDATE_RESTART_RETRIES, LoginRestartedException,
+)
 from src.task.DomainTask import DomainNotFoundException
 from src.task.MouseResetTask import MouseResetTask
 from src.task.RoutineTask import RoutineTask, plan_options_for as routine_plan_options
@@ -180,9 +182,31 @@ class CustomFlowTask(WWOneTimeTask, BaseCombatTask):
     def _login_target_account(self, account_key):
         self.log_info(self.tr('Logging in: {account}').format(
             account=display_account(account_key)))
-        RoutineTask._login_target_account(self, account_key)
-        # 登录成功后自动学习"特征码 -> 账号"，以后在游戏内即可直接反查当前账号。
-        self._learn_feature_code(account_key)
+        for attempt in range(LOGIN_UPDATE_RESTART_RETRIES):
+            try:
+                # 更新重启后当前界面已作废，先等新客户端起来，再重新判定。
+                if getattr(self, '_login_restart_detected', False):
+                    self.recover_login_after_update()
+                # 有原生账号选择框就直接选；没有就走启动器
+                # 「账号 -> 确认登出 -> 登入」切换账号流程把框调出来。
+                if not self._login_combo():
+                    self.wait_until(
+                        lambda: bool(self._login_combo()) or self._handle_launcher_login_gate(),
+                        time_out=120, settle_time=2, raise_if_not_found=False)
+                # 框里只有记忆账号时点「切换账号」，直到目标账号可见。
+                self._ensure_account_list_visible(account_key)
+                RoutineTask._login_target_account(self, account_key)
+                # 登录成功后自动学习"特征码 -> 账号"，以后在游戏内即可直接反查当前账号。
+                self._learn_feature_code(account_key)
+                return
+            except LoginRestartedException as error:
+                if attempt + 1 >= LOGIN_UPDATE_RESTART_RETRIES:
+                    raise WaitFailedException(self.tr(
+                        'Account selection was interrupted by a restart {count} times'
+                    ).format(count=LOGIN_UPDATE_RESTART_RETRIES)) from error
+                self.log_warning(self.tr('{error}; restarting the account selection flow').format(
+                    error=error))
+                self.recover_login_after_update()
 
     def _read_feature_code(self):
         """读取客户端右下角"特征码: NNN"；失败返回 None（静默降级）。"""
@@ -240,6 +264,11 @@ class CustomFlowTask(WWOneTimeTask, BaseCombatTask):
         from src.Labels import Labels
         from src.task.MultiAccountDailyTask import combo_items
 
+        # 刚经历更新重启：当前看到的可能是上一个进程的残留界面，
+        # 不在上面点切换账号，交给登录步骤重选流程处理。
+        if self.check_update_restart_during_login():
+            return
+
         # 1) 原生 ComboBox：目标账号已在列表中就无需切换
         combo = self._login_combo()
         if combo:
@@ -271,6 +300,8 @@ class CustomFlowTask(WWOneTimeTask, BaseCombatTask):
     def _account_list_contains(self, account_key):
         """当前界面是否已能看到目标账号（ComboBox 或 OCR 账号文字）。"""
         from src.task.MultiAccountDailyTask import combo_items
+        if self.check_update_restart_during_login():
+            return False
         combo = self._login_combo()
         if combo and any(account_key_from_ocr(t) == account_key for t in combo_items(combo)):
             return True
@@ -361,7 +392,7 @@ class CustomFlowTask(WWOneTimeTask, BaseCombatTask):
             # A hot update may pop "更新完成，游戏即将重启" during launch. Handle
             # it (confirm + re-launch), then keep waiting for the login screen;
             # otherwise this wait times out and the login step fails.
-            if self.handle_game_update_restart(texts):
+            if self.check_update_restart_during_login(texts):
                 return False
             if self._login_combo() or self.find_boxes(texts, LOGIN_TEXTS):
                 return True
@@ -595,7 +626,7 @@ class CustomFlowTask(WWOneTimeTask, BaseCombatTask):
         """
         try:
             texts = self.ocr()
-            if self.handle_game_update_restart(texts):
+            if self.check_update_restart_during_login(texts):
                 # Hot-update restart dialog: confirm it, then wait for the
                 # restarted client to reach login/world before deciding state.
                 self._wait_for_login_or_main()
@@ -634,6 +665,9 @@ class CustomFlowTask(WWOneTimeTask, BaseCombatTask):
         国服/国际服菜单位置不同, 每一步都先用 OCR 文本框中心定位, 再用模板/坐标兜底。
         """
         texts = self.ocr()
+        # 更新重启期间界面随时会被换掉：本轮不点任何按钮，直接让外层继续等。
+        if self.check_update_restart_during_login(texts):
+            return True
         # ① 登出确认弹窗: 点「确认登出」(弹窗右侧按钮)。
         if self.find_boxes(texts, match=self._LOGOUT_CONFIRM_TEXT):
             self.log_info(self.tr('Confirming logout of remembered account'))
@@ -714,16 +748,8 @@ class CustomFlowTask(WWOneTimeTask, BaseCombatTask):
                 self.ensure_main(time_out=180)
                 self._switch_to_login()
 
-        # 启动器可能停在「记住账号」的直达页(点击连接)，此时没有账号选择框。
-        # 反复执行登出->点登入，直到原生登录框出现，否则下面选账号必然失败。
-        if not self._login_combo():
-            self.wait_until(
-                lambda: bool(self._login_combo()) or self._handle_launcher_login_gate(),
-                time_out=120, settle_time=2, raise_if_not_found=False)
-        # 客户端可能停在"上次登录账号"的直达界面（没有账号选择列表），
-        # 先点「切换账号」把列表调出来，再选目标账号。
-        self._ensure_account_list_visible(account_key)
-        # state == 'login': select the account directly.
+        # 账号框判定与更新重启重试统一在 _login_target_account 内完成，
+        # 保证重启后能把「有框直接选 / 无框走切换账号」整套流程重走一遍。
         self._login_target_account(account_key)
 
     def _run_task_step(self, params):

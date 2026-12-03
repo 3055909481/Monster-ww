@@ -62,12 +62,12 @@ class TestGameUpdateRestart(unittest.TestCase):
 
     def test_custom_flow_launch_wait_uses_handler(self):
         src = _method_src(FLOW_SRC, FLOW_TREE, '_wait_for_login_or_main')
-        self.assertIn('handle_game_update_restart(texts)', src)
+        self.assertIn('check_update_restart_during_login(texts)', src)
         self.assertIn('return False', src)  # keep waiting after confirming
 
     def test_custom_flow_game_state_uses_handler(self):
         src = _method_src(FLOW_SRC, FLOW_TREE, '_game_state')
-        self.assertIn('handle_game_update_restart(texts)', src)
+        self.assertIn('check_update_restart_during_login(texts)', src)
         self.assertIn('_wait_for_login_or_main()', src)  # wait for restart
 
     def test_handler_does_not_launch_when_game_restarts_itself(self):

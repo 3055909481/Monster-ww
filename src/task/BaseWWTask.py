@@ -10,6 +10,7 @@ import numpy as np
 
 from Mon import BaseTask, Logger, find_boxes_by_name, og, find_color_rectangles, mask_white, Box
 from Mon import CannotFindException
+from Mon.task.exceptions import WaitFailedException
 import cv2
 
 from src.Labels import Labels
@@ -30,6 +31,13 @@ CLOUD_RELOGIN_TIMEOUT = 600
 # 否则更新程序拉起的客户端会被再启动一份。
 GAME_UPDATE_RESTART_TIMEOUT = 120
 GAME_UPDATE_RESTART_POLL_INTERVAL = 2
+# 更新重启后允许重新走「账号框 / 切换账号」判定的次数；
+# 避免界面一直异常时无限重试，也避免一次偶发重启就判登录失败。
+LOGIN_UPDATE_RESTART_RETRIES = 3
+
+
+class LoginRestartedException(Exception):
+    """登录过程中游戏因更新重启，当前账号列表已失效，必须重新选号。"""
 
 
 def _cloud_mode(task):
@@ -1166,6 +1174,70 @@ class BaseWWTask(BaseTask):
             except Exception as error:
                 self.log_warning(self.tr('start_device after update failed: {error}').format(error=error))
         return True
+
+    def check_update_restart_during_login(self, texts=None):
+        """登录/选号阶段检测更新弹窗，返回本次是否正在处理更新。
+
+        与 ``handle_game_update_restart`` 共用 ``_update_restart_pending``：
+        只有真正看见更新弹窗才置 ``_login_restart_detected``，让选号逻辑
+        作废当前界面。重启后尚未消失的旧弹窗不会造成无限重试。
+        更新弹窗也可能被 OCR 漏掉，此时用登录窗口句柄变化识别客户端重启。
+        """
+        try:
+            window = getattr(self, 'hwnd', None)
+            current_hwnd = getattr(window, 'hwnd', None) if window is not None else None
+        except Exception:
+            current_hwnd = None
+        previous_hwnd = getattr(self, '_login_window_hwnd', None)
+        if current_hwnd and previous_hwnd and current_hwnd != previous_hwnd:
+            self._login_restart_detected = True
+        if current_hwnd:
+            self._login_window_hwnd = current_hwnd
+        try:
+            if texts is None:
+                texts = self.ocr()
+            detected = bool(self.handle_game_update_restart(texts))
+        except Exception as error:
+            logger.debug(f'update restart check during login failed: {error}')
+            detected = False
+        if detected:
+            self._login_restart_detected = True
+        return detected
+
+    def recover_login_after_update(self, time_out=180):
+        """更新重启后重新等待登录界面，不确认任何账号。
+
+        如果客户端用记住账号自动进了大世界，先退回登录页；接下来仍由调用方
+        按「有账号选择框直接选目标账号，没有就走切换账号流程」重新选号。
+        """
+        self._login_restart_detected = False
+        self.logged_in = False
+        self.log_info(self.tr('Game restarted during login; reselecting the target account'))
+        deadline = time.monotonic() + time_out
+        while time.monotonic() < deadline:
+            try:
+                texts = self.ocr()
+            except Exception:
+                texts = []
+            if self.check_update_restart_during_login(texts):
+                self.sleep(2)
+                continue
+            try:
+                if self.in_team_and_world():
+                    self.ensure_main(time_out=60)
+                    if hasattr(self, '_switch_to_login'):
+                        self._switch_to_login()
+                    continue
+            except Exception as error:
+                logger.debug(f'world check after update restart failed: {error}')
+            combo = self._login_combo() if hasattr(self, '_login_combo') else None
+            if combo or self.find_boxes(texts, match=LOGIN_TEXTS):
+                # 新客户端已回到登录页：解除旧弹窗的防重复标记，
+                # 后续若再次更新仍能正常确认并重新选号。
+                self._update_restart_pending = False
+                return
+            self.sleep(2)
+        raise WaitFailedException(self.tr('Timed out waiting for the login screen after update restart.'))
 
     def wait_login(self):
         self.login_screen_visible = False

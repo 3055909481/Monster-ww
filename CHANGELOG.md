@@ -2,6 +2,10 @@
 
 Release history starts at v3.0.0.
 
+## v1.1.29 (2026-12-03)
+
+- Fixed login when a game update restarts the client mid-login: the stale login view is discarded (detected from the update dialog or a changed login window), then the flow re-runs "select directly from the account box if present, otherwise go through switch-account" before confirming any account. If the restart auto-logs into the world, the client is taken back to the login screen instead of being accepted; repeated restarts are retried with a bounded count and reported explicitly rather than treated as a login failure.
+
 ## v1.1.28 (2026-12-03)
 
 - Added the same "Start AK Accelerator" / "Stop AK Accelerator" steps to Custom Task Flows. Place them anywhere around start/login/run-task steps to control acceleration per flow; each step can be limited to Global, CN, or any server. The server chosen by a flow's start-game/login step takes priority, and a running acceleration is never started twice.

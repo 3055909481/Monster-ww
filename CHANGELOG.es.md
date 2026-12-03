@@ -2,6 +2,10 @@
 
 El historial comienza en v3.0.0.
 
+## v1.1.29 (2026-12-03)
+
+- Se corrigió la selección de cuenta cuando una actualización reinicia el juego durante el inicio de sesión: se descarta la pantalla obsoleta (detectando el diálogo de actualización o un cambio de ventana de acceso) y se repite la regla "elegir directamente si existe el selector de cuentas; si no, cambiar de cuenta" antes de confirmar cualquier acceso. Si el reinicio entra automáticamente al mundo, se vuelve a la pantalla de acceso en lugar de aceptar la cuenta recordada. Los reinicios repetidos se reintentan un número limitado de veces y se informan explícitamente, en vez de tratarlos como un error de acceso.
+
 ## v1.1.28 (2026-12-03)
 
 - Se añadieron los mismos pasos "Iniciar AK Accelerator" y "Detener AK Accelerator" a los flujos personalizados. Colócalos en cualquier punto entre iniciar sesión, iniciar el juego y ejecutar tareas para controlar la aceleración de cada flujo; cada paso puede limitarse al servidor global, al chino o a cualquier servidor. El servidor elegido en el flujo tiene prioridad y una aceleración ya activa no se inicia dos veces.

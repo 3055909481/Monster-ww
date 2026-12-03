@@ -396,7 +396,7 @@ class TestFlowSteps(unittest.TestCase):
         # 登录成功后学习
         login = self.source.index('def _login_target_account(self, account_key):')
         self.assertIn('self._learn_feature_code(account_key)',
-                      self.source[login:login + 400])
+                      self.source[login:login + 1600])
         # 每步开始时反查并写入 info 供 UI 显示
         self.assertIn("self.info_set('当前账号', display_account(account))", self.source)
 
@@ -404,10 +404,11 @@ class TestFlowSteps(unittest.TestCase):
         """登录前必须先确保账号列表可见，否则会卡在"上次登录账号"直达页。"""
         self.assertIn('def _ensure_account_list_visible(self, account_key):', self.source)
         self.assertIn('Labels.switch_account', self.source)
-        # 登录步骤在选账号前调用该方法
-        login_pos = self.source.index('def _login_step(')
-        ensure_pos = self.source.index('self._ensure_account_list_visible(account_key)')
-        target_pos = self.source.index('self._login_target_account(account_key)', login_pos)
+        # 选号入口在调用 RoutineTask 登录前先判定账号框；更新重启重试时也
+        # 会重走这一步，因此判定逻辑放在 _login_target_account 而不是 _login_step。
+        login_pos = self.source.index('def _login_target_account(self, account_key):')
+        ensure_pos = self.source.index('self._ensure_account_list_visible(account_key)', login_pos)
+        target_pos = self.source.index('RoutineTask._login_target_account(self, account_key)', login_pos)
         self.assertLess(login_pos, ensure_pos)
         self.assertLess(ensure_pos, target_pos)
         # 目标账号已在列表里就直接返回，避免每次都点切换账号
