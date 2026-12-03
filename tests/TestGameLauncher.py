@@ -36,12 +36,12 @@ class TestGameLauncher(unittest.TestCase):
         self.assertNotIn('Game Package', config.basic_config_option.default_config)
         self.assertNotIn('Game Package', config.basic_config_option.config_type)
 
-    def test_launch_arguments_default_to_hd(self):
+    def test_launch_arguments_default_to_no_bundle_argument(self):
         global_config = Mock()
         global_config.get_config.return_value = {}
         with patch.object(game_launcher, 'og', SimpleNamespace(global_config=global_config)), \
                 patch.object(game_launcher, 'alert_error') as alert:
-            self.assertEqual('-krqlv=hd', game_launcher.get_game_launch_arguments())
+            self.assertEqual('', game_launcher.get_game_launch_arguments())
         alert.assert_called_once_with(game_launcher.GAME_ASSETS_QUALITY_ERROR, tray=True)
         global_config.get_config.assert_not_called()
 
@@ -89,6 +89,14 @@ class TestGameLauncher(unittest.TestCase):
                 manifest_path.write_text(json.dumps({'bundles': bundles}), encoding='utf-8-sig')
                 self.assertEqual(expected, game_launcher.detect_game_package(self.game_exe))
 
+    def test_bundle_mismatch_during_update_returns_none(self):
+        """UI state and manifest disagree during a repair: never force -krqlv."""
+        self.write_state({'activeGameScope': {'gameIdentity': 'Aki', 'bundleName': 'HD'}})
+        (self.game_folder / 'launcherDownloadConfig.json').write_text(
+            json.dumps({'bundles': {'SD': {}}}), encoding='utf-8',
+        )
+        self.assertIsNone(game_launcher.detect_game_package(self.game_exe))
+
     def test_unreadable_state_falls_back_to_manifest(self):
         (self.game_folder / 'launcherDownloadConfig.json').write_text(
             '{"bundles": {"HD": {}}}', encoding='utf-8',
@@ -130,7 +138,7 @@ class TestGameLauncher(unittest.TestCase):
                 for package in ('uhd', 'invalid'):
                     global_config.get_config.return_value = {'Game Package': package}
                     alert.reset_mock()
-                    self.assertEqual('-krqlv=hd', game_launcher.get_game_launch_arguments())
+                    self.assertEqual('', game_launcher.get_game_launch_arguments())
                     alert.assert_called_once_with(game_launcher.GAME_ASSETS_QUALITY_ERROR, tray=True)
         global_config.get_config.assert_not_called()
 
@@ -148,7 +156,7 @@ class TestGameLauncher(unittest.TestCase):
                 app = SimpleNamespace(tr=translation.gettext)
                 with patch.object(game_launcher, 'og', SimpleNamespace(app=app)), \
                         patch.object(game_launcher, 'alert_error') as alert:
-                    self.assertEqual('-krqlv=hd', game_launcher.get_game_launch_arguments())
+                    self.assertEqual('', game_launcher.get_game_launch_arguments())
                 alert.assert_called_once_with(message, tray=True)
 
 

@@ -2,6 +2,14 @@
 
 El historial comienza en v3.0.0.
 
+## v1.1.32 (2026-12-03)
+
+- Detect the in-game "resource verification failed, restart to repair" dialog: confirm it, wait for the launcher to repair and restart the game (never force-launch or kill it), verify the target account by feature code, then retry the interrupted step once.
+- Add a foreground-focus guard that restores the game window before clicks/keys when an AK or update window steals focus; log both windows and save a desktop screenshot when recovery fails.
+- Add throttled diagnostics for empty/invalid frames, missing OCR frames, capture rebuilds and lost focus; screenshots go to `screenshots/diagnostics/`.
+- Remove script-side triggers for repeated resource checks: pass `-krqlv` only when the launcher UI state agrees with its download manifest (no guessed `hd` fallback), and close the game window gracefully before switching clients.
+- Limit OpenCV/OpenBLAS to one thread in CI tests to avoid intermittent native access violations.
+
 ## v1.1.31 (2026-12-03)
 
 - Se corrigió el error de compilación de v1.1.30: tras la refactorización de reintentos tras una actualización, el manejo de la pantalla de acceso del lanzador se movió a `_login_target_account`, pero una prueba de guarda de código seguía comprobando su ubicación anterior en `_login_step`, lo que hacía fallar las compilaciones sin conexión y portátil. La prueba ahora apunta al método nuevo; no hay cambios funcionales.

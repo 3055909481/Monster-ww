@@ -180,6 +180,8 @@ class CustomFlowTask(WWOneTimeTask, BaseCombatTask):
         return RoutineTask._select_target_account(self, account_key)
 
     def _login_target_account(self, account_key):
+        # 记录当前流程的目标账号：游戏中资源校验失败重启后，用它确认回到同一账号。
+        self._flow_account_key = account_key
         self.log_info(self.tr('Logging in: {account}').format(
             account=display_account(account_key)))
         for attempt in range(LOGIN_UPDATE_RESTART_RETRIES):
@@ -362,7 +364,7 @@ class CustomFlowTask(WWOneTimeTask, BaseCombatTask):
             if not same_client:
                 self.log_info(self.tr('Starting {server} client: {path}').format(
                     server=server, path=target_path))
-                device_manager.stop_hwnd()
+                self._graceful_stop_client()
                 self.sleep(3)
                 device_manager.do_refresh(True)
             else:
@@ -469,7 +471,7 @@ class CustomFlowTask(WWOneTimeTask, BaseCombatTask):
             entry['status'] = 'running'  # 原地更新，UI 下一秒即可看到执行中
             entry['error'] = ''
             try:
-                self._run_step(step_id, params)
+                self._run_step_with_restart_retry(step_id, params)
             except TaskDisabledException:
                 entry['status'] = 'pending'  # 用户主动停止，不算失败
                 raise
@@ -495,6 +497,28 @@ class CustomFlowTask(WWOneTimeTask, BaseCombatTask):
         succeeded = sum(status == 'success' for _, status, _ in self.results)
         self.log_info(self.tr('任务流完成：{success}/{total}').format(
             success=succeeded, total=total), notify=True)
+
+    def _run_step_with_restart_retry(self, step_id, params):
+        """步骤中途游戏因资源校验失败重启并恢复后，重跑一次该步骤。
+
+        恢复流程在 OCR 诊断里同步完成并设置 ``_resource_verify_recovered``；
+        这里只负责让被打断的步骤续跑，最多重试一次，避免反复重启死循环。
+        """
+        for attempt in range(2):
+            self._resource_verify_recovered = False
+            try:
+                self._run_step(step_id, params)
+            except TaskDisabledException:
+                raise
+            except Exception:
+                if self._resource_verify_recovered and attempt == 0:
+                    self.log_warning(self.tr('Step was interrupted by a game repair restart; retrying once'))
+                    continue
+                raise
+            if self._resource_verify_recovered and attempt == 0:
+                self.log_warning(self.tr('Step was interrupted by a game repair restart; retrying once'))
+                continue
+            return
 
     def _step_label(self, step_id, params):
         entry = ENTRIES_BY_ID.get(step_id)

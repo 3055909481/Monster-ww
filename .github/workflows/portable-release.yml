@@ -297,6 +297,12 @@ jobs:
           PYTHONIOENCODING: 'utf-8'
           PYTHONLEGACYWINDOWSSTDIO: 'utf-8'
           QT_QPA_PLATFORM: 'offscreen'
+          # OpenCV / OpenBLAS 多线程在 CI 的编译模块测试中偶发 access violation，
+          # 限制为单线程以避免 native 崩溃（不影响测试结果）。
+          OMP_NUM_THREADS: '1'
+          OPENBLAS_NUM_THREADS: '1'
+          MKL_NUM_THREADS: '1'
+          NUMEXPR_NUM_THREADS: '1'
           GITHUB_TOKEN: ''
           GH_TOKEN: ''
           ACTIONS_RUNTIME_TOKEN: ''

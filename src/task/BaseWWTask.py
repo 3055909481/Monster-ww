@@ -34,6 +34,17 @@ GAME_UPDATE_RESTART_POLL_INTERVAL = 2
 # 更新重启后允许重新走「账号框 / 切换账号」判定的次数；
 # 避免界面一直异常时无限重试，也避免一次偶发重启就判登录失败。
 LOGIN_UPDATE_RESTART_RETRIES = 3
+# 游戏中资源校验失败弹窗：「资源校验失败，点击确认将退出游戏，重新启动后自动进行修复」。
+# 确认后游戏会自行退出并交给启动器修复，脚本不应再手动拉起或强杀，否则修复会反复失败。
+RESOURCE_VERIFY_FAIL_TEXTS = [
+    re.compile("资源校验失败"),
+    re.compile("資源校驗失敗"),
+    re.compile("resource verification failed", re.IGNORECASE),
+]
+RESOURCE_VERIFY_CONFIRM_TEXTS = ["确认", "確認", "Confirm"]
+# 诊断节流：同类日志/截图至少间隔这么久再记一次，避免刷屏。
+DIAGNOSTIC_LOG_INTERVAL = 10
+DIAGNOSTIC_SHOT_INTERVAL = 30
 
 
 class LoginRestartedException(Exception):
@@ -72,6 +83,76 @@ class BaseWWTask(BaseTask):
         # 让执行器退出, 不被外层恢复循环接住反复重试(上游 ok-ww c0d097d0)。
         self.login_screen_visible = False
         self.scene: WWScene | None = None
+        self._resource_verify_pending = False
+        self._resource_verify_recovered = False
+        self._handling_resource_verify = False
+        self._in_resource_verify_check = False
+        self._resource_verify_last_check = 0
+        self._diag_last_log_time = 0
+        self._diag_last_shot_time = 0
+
+    # ------------------------------------------------------------ 诊断辅助
+    def _diag_log(self, message):
+        """节流诊断日志，避免捕获异常时刷屏。"""
+        now = time.monotonic()
+        if now - self._diag_last_log_time < DIAGNOSTIC_LOG_INTERVAL:
+            return
+        self._diag_last_log_time = now
+        try:
+            self.log_warning(message)
+        except Exception:
+            logger.warning(message)
+
+    def _diag_screenshot(self, tag, frame=None):
+        """把关键帧落盘，供下次复盘；失败静默，绝不影响任务。"""
+        now = time.monotonic()
+        if now - self._diag_last_shot_time < DIAGNOSTIC_SHOT_INTERVAL:
+            return
+        self._diag_last_shot_time = now
+        try:
+            if frame is None:
+                frame = self.executor.frame
+            if frame is None:
+                return
+            folder = os.path.join(os.getcwd(), 'screenshots', 'diagnostics')
+            os.makedirs(folder, exist_ok=True)
+            stamp = datetime.now().strftime('%Y%m%d_%H%M%S')
+            cv2.imwrite(os.path.join(folder, f'{tag}_{stamp}.png'), frame)
+        except Exception as error:
+            logger.debug(f'diagnostic screenshot {tag} failed: {error}')
+
+    def ocr(self, *args, **kwargs):
+        """OCR 包一层诊断：无效帧记录日志/截图，并识别资源校验失败弹窗。"""
+        frame = kwargs.get('frame')
+        result = super().ocr(*args, **kwargs)
+        try:
+            self._diagnose_ocr_frame(frame, result)
+            self._check_resource_verify_failure(result, frame=frame)
+        except Exception as error:
+            logger.debug(f'ocr diagnostics failed: {error}')
+        return result
+
+    def _diagnose_ocr_frame(self, frame, result):
+        now = time.monotonic()
+        if now - getattr(self, '_diag_last_frame_check', 0) < DIAGNOSTIC_LOG_INTERVAL:
+            return
+        self._diag_last_frame_check = now
+        if frame is None:
+            try:
+                frame = self.executor.frame
+            except Exception:
+                frame = None
+        if frame is None:
+            self._diag_log('OCR diagnostic: no frame available (capture restarting or game relaunching)')
+            self._diag_screenshot('ocr_no_frame')
+            return
+        try:
+            mean = float(np.mean(frame))
+            if frame.size == 0 or mean < 3:
+                self._diag_log(f'OCR diagnostic: suspicious frame shape={frame.shape} mean={mean:.2f}')
+                self._diag_screenshot('ocr_invalid_frame', frame=frame)
+        except Exception:
+            pass
 
     @property
     def logged_in(self):
@@ -1266,6 +1347,143 @@ class BaseWWTask(BaseTask):
                 return False
             self.sleep(2)
         raise WaitFailedException(self.tr('Timed out waiting for the login screen after update restart.'))
+
+    def _graceful_stop_client(self):
+        """切服/重启前先请求游戏窗口自行退出，避免强杀打断资源修复。"""
+        device_manager = getattr(og, 'device_manager', None)
+        hwnd_window = getattr(device_manager, 'hwnd_window', None) if device_manager else None
+        hwnd = getattr(hwnd_window, 'hwnd', None) if hwnd_window else None
+        if hwnd:
+            try:
+                import win32con
+                import win32gui
+
+                logger.info(f'graceful stop game window {hwnd}')
+                win32gui.PostMessage(hwnd, win32con.WM_CLOSE, 0, 0)
+                deadline = time.monotonic() + 15
+                while time.monotonic() < deadline:
+                    if not win32gui.IsWindow(hwnd):
+                        break
+                    self.sleep(1)
+            except Exception as error:
+                logger.debug(f'graceful stop failed: {error}')
+        if device_manager is not None:
+            device_manager.stop_hwnd()
+
+    # -------------------------------------------- 资源校验失败 / 自动修复重启
+    def _target_account_key(self):
+        """当前任务的目标账号 key，供游戏修复重启后确认仍是同一账号。"""
+        for name in ('_flow_account_key', 'account_key'):
+            value = getattr(self, name, None)
+            if value:
+                return value
+        try:
+            from src.schedule_runtime import current_account
+            return current_account() or None
+        except Exception:
+            return None
+
+    def _check_resource_verify_failure(self, texts=None, frame=None):
+        """在任意 OCR 结果里识别「资源校验失败」弹窗并处理。"""
+        if (self._resource_verify_pending or self._handling_resource_verify
+                or self._in_resource_verify_check):
+            return False
+        now = time.monotonic()
+        if now - self._resource_verify_last_check < 2:
+            return False
+        self._resource_verify_last_check = now
+        found = False
+        if texts:
+            try:
+                found = bool(self.find_boxes(texts, match=RESOURCE_VERIFY_FAIL_TEXTS))
+            except Exception:
+                found = False
+        if not found:
+            self._in_resource_verify_check = True
+            try:
+                check_frame = frame if frame is not None else self.executor.frame
+                if check_frame is not None:
+                    boxes = self.ocr(frame=check_frame, match=RESOURCE_VERIFY_FAIL_TEXTS,
+                                     log=getattr(self, 'debug', False))
+                    found = bool(boxes)
+            except Exception as error:
+                logger.debug(f'resource verify dialog check failed: {error}')
+                found = False
+            finally:
+                self._in_resource_verify_check = False
+        if found:
+            self._handle_resource_verify_failure()
+            return True
+        return False
+
+    def _wait_resource_verify_restart(self, exit_timeout=180, restart_timeout=600):
+        """等游戏自行退出、启动器修复、再拉起客户端，全程不手动 start_device。
+
+        手动补启动会和启动器修复进程叠在一起，是「修复完又校验失败」的常见
+        诱因，因此这里只等待并观察，不主动干预。
+        """
+        names = self._game_client_process_names()
+        if names:
+            deadline = time.monotonic() + exit_timeout
+            while time.monotonic() < deadline and self._game_client_process_running():
+                self.sleep(2)
+            if self._game_client_process_running():
+                self.log_warning(self.tr('Game is still running after confirming resource repair; waiting'))
+            deadline = time.monotonic() + restart_timeout
+            while time.monotonic() < deadline and not self._game_client_process_running():
+                self.sleep(3)
+        deadline = time.monotonic() + 180
+        while time.monotonic() < deadline:
+            try:
+                self.executor.device_manager.do_refresh(True)
+            except Exception as error:
+                logger.debug(f'refresh after resource repair failed: {error}')
+            if self._game_window_connected():
+                return True
+            # 修复后可能再弹一次热更新，照常确认但不要重复拉起游戏。
+            try:
+                self.check_update_restart_during_login()
+            except Exception as error:
+                logger.debug(f'update check after resource repair failed: {error}')
+            self.sleep(2)
+        self.log_warning(self.tr('Game window did not come back after resource repair'))
+        return False
+
+    def _handle_resource_verify_failure(self):
+        """确认弹窗 → 等启动器修复重启 → 回到目标账号，供上层重试当前步骤。"""
+        try:
+            self._handling_resource_verify = True
+            self._resource_verify_recovered = True
+            self._resource_verify_pending = True
+            self.logged_in = False
+            self.login_screen_visible = False
+            self.log_warning(self.tr(
+                'Resource verification failed; confirming to let the launcher repair and restart the game'))
+            self._diag_screenshot('resource_verify_failed')
+            try:
+                frame = self.executor.frame
+                confirm = self.ocr(frame=frame, match=RESOURCE_VERIFY_CONFIRM_TEXTS,
+                                   log=getattr(self, 'debug', False))
+                if confirm:
+                    self.click(confirm, after_sleep=2)
+                else:
+                    self.click(0.64, 0.65, after_sleep=2)
+            except Exception as error:
+                logger.debug(f'resource verify confirm click failed: {error}')
+                try:
+                    self.click(0.64, 0.65, after_sleep=2)
+                except Exception:
+                    pass
+            self._wait_resource_verify_restart()
+            account = self._target_account_key()
+            self.recover_login_after_update(account_key=account, time_out=300)
+            self._update_restart_pending = False
+            self.log_info(self.tr('Game repaired and restarted; continuing the same account task'))
+        except Exception as error:
+            self.log_warning(self.tr('Resource verification recovery failed: {error}').format(error=error))
+        finally:
+            self._resource_verify_pending = False
+            self._handling_resource_verify = False
 
     def wait_login(self):
         self.login_screen_visible = False

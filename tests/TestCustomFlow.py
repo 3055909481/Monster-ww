@@ -424,7 +424,7 @@ class TestFlowSteps(unittest.TestCase):
         self.assertIn("entry['status'] = 'success'", self.source)
         self.assertIn("entry['error'] = str(error)", self.source)  # 失败原因
         # running 必须在 _run_step 之前置位；失败/成功在之后
-        run_pos = self.source.index('self._run_step(step_id, params)')
+        run_pos = self.source.index('self._run_step_with_restart_retry(step_id, params)')
         self.assertLess(self.source.index("entry['status'] = 'running'"), run_pos)
         self.assertLess(run_pos, self.source.index("entry['status'] = 'success'"))
         self.assertIn('self._login_target_account(account_key)', self.source)

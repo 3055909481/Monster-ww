@@ -451,7 +451,7 @@ class RoutineTask(WWOneTimeTask, BaseCombatTask):
                 entry['error'] = ''
             self.info_set('当前步骤', f'{index}/{len(selected)} · {entry["label"] if entry else entry_id}')
             try:
-                self._run_entry(entry_id, item['params'])
+                self._run_entry_with_restart_retry(entry_id, item['params'])
             except TaskDisabledException:
                 if entry is not None:
                     entry['status'] = 'pending'
@@ -487,6 +487,24 @@ class RoutineTask(WWOneTimeTask, BaseCombatTask):
             success=sum(status == 'success' for _, status, _ in acted),
             total=len(acted),
             skipped=sum(status == 'skipped' for _, status, _ in self.results)), notify=True)
+
+    def _run_entry_with_restart_retry(self, entry_id, params):
+        """游戏资源校验失败重启并恢复后，重跑一次被打断的流水线步骤。"""
+        for attempt in range(2):
+            self._resource_verify_recovered = False
+            try:
+                self._run_entry(entry_id, params)
+            except TaskDisabledException:
+                raise
+            except Exception:
+                if getattr(self, '_resource_verify_recovered', False) and attempt == 0:
+                    self.log_warning(self.tr('Step was interrupted by a game repair restart; retrying once'))
+                    continue
+                raise
+            if getattr(self, '_resource_verify_recovered', False) and attempt == 0:
+                self.log_warning(self.tr('Step was interrupted by a game repair restart; retrying once'))
+                continue
+            return
 
     def _configure_stamina_wait(self, task, max_runs):
         """Tell a domain task whether to wait for stamina recovery when short.
