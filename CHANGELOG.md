@@ -2,6 +2,18 @@
 
 Release history starts at v3.0.0.
 
+## v1.1.33 (2026-12-03)
+
+- Fixed the v1.1.32 build failure: the resource-recovery guard test called `inspect.getsource` on classes loaded from compiled `.pyd` modules, where source is unavailable. It now reads the retained source file and extracts the class definition with AST, so offline and portable builds pass again. No functional change.
+
+## v1.1.32 (2026-12-03)
+
+- Detect the in-game "resource verification failed, restart to repair" dialog: confirm it, wait for the launcher to repair and restart the game (never force-launch or kill it), verify the target account by feature code, then retry the interrupted flow/routine step once.
+- Add a foreground-focus guard: restore the game window before clicks/keys when an AK or update window steals focus; log both windows and save a desktop screenshot if recovery fails.
+- Add throttled diagnostics for empty/invalid frames, missing OCR frames, capture rebuilds and lost focus; screenshots are written to `screenshots/diagnostics/`.
+- Remove two script-side triggers for repeated resource checks: pass `-krqlv` only when the launcher UI state agrees with its download manifest (no guessed `hd` fallback), and close the game window gracefully before switching clients.
+- Limit OpenCV/OpenBLAS to a single thread in CI tests to avoid intermittent native access violations.
+
 ## v1.1.31 (2026-12-03)
 
 - Fixed the v1.1.30 build failure: after the update-restart retry refactor, launcher login-gate handling moved to `_login_target_account`, while a source-guard test still checked its old location in `_login_step`, failing the offline and portable builds. The guard now follows the new method; no functional change.

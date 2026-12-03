@@ -76,6 +76,14 @@ if __name__ == '__main__':
     except Exception:
         pass
 
+    # 前台焦点守卫 + 捕获/OCR 诊断：AK 或更新弹窗抢焦点后自动切回游戏，
+    # 空帧/截图重建时落盘节流日志与截图，便于复盘异常现场。
+    try:
+        from src.runtime_diagnostics_patch import install as install_runtime_diagnostics_patch
+        install_runtime_diagnostics_patch()
+    except Exception:
+        pass
+
     # 国际服任务自动 AK 加速：任务前加速、任务后停止加速+计时+退出 AK。
     # 默认关闭，需在 Basic Options 打开 Auto Accelerate Global Server with AK。
     try:
