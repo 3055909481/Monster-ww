@@ -186,7 +186,9 @@ class CustomFlowTask(WWOneTimeTask, BaseCombatTask):
             try:
                 # 更新重启后当前界面已作废，先等新客户端起来，再重新判定。
                 if getattr(self, '_login_restart_detected', False):
-                    self.recover_login_after_update()
+                    if self.recover_login_after_update(account_key):
+                        self.info_set('当前账号', display_account(account_key))
+                        return
                 # 有原生账号选择框就直接选；没有就走启动器
                 # 「账号 -> 确认登出 -> 登入」切换账号流程把框调出来。
                 if not self._login_combo():
@@ -206,7 +208,9 @@ class CustomFlowTask(WWOneTimeTask, BaseCombatTask):
                     ).format(count=LOGIN_UPDATE_RESTART_RETRIES)) from error
                 self.log_warning(self.tr('{error}; restarting the account selection flow').format(
                     error=error))
-                self.recover_login_after_update()
+                if self.recover_login_after_update(account_key):
+                    self.info_set('当前账号', display_account(account_key))
+                    return
 
     def _read_feature_code(self):
         """读取客户端右下角"特征码: NNN"；失败返回 None（静默降级）。"""

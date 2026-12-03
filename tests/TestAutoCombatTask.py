@@ -1,4 +1,6 @@
+import ast
 import unittest
+from pathlib import Path
 from unittest.mock import Mock, patch
 
 from Mon import TaskDisabledException
@@ -8,7 +10,20 @@ from src.scene.WWScene import WWScene
 from src.task.AutoCombatTask import AutoCombatTask
 
 
+AUTO_COMBAT_SRC = Path('src/task/AutoCombatTask.py').read_text(encoding='utf-8')
+
+
 class TestAutoCombatTask(unittest.TestCase):
+    def test_runtime_error_does_not_persist_disable(self):
+        """运行期异常不能再把自动战斗开关写死为关闭。"""
+        tree = ast.parse(AUTO_COMBAT_SRC)
+        run = next(n for n in ast.walk(tree)
+                   if isinstance(n, ast.FunctionDef) and n.name == 'run')
+        source = ast.get_source_segment(AUTO_COMBAT_SRC, run)
+        self.assertIn('except TaskDisabledException:', source)
+        self.assertIn('except Exception as error:', source)
+        self.assertIn('return False', source)
+
     def setUp(self):
         self.scene = WWScene()
         self.executor = Mock(scene=self.scene, debug=False)
@@ -45,6 +60,13 @@ class TestAutoCombatTask(unittest.TestCase):
         self.assertEqual(self.task.cds, {})
         self.assertEqual(self.task.freeze_durations, [])
         self.assertFalse(self.scene.in_combat())
+
+    def test_capture_error_keeps_switch_enabled(self):
+        self.seed_combat()
+        self.task.run_auto_combat = Mock(side_effect=RuntimeError('no frame for 10 sec'))
+        self.assertFalse(self.task.run())
+        self.assertTrue(self.task.config['_enabled'])
+        self.assert_combat_cleared()
 
     def test_disable_during_rotation_cleans_up_and_propagates(self):
         old_char = self.seed_combat()

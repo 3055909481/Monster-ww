@@ -73,6 +73,14 @@ class AutoCombatTask(BaseCombatTask, TriggerTask):
         except TaskDisabledException:
             self.reset_auto_combat('auto combat disabled')
             raise
+        except Exception as error:
+            # 执行器对触发任务的任何异常都会调用 disable()，而 TriggerTask.disable
+            # 会把 config['_enabled'] 写盘为 False —— 用户没点开关，自动战斗却"自己关了"。
+            # 截图/捕获中断、OCR 或点击偶发异常都不该永久改掉用户设置：
+            # 记录日志、复位本轮战斗状态后返回，下一轮仍按原开关继续。
+            logger.error(f'auto combat run failed: {error}')
+            self.reset_auto_combat('auto combat error')
+            return False
 
     def run_auto_combat(self):
         self.warm_up_char_features()

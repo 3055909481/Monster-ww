@@ -44,6 +44,9 @@ class TestLoginRestartWiring(unittest.TestCase):
         self.assertIn('in_team_and_world()', recover)
         self.assertIn('_switch_to_login()', recover)
         self.assertIn('LOGIN_TEXTS', recover)
+        self.assertIn('_account_after_restart_matches(account_key)', recover)
+        self.assertIn('return True', recover)   # 特征码确认目标账号 -> 跳过切号
+        self.assertIn('return False', recover)  # 回到登录页 -> 重新选号
         self.assertNotIn('select_combo_item', recover)
         self.assertNotIn('click(login', recover)
 
@@ -54,7 +57,7 @@ class TestLoginRestartWiring(unittest.TestCase):
         self.assertIn('return LoginRestartedException', select)
         wrapper = method_src(ROUTINE_SRC, ROUTINE_TREE, '_login_target_account')
         self.assertIn('LOGIN_UPDATE_RESTART_RETRIES', wrapper)
-        self.assertIn('recover_login_after_update()', wrapper)
+        self.assertIn('recover_login_after_update(account_key)', wrapper)
         self.assertIn('_login_target_account_once(account_key)', wrapper)
 
     def test_flow_rechecks_restart_on_every_gate_and_visibility_step(self):
@@ -68,7 +71,7 @@ class TestLoginRestartWiring(unittest.TestCase):
         self.assertIn('if not self._login_combo():', login)
         self.assertIn('_handle_launcher_login_gate()', login)
         self.assertIn('_ensure_account_list_visible(account_key)', login)
-        self.assertIn('recover_login_after_update()', login)
+        self.assertIn('recover_login_after_update(account_key)', login)
         step = method_src(FLOW_SRC, FLOW_TREE, '_login_step')
         self.assertIn('self._login_target_account(account_key)', step)
         self.assertNotIn('_handle_launcher_login_gate', step)
@@ -109,6 +112,7 @@ class TestLoginRestartBehaviour(unittest.TestCase):
         task = self._base_task(
             logged_in=True,
             check_update_restart_during_login=Mock(return_value=False),
+            _account_after_restart_matches=Mock(return_value=False),
             in_team_and_world=Mock(side_effect=[True, False]),
             ensure_main=Mock(),
             _switch_to_login=Mock(),
@@ -116,10 +120,26 @@ class TestLoginRestartBehaviour(unittest.TestCase):
             _login_combo=Mock(side_effect=[None, object()]),
             sleep=Mock(),
         )
-        BaseWWTask.recover_login_after_update(task)
+        self.assertFalse(BaseWWTask.recover_login_after_update(task, 'maei@hotmail.com'))
         task._switch_to_login.assert_called_once_with()
         self.assertFalse(task.logged_in)
         self.assertFalse(task._login_restart_detected)
+
+    def test_recovery_keeps_world_when_current_account_is_target(self):
+        task = self._base_task(
+            logged_in=False,
+            check_update_restart_during_login=Mock(return_value=False),
+            _account_after_restart_matches=Mock(return_value=True),
+            in_team_and_world=Mock(return_value=True),
+            ensure_main=Mock(),
+            _switch_to_login=Mock(),
+            sleep=Mock(),
+        )
+        self.assertTrue(BaseWWTask.recover_login_after_update(task, 'maei@hotmail.com'))
+        task._switch_to_login.assert_not_called()
+        task.ensure_main.assert_not_called()
+        self.assertTrue(task.logged_in)
+        self.assertFalse(task._update_restart_pending)
 
     def test_selection_raises_restart_before_touching_stale_combo(self):
         task = SimpleNamespace(
@@ -134,18 +154,18 @@ class TestLoginRestartBehaviour(unittest.TestCase):
         task = SimpleNamespace(
             _login_target_account_once=Mock(
                 side_effect=[LoginRestartedException('restarted'), None]),
-            recover_login_after_update=Mock(),
+            recover_login_after_update=Mock(return_value=False),
             log_warning=Mock(), tr=lambda text: text,
         )
         RoutineTask._login_target_account(task, 'maei@hotmail.com')
         self.assertEqual(task._login_target_account_once.call_count, 2)
-        task.recover_login_after_update.assert_called_once_with()
+        task.recover_login_after_update.assert_called_once_with('maei@hotmail.com')
 
     def test_repeated_restart_becomes_explicit_timeout_not_silent_failure(self):
         task = SimpleNamespace(
             _login_target_account_once=Mock(
                 side_effect=LoginRestartedException('restarted')),
-            recover_login_after_update=Mock(),
+            recover_login_after_update=Mock(return_value=False),
             log_warning=Mock(), tr=lambda text: text,
         )
         with self.assertRaises(WaitFailedException):
@@ -159,7 +179,7 @@ class TestLoginRestartBehaviour(unittest.TestCase):
             _login_restart_detected=False,
             _login_combo=Mock(return_value=combo),
             _ensure_account_list_visible=Mock(),
-            recover_login_after_update=Mock(),
+            recover_login_after_update=Mock(return_value=False),
             log_info=Mock(), log_warning=Mock(), tr=lambda text: text,
             wait_until=Mock(),
             _learn_feature_code=Mock(),
@@ -169,7 +189,7 @@ class TestLoginRestartBehaviour(unittest.TestCase):
             CustomFlowTask._login_target_account(task, 'maei@hotmail.com')
         self.assertEqual(login.call_count, 2)
         self.assertEqual(task._ensure_account_list_visible.call_count, 2)
-        task.recover_login_after_update.assert_called_once_with()
+        task.recover_login_after_update.assert_called_once_with('maei@hotmail.com')
         task._learn_feature_code.assert_called_once_with('maei@hotmail.com')
 
     def test_flow_opens_switch_account_when_no_combo(self):
@@ -184,7 +204,7 @@ class TestLoginRestartBehaviour(unittest.TestCase):
             _login_combo=Mock(return_value=None),
             _handle_launcher_login_gate=Mock(side_effect=gate),
             _ensure_account_list_visible=Mock(),
-            recover_login_after_update=Mock(),
+            recover_login_after_update=Mock(return_value=False),
             log_info=Mock(), log_warning=Mock(), tr=lambda text: text,
             wait_until=Mock(side_effect=lambda predicate, **kwargs: predicate()),
             _learn_feature_code=Mock(),
@@ -193,6 +213,29 @@ class TestLoginRestartBehaviour(unittest.TestCase):
             CustomFlowTask._login_target_account(task, 'maei@hotmail.com')
         task._handle_launcher_login_gate.assert_called_once_with()
         task._ensure_account_list_visible.assert_called_once_with('maei@hotmail.com')
+
+
+    def test_flow_skips_login_when_restart_landed_on_target_account(self):
+        task = SimpleNamespace(
+            _login_restart_detected=True,
+            recover_login_after_update=Mock(return_value=True),
+            info_set=Mock(), log_info=Mock(), tr=lambda text: text,
+            _login_combo=Mock(), wait_until=Mock(), _learn_feature_code=Mock(),
+        )
+        with patch.object(RoutineTask, '_login_target_account') as login:
+            CustomFlowTask._login_target_account(task, 'maei@hotmail.com')
+        login.assert_not_called()
+        task.info_set.assert_called_once_with('当前账号', 'ma**@hotmail.com')
+
+    def test_routine_skips_relogin_when_current_account_matches(self):
+        task = SimpleNamespace(
+            _login_target_account_once=Mock(
+                side_effect=LoginRestartedException('restarted')),
+            recover_login_after_update=Mock(return_value=True),
+            log_warning=Mock(), tr=lambda text: text,
+        )
+        RoutineTask._login_target_account(task, 'maei@hotmail.com')
+        task._login_target_account_once.assert_called_once()
 
 
 if __name__ == '__main__':

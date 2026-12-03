@@ -1204,11 +1204,28 @@ class BaseWWTask(BaseTask):
             self._login_restart_detected = True
         return detected
 
-    def recover_login_after_update(self, time_out=180):
-        """更新重启后重新等待登录界面，不确认任何账号。
+    def _account_after_restart_matches(self, account_key):
+        """重启后自动进大世界时，用特征码反查当前账号是否为目标账号。
 
-        如果客户端用记住账号自动进了大世界，先退回登录页；接下来仍由调用方
-        按「有账号选择框直接选目标账号，没有就走切换账号流程」重新选号。
+        只有明确关联且一致才返回 True；读不到特征码/未关联时保守返回 False，
+        继续走退回登录页重新选号的流程。
+        """
+        if not account_key:
+            return False
+        try:
+            from src.task.account.FeatureCodeStore import resolve_account
+            current, _ = resolve_account(self, self.executor.config_folder)
+            return bool(current) and current == account_key
+        except Exception as error:
+            logger.debug(f'feature code check after update restart failed: {error}')
+            return False
+
+    def recover_login_after_update(self, account_key=None, time_out=180):
+        """更新重启后重新等待登录界面。
+
+        返回 True 表示重启后用记住账号进了大世界，且特征码确认当前就是目标
+        账号 —— 调用方应跳过登录。其余情况返回 False 表示已回到登录页，
+        由调用方重新按「有框直接选 / 没框走切换账号」选号。
         """
         self._login_restart_detected = False
         self.logged_in = False
@@ -1224,6 +1241,17 @@ class BaseWWTask(BaseTask):
                 continue
             try:
                 if self.in_team_and_world():
+                    if self._account_after_restart_matches(account_key):
+                        from src.task.account.MultiAccountConfigStore import display_account
+                        self.log_info(self.tr(
+                            'Restarted into the target account {account}; skipping account switch'
+                        ).format(account=display_account(account_key)))
+                        self.logged_in = True
+                        self._login_restart_detected = False
+                        self._update_restart_pending = False
+                        return True
+                    # 不是目标账号（或特征码无法识别）：退回登录页重新选号，
+                    # 绝不沿用记忆账号直接执行任务。
                     self.ensure_main(time_out=60)
                     if hasattr(self, '_switch_to_login'):
                         self._switch_to_login()
@@ -1235,7 +1263,7 @@ class BaseWWTask(BaseTask):
                 # 新客户端已回到登录页：解除旧弹窗的防重复标记，
                 # 后续若再次更新仍能正常确认并重新选号。
                 self._update_restart_pending = False
-                return
+                return False
             self.sleep(2)
         raise WaitFailedException(self.tr('Timed out waiting for the login screen after update restart.'))
 

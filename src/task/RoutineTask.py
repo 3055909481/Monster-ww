@@ -242,7 +242,9 @@ class RoutineTask(WWOneTimeTask, BaseCombatTask):
                         'Account selection was interrupted by a restart {count} times'
                     ).format(count=LOGIN_UPDATE_RESTART_RETRIES)) from error
                 self.log_warning(self.tr('{error}; waiting for restart and selecting again').format(error=error))
-                self.recover_login_after_update()
+                if self.recover_login_after_update(account_key):
+                    # 特征码确认重启后已经是目标账号，跳过登录直接执行任务。
+                    return
 
     def _login_target_account_once(self, account_key):
         was_enabled = False

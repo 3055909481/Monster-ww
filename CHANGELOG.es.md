@@ -2,6 +2,11 @@
 
 El historial comienza en v3.0.0.
 
+## v1.1.30 (2026-12-03)
+
+- Se ajustó la corrección de inicio de sesión tras una actualización: si el cliente reinicia y entra directamente al mundo y la asociación por código de función confirma que la cuenta actual es la cuenta objetivo, se omite el cambio de cuenta y se continúa con las tareas. Solo si no se puede identificar la cuenta o es otra distinta se vuelve a la pantalla de acceso para seleccionarla de nuevo.
+- Se corrigió que el combate automático se desactivara solo: un error no controlado en una tarea desencadenante hacía que el ejecutor llamara a disable() y guardara el interruptor como desactivado. Ahora se registra el error y se reinicia el estado de combate, conservando la preferencia del usuario.
+
 ## v1.1.29 (2026-12-03)
 
 - Se corrigió la selección de cuenta cuando una actualización reinicia el juego durante el inicio de sesión: se descarta la pantalla obsoleta (detectando el diálogo de actualización o un cambio de ventana de acceso) y se repite la regla "elegir directamente si existe el selector de cuentas; si no, cambiar de cuenta" antes de confirmar cualquier acceso. Si el reinicio entra automáticamente al mundo, se vuelve a la pantalla de acceso en lugar de aceptar la cuenta recordada. Los reinicios repetidos se reintentan un número limitado de veces y se informan explícitamente, en vez de tratarlos como un error de acceso.
