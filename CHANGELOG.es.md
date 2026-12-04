@@ -2,6 +2,10 @@
 
 El historial comienza en v3.0.0.
 
+## v1.1.40 (2026-12-04)
+
+- Se corrige un error por el que desactivar «Iniciar automáticamente el juego al ejecutar tareas» también bloqueaba el paso «Iniciar juego» dentro de los flujos personalizados. El interruptor ahora solo suprime el lanzamiento previo del framework; los lanzamientos explícitos dentro de la tarea (paso `start_game` del flujo personalizado y la recuperación tras una actualización-reinicio) siempre se ejecutan. Antes el flujo imprimía `Starting <server> client` pero nunca iniciaba el juego, y el OCR esperaba una imagen que no aparecía.
+
 ## v1.1.39 (2026-12-04)
 
 - Se sustituye el vigilante de cambio forzado de v1.1.38 por una recuperación que no altera la rotación de combate: el tiempo de espera de concerto de Linnai sigue registrando el valor medido y una captura, pero la rotación original continúa.
