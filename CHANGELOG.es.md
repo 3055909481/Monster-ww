@@ -2,6 +2,11 @@
 
 El historial comienza en v3.0.0.
 
+## v1.1.34 (2026-12-04)
+
+- Se corrigieron los flujos personalizados que colocan pasos de AK antes de `start_game`: F9/ejecutar tarea ya no inicia el juego previamente desde el marco, de modo que AK se ejecuta primero y el paso `start_game` del flujo lanza el cliente. Si hay pasos que no son de AK antes de `start_game`, se conserva el comportamiento original de inicio previo.
+- Se aclara la diferencia entre "Auto Start Game When App Starts" (solo afecta al inicio de la aplicación) y la ruta independiente de inicio usada por F9/ejecutar tarea.
+
 ## v1.1.33 (2026-12-03)
 
 - Se corrigió el error de compilación de v1.1.32: la prueba de guarda de recuperación de recursos llamaba a `inspect.getsource` sobre clases cargadas desde módulos `.pyd` compilados, que no conservan el código fuente. Ahora lee el archivo fuente conservado y extrae la definición de la clase con AST, de modo que las compilaciones sin conexión y portátil vuelven a pasar. Sin cambios funcionales.
