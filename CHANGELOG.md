@@ -2,6 +2,11 @@
 
 Release history starts at v3.0.0.
 
+## v1.1.36 (2026-12-04)
+
+- Fixed custom-flow login/switch-account steps failing since v1.1.33 with `AttributeError: 'CustomFlowTask' object has no attribute '_login_target_account_once'`. CustomFlowTask now delegates that helper to RoutineTask, so account selection actually runs.
+- A failed login/switch step now cancels all remaining steps instead of continuing daily tasks under whatever account happens to be logged in. `run_task` also checks the feature-code account against the flow target before executing.
+
 ## v1.1.35 (2026-12-04)
 
 - Added a Basic Options switch "Auto Start Game When Task Starts" (Game group, default on) to control whether F9 / Run Task pre-launches Wuthering Waves. With the switch off, every task-run entry skips framework pre-launch; the client must then be started by the custom flow's `start_game` step or manually. This switch takes priority over "Auto Start Game When App Starts"; when off, app-startup auto launch is skipped as well.

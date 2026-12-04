@@ -2,6 +2,11 @@
 
 El historial comienza en v3.0.0.
 
+## v1.1.36 (2026-12-04)
+
+- Se corrigió el error `AttributeError: 'CustomFlowTask' object has no attribute '_login_target_account_once'` en los pasos de inicio de sesión/cambio de cuenta de los flujos personalizados desde v1.1.33. CustomFlowTask ahora delega ese método auxiliar a RoutineTask, por lo que la selección de cuenta vuelve a funcionar.
+- Un fallo de inicio de sesión o cambio de cuenta ahora cancela todos los pasos restantes, en lugar de ejecutar tareas diarias con cualquier cuenta recordada que esté activa. Además, `run_task` compara la cuenta del código de características con la cuenta objetivo antes de ejecutar.
+
 ## v1.1.35 (2026-12-04)
 
 - Se añadió una opción en Basic Options, "Iniciar Juego Automáticamente al Iniciar una Tarea" (grupo Game, activada por defecto), que controla si F9/ejecutar tarea inicia previamente Wuthering Waves. Al desactivarla, ninguna entrada de ejecución de tareas realiza el inicio previo; el cliente debe iniciarlo el paso `start_game` del flujo personalizado o el usuario manualmente. Este interruptor tiene prioridad sobre "Iniciar Juego Automáticamente al Iniciar la App"; al desactivarlo, el inicio automático al abrir la app también se omite.
