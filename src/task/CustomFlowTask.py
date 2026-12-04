@@ -4,7 +4,9 @@ Steps are edited in the GUI and stored in configs/CustomFlows.json. This task
 walks the ordered list and drives the whole client lifecycle: start a server's
 client, log into an account, run existing tasks, switch accounts and exit the
 client. Each step is isolated so a failure does not abort the remaining steps,
-while a user stop (TaskDisabledException) always propagates immediately.
+except login/switch-account: running tasks under an unverified account is unsafe,
+so those failures cancel all remaining steps. A user stop (TaskDisabledException)
+always propagates immediately.
 """
 
 import importlib
@@ -37,6 +39,9 @@ from src.task.routine.FlowSteps import (
 from src.task.task_icons import task_icon
 
 logger = Logger.get_logger(__name__)
+
+# 登录/切号失败后绝不能继续跑任务，否则会在错误账号上执行日常。
+ACCOUNT_STEPS = {'login', 'switch_account'}
 
 
 def flow_options_for(folder):
@@ -178,6 +183,12 @@ class CustomFlowTask(WWOneTimeTask, BaseCombatTask):
         # RoutineTask._login_target_account() calls self._select_target_account,
         # so delegate explicitly (this task does not inherit from RoutineTask).
         return RoutineTask._select_target_account(self, account_key)
+
+    def _login_target_account_once(self, account_key):
+        # RoutineTask._login_target_account() calls self._login_target_account_once.
+        # Without this delegate, CustomFlowTask login/switch steps fail with
+        # AttributeError before any account is selected.
+        return RoutineTask._login_target_account_once(self, account_key)
 
     def _login_target_account(self, account_key):
         # 记录当前流程的目标账号：游戏中资源校验失败重启后，用它确认回到同一账号。
@@ -488,6 +499,16 @@ class CustomFlowTask(WWOneTimeTask, BaseCombatTask):
                 self.results.append((label, 'failed', str(error)))
                 self.log_error(self.tr('任务流步骤失败：{step}').format(step=label), error)
                 self.screenshot(f'custom_flow_fail_{step_id}')
+                if step_id in ACCOUNT_STEPS:
+                    # 账号没切成功还继续执行日常，会把任务跑在错误账号上。
+                    reason = self.tr('Login/switch account failed; remaining steps cancelled')
+                    for pending in self.step_status[index:]:
+                        if pending['status'] == 'pending':
+                            pending['status'] = 'skipped'
+                            pending['error'] = reason
+                            self.results.append((pending['label'], 'skipped', reason))
+                    self.log_warning(self.tr('Login/switch account failed; remaining steps cancelled.'))
+                    break
                 self.log_warning(self.tr('Continuing with the next step after a failure.'))
             else:
                 entry['status'] = 'success'
@@ -781,6 +802,13 @@ class CustomFlowTask(WWOneTimeTask, BaseCombatTask):
         self._login_target_account(account_key)
 
     def _run_task_step(self, params):
+        target = getattr(self, '_flow_account_key', None)
+        if target:
+            current = self.current_account_by_feature()
+            if current and current != target:
+                raise WaitFailedException(self.tr(
+                    'Refusing to run task: current account {current} does not match target {target}'
+                ).format(current=display_account(current), target=display_account(target)))
         task_name = params.get('任务', ROUTINE_TASK_NAME)
         reference = task_reference(task_name)
         if not reference:

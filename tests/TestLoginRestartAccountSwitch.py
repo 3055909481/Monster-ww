@@ -238,5 +238,27 @@ class TestLoginRestartBehaviour(unittest.TestCase):
         task._login_target_account_once.assert_called_once()
 
 
+class TestFlowAccountSafety(unittest.TestCase):
+    """自定义工作流必须在正确账号上执行任务。"""
+
+    def test_flow_delegates_routine_once_helper(self):
+        task = SimpleNamespace()
+        with patch.object(RoutineTask, '_login_target_account_once',
+                          return_value='logged-in') as helper:
+            result = CustomFlowTask._login_target_account_once(task, '1234567')
+        self.assertEqual('logged-in', result)
+        helper.assert_called_once_with(task, '1234567')
+
+    def test_flow_refuses_task_when_feature_code_points_to_other_account(self):
+        task = SimpleNamespace(
+            _flow_account_key='1234567',
+            current_account_by_feature=Mock(return_value='7654321'),
+            tr=lambda text: text,
+        )
+        with self.assertRaises(WaitFailedException):
+            CustomFlowTask._run_task_step(task, {'任务': '日常一条龙'})
+        task.current_account_by_feature.assert_called_once_with()
+
+
 if __name__ == '__main__':
     unittest.main()

@@ -239,7 +239,17 @@ class TestSourceGuards(unittest.TestCase):
         source = Path('src/task/CustomFlowTask.py').read_text(encoding='utf-8')
         self.assertIn('def _select_target_account(self, account_key):', source)
         self.assertIn('RoutineTask._select_target_account(self, account_key)', source)
+        self.assertIn('def _login_target_account_once(self, account_key):', source)
+        self.assertIn('RoutineTask._login_target_account_once(self, account_key)', source)
         self.assertIn('RoutineTask._login_target_account(self, account_key)', source)
+
+    def test_login_failure_cancels_remaining_steps(self):
+        """登录/切号失败后不能继续执行任务，否则会跑在错误账号上。"""
+        source = Path('src/task/CustomFlowTask.py').read_text(encoding='utf-8')
+        self.assertIn("ACCOUNT_STEPS = {'login', 'switch_account'}", source)
+        self.assertIn('if step_id in ACCOUNT_STEPS:', source)
+        self.assertIn('remaining steps cancelled', source)
+        self.assertIn('Refusing to run task: current account', source)
 
     def test_flow_uses_config_folder_for_all_stores(self):
         source = Path('src/task/CustomFlowTask.py').read_text(encoding='utf-8')
