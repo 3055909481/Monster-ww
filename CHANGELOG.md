@@ -2,6 +2,12 @@
 
 Release history starts at v3.0.0.
 
+## v1.1.39 (2026-12-04)
+
+- Replaced the v1.1.38 forced-switch rotation watchdog with non-invasive recovery so the combat rotation is no longer changed by the script: Linnai's concerto timeout is still logged with a screenshot, but the original rotation continues.
+- Added runtime self-healing: after an input, a frame that stays completely unchanged for 5 seconds is treated as a stale/frozen capture; the game window is reactivated, capture is rebuilt (with cooldown) and the event is logged with a screenshot. Lost-focus input now releases any held keys/buttons before retrying.
+- Added a conservative 20-second no-progress task reset: when combat shows neither a switch nor a liberation animation, the script releases held inputs and soft-resets the combat task instead of injecting a character switch or healer swap.
+
 ## v1.1.38 (2026-12-04)
 
 - Fixed rotations that could stall after Linnai's liberation: a delayed or unreadable concerto-ring reading no longer triggers a second liberation attempt. The wait timeout now logs the measured concerto value and saves a diagnostic screenshot before handing off to the next character.
