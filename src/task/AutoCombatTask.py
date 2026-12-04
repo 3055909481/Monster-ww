@@ -12,6 +12,9 @@ logger = Logger.get_logger(__name__)
 class AutoCombatTask(BaseCombatTask, TriggerTask):
     owns_switch_healer_config = True
     _reset_combat_on_run = False
+    # 角色长时间留在场却没有任何切换/解放动画时，视为轮换卡住。
+    # 阈值放保守些，避免打断主 C 的正常站场输出。
+    ROTATION_STALL_SECONDS = 15.0
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -85,6 +88,31 @@ class AutoCombatTask(BaseCombatTask, TriggerTask):
             self.reset_auto_combat('auto combat error')
             return False
 
+    def _recover_stalled_rotation(self, current):
+        """轮换长时间没有进展时强制切人，并留下可复盘的截图/日志。"""
+        try:
+            con = current.get_current_con()
+        except Exception:
+            con = None
+        logger.warning(
+            'auto combat rotation stalled: char=%s con=%s in_team=%s; forcing switch' % (
+                current, con, self.in_team()))
+        try:
+            shot = self._diag_screenshot('auto_combat_stalled_rotation')
+            if shot:
+                logger.info('auto combat stall screenshot: %s' % shot)
+        except Exception:
+            pass
+        try:
+            self.switch_next_char(current)
+            logger.info('auto combat stall recovered by switching away from %s' % current)
+        except NotInCombatException:
+            raise
+        except Exception as error:
+            # 兜底恢复本身失败也不能把用户开关关掉，下一轮继续正常尝试。
+            logger.warning('auto combat stall recovery failed: %s: %r' % (
+                type(error).__name__, error))
+
     def run_auto_combat(self):
         self.warm_up_char_features()
         ret = False
@@ -95,6 +123,7 @@ class AutoCombatTask(BaseCombatTask, TriggerTask):
         if not self.use_liberation and not self.in_world():  # 仅大世界生效
             self.use_liberation = True
         combat_start = time.time()
+        rotation_stall_start = combat_start
         switched_to_healer = False
         while self.in_combat():
             ret = True
@@ -102,7 +131,19 @@ class AutoCombatTask(BaseCombatTask, TriggerTask):
                 if not switched_to_healer:
                     self.switch_healer()
                     switched_to_healer = True
-                self.get_current_char().perform()
+                current = self.get_current_char()
+                current.perform()
+                now = time.time()
+                # 成功换人、或仍在解放动画里，都算轮换有进展；否则超过阈值强制切人。
+                # 测试/异常路径里 CombatCheck 的 _in_liberation 可能尚未初始化；
+                # 直接读属性而不是 property，避免诊断逻辑自己抛 AttributeError。
+                in_liberation = bool(getattr(self, '_in_liberation', False))
+                still_current = bool(getattr(current, 'is_current_char', True))
+                if in_liberation or not still_current:
+                    rotation_stall_start = now
+                elif now - rotation_stall_start > self.ROTATION_STALL_SECONDS:
+                    self._recover_stalled_rotation(current)
+                    rotation_stall_start = time.time()
             except CharDeadException:
                 self.log_error(self.tr('Characters dead'), notify=True)
                 break

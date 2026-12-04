@@ -2,6 +2,11 @@
 
 Release history starts at v3.0.0.
 
+## v1.1.38 (2026-12-04)
+
+- Fixed rotations that could stall after Linnai's liberation: a delayed or unreadable concerto-ring reading no longer triggers a second liberation attempt. The wait timeout now logs the measured concerto value and saves a diagnostic screenshot before handing off to the next character.
+- Added a conservative 15-second rotation watchdog to auto combat. When the same character stays on the field with neither a switch nor a liberation animation, the script forces a switch and saves a screenshot instead of waiting for a manual character change.
+
 ## v1.1.37 (2026-12-04)
 
 - Added structured diagnostic logs across custom-flow login/switch, account verification, update-restart recovery and resource-repair recovery. Logs now record the target/current account, stage, decision and exception type, so the next failure can be traced without guessing.
