@@ -3,7 +3,9 @@ import unittest
 from pathlib import Path
 from unittest.mock import Mock
 
-from src.task.BaseCombatTask import BaseCombatTask, CharRevivedException
+from src.task.BaseCombatTask import (
+    BaseCombatTask, CharDeadException, CharRevivedException, NotInCombatException,
+)
 
 
 class FakeBox:
@@ -197,6 +199,66 @@ class TestCombatExit(unittest.TestCase):
                     task.combat_end.assert_called_once()
                 self.assertEqual(len(matches) - 1, task.next_frame.call_count)
                 task.find_one.assert_called_with('revive_confirm_hcenter_vcenter', threshold=0.8)
+
+
+class TestCombatExitDeathFallback(unittest.TestCase):
+    """异常退出（perform 抛 NotInCombatException）时的死亡兜底检测。"""
+
+    def _make_task(self, *, in_team, popup, revived):
+        from src.task.AutoCombatTask import AutoCombatTask
+
+        task = BaseCombatTask.__new__(BaseCombatTask)
+        task.info = {}
+        task.chars = []
+        task.wait_combat = Mock(return_value=True)
+        # while 进入一次，perform 抛出普通脱战异常（模拟 raise_not_in_combat 漏检）。
+        task.in_combat = Mock(side_effect=[True, False])
+        task.get_current_char = Mock()
+        task.get_current_char.return_value.perform = Mock(
+            side_effect=NotInCombatException('combat check not in combat'))
+        task.switch_healer_enabled = Mock(return_value=False)
+        task.in_team = Mock(return_value=(in_team, 0, 3))
+        task.wait_feature = Mock(return_value=popup)
+        task.find_one = Mock(return_value=popup)
+        task.next_frame = Mock()
+        task.revive_action = Mock(return_value=revived)
+        task.log_info = Mock()
+        task.tr = Mock(side_effect=lambda msg: msg)
+        task.info_set = Mock()
+        task.combat_end = Mock()
+        task.wait_in_team_and_world = Mock()
+        # AutoCombatTask 是子类；用 __new__ 造实例避免初始化依赖。
+        task._auto_combat_cls = AutoCombatTask
+        return task
+
+    def test_popup_not_in_team_revived_raises_char_revived(self):
+        task = self._make_task(in_team=False, popup=True, revived=True)
+        with self.assertRaises(CharRevivedException):
+            task.combat_once()
+        task.revive_action.assert_called_once()
+        task.wait_feature.assert_called_once_with(
+            'revive_confirm_hcenter_vcenter', threshold=0.8, time_out=5)
+        task.combat_end.assert_not_called()
+
+    def test_popup_not_in_team_revive_failed_raises_char_dead(self):
+        task = self._make_task(in_team=False, popup=True, revived=False)
+        with self.assertRaises(CharDeadException):
+            task.combat_once()
+        task.revive_action.assert_called_once()
+        task.combat_end.assert_not_called()
+
+    def test_still_in_team_skips_revive(self):
+        task = self._make_task(in_team=True, popup=True, revived=True)
+        self.assertTrue(task.combat_once())
+        task.wait_feature.assert_not_called()
+        task.revive_action.assert_not_called()
+        task.combat_end.assert_called_once()
+
+    def test_no_popup_treated_as_normal_exit(self):
+        task = self._make_task(in_team=False, popup=False, revived=True)
+        self.assertTrue(task.combat_once())
+        task.revive_action.assert_not_called()
+        task.combat_end.assert_called_once()
 
 
 if __name__ == "__main__":

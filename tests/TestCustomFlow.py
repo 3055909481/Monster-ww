@@ -411,6 +411,16 @@ class TestFlowSteps(unittest.TestCase):
         # 每步开始时反查并写入 info 供 UI 显示
         self.assertIn("self.info_set('当前账号', display_account(account))", self.source)
 
+    def test_login_waits_for_real_screen_before_selecting(self):
+        """下载/黑屏时 OCR 误判 login，选号前必须先等画面稳定到登录页。"""
+        step = self.source[self.source.index('def _login_step('):]
+        self.assertIn('if state == \'login\' and not from_game:', step)
+        wait_pos = step.index('self._wait_for_login_or_main(time_out=600)')
+        select_pos = step.index('self._login_target_account(account_key)')
+        self.assertLess(wait_pos, select_pos)
+        # 超时要留诊断现场，不静默吞掉
+        self.assertIn("reason='client never reached a usable login screen'", step)
+
     def test_login_shows_account_list_before_selecting(self):
         """登录前必须先确保账号列表可见，否则会卡在"上次登录账号"直达页。"""
         self.assertIn('def _ensure_account_list_visible(self, account_key):', self.source)

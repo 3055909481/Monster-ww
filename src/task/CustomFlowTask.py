@@ -885,6 +885,20 @@ class CustomFlowTask(WWOneTimeTask, BaseCombatTask):
                 self.ensure_main(time_out=180)
                 self._switch_to_login()
 
+        # 登录步骤刚进入时客户端可能仍在下载更新/黑屏/启动器过渡页，OCR 偶发
+        # 噪声会让 _game_state 误判为 login，但账号列表还没渲染，直接选号会
+        # 5 次 OCR 全落空后超时。先等画面稳定到可操作的登录/启动器页（原生
+        # 框、登录按钮或点击连接），再由下面的 gate 推进账号框。
+        # 从游戏内切号（from_game）时画面已在游戏里，不做这个等待。
+        if state == 'login' and not from_game:
+            self.log_info(self.tr('Waiting for the client to actually reach the login screen'))
+            try:
+                self._wait_for_login_or_main(time_out=600)
+            except WaitFailedException:
+                _flow_diag('login-step-not-ready', target=display_account(account_key),
+                           reason='client never reached a usable login screen')
+                raise
+
         # 账号框判定与更新重启重试统一在 _login_target_account 内完成，
         # 保证重启后能把「有框直接选 / 无框走切换账号」整套流程重走一遍。
         self._login_target_account(account_key)

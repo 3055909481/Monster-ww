@@ -349,6 +349,41 @@ class BaseCombatTask(CombatCheck):
             exception_type = NotInCombatException
         raise exception_type(message)
 
+    def _revive_on_combat_exit(self, not_in_combat_error):
+        """战斗异常退出时的死亡兜底检测。
+
+        ``raise_not_in_combat`` 的复活检测窗口较短，死亡弹窗若晚于脱战判定
+        渲染（过场/动画延迟）就会漏检，把死亡当成普通脱战走进领奖流程，最终
+        卡在「请在大世界并在队伍中」。这里用较长窗口再查一次弹窗，并要求
+        「不在队伍」持续存在，避免过场动画短暂隐藏 HUD 造成误判。
+
+        命中且复活成功抛 ``CharRevivedException``，失败抛 ``CharDeadException``，
+        两者都会打断当前战斗上下文，交给上层任务的死亡恢复链路重进。
+        """
+        revive_popup = 'revive_confirm_hcenter_vcenter'
+        try:
+            if self.in_team()[0]:
+                return
+            # 给死亡弹窗留出渲染时间；短于此直接返回，正常脱战不受影响。
+            if not self.wait_feature(revive_popup, threshold=0.8, time_out=5):
+                return
+            self.next_frame()
+            if self.in_team()[0] or not self.find_one(revive_popup, threshold=0.8):
+                return
+        except CharDeadException:
+            raise
+        except Exception as error:
+            logger.debug(f'revive-on-exit probe failed: {error}')
+            return
+
+        from src.task.AutoCombatTask import AutoCombatTask
+        self.log_info(self.tr('raise_not_in_combat char dead'))
+        if not isinstance(self, AutoCombatTask) and self.revive_action():
+            self.info_set('Revive', 'Success')
+            raise CharRevivedException(str(not_in_combat_error))
+        self.info_set('Revive', 'Failed')
+        raise CharDeadException(str(not_in_combat_error))
+
     def do_reset_to_false(self):
         self.scene.reset_abyss_start()
         self._abyss_force_combat_until = 0
@@ -586,6 +621,10 @@ class BaseCombatTask(CombatCheck):
             raise e
         except NotInCombatException as e:
             logger.info(f'combat_once out of combat break {e}')
+            # 死亡弹窗可能晚于脱战判定渲染：raise_not_in_combat 的短窗口
+            # 检测不到时，这里在异常退出路径上再兜底一次。正常脱战角色仍在
+            # 队伍中，不会进入；二次确认避免过场动画短暂隐藏 HUD 造成误判。
+            self._revive_on_combat_exit(e)
         self.combat_end()
         if self.switch_healer_enabled():
             self.switch_healer()
