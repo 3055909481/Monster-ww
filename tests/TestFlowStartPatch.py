@@ -1,4 +1,4 @@
-"""自定义工作流自带启动游戏时，框架不应重复启动。"""
+"""开关关闭或自定义工作流自带启动游戏时，框架不应重复启动。"""
 
 import json
 import tempfile
@@ -125,7 +125,8 @@ class TestStartDeviceSkip(unittest.TestCase):
 
         controller = Controller()
         controller._active_task = 'flow-task'
-        with patch.object(fsp, '_flow_starts_game', return_value=True), \
+        with patch.object(fsp, '_wants_task_start_game', return_value=True), \
+             patch.object(fsp, '_flow_starts_game', return_value=True), \
              patch.object(fsp, '_original_start_device', return_value='should-not-run') as orig:
             result = fsp._start_device(controller)
         self.assertTrue(result)
@@ -137,11 +138,50 @@ class TestStartDeviceSkip(unittest.TestCase):
 
         controller = Controller()
         controller._active_task = 'other-task'
-        with patch.object(fsp, '_flow_starts_game', return_value=False), \
+        with patch.object(fsp, '_wants_task_start_game', return_value=True), \
+             patch.object(fsp, '_flow_starts_game', return_value=False), \
              patch.object(fsp, '_original_start_device', return_value='framework') as orig:
             result = fsp._start_device(controller)
         self.assertEqual('framework', result)
         orig.assert_called_once_with(controller)
+
+
+class TestTaskStartSwitch(unittest.TestCase):
+    """F9 / 运行任务前是否自动启动鸣潮的独立开关。"""
+
+    def test_option_registered_default_on(self):
+        source = Path(__file__).resolve().parents[1] / 'config.py'
+        text = source.read_text(encoding='utf-8')
+        self.assertRegex(text, r"_TASK_START_OPTION_KEYS = \{\s*'%s': True,\s*\}" % fsp.TASK_START_KEY)
+        self.assertIn('for _k in _TASK_START_OPTION_KEYS:', text)
+        self.assertIn("_basic_type[_k] = {'group': 'Game'}", text)
+
+    def test_switch_read_defaults_on_when_missing(self):
+        fake_og = MagicMock()
+        fake_og.global_config.get_config.return_value = {}
+        with patch.dict('sys.modules', {'Mon': MagicMock(og=fake_og)}):
+            self.assertTrue(fsp._wants_task_start_game())
+
+    def test_switch_reads_off_from_basic_options(self):
+        fake_og = MagicMock()
+        fake_og.global_config.get_config.return_value = {fsp.TASK_START_KEY: False}
+        with patch.dict('sys.modules', {'Mon': MagicMock(og=fake_og)}):
+            self.assertFalse(fsp._wants_task_start_game())
+        fake_og.global_config.get_config.assert_called_with('Basic Options')
+
+    def test_switch_off_skips_framework_launch(self):
+        class Controller:
+            pass
+
+        controller = Controller()
+        controller._active_task = None
+        with patch.object(fsp, '_wants_task_start_game', return_value=False), \
+             patch.object(fsp, '_flow_starts_game', return_value=False) as flow_detect, \
+             patch.object(fsp, '_original_start_device', return_value='should-not-run') as orig:
+            result = fsp._start_device(controller)
+        self.assertTrue(result)
+        orig.assert_not_called()
+        flow_detect.assert_not_called()
 
 
 class TestBoundMethod(unittest.TestCase):

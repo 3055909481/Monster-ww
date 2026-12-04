@@ -471,6 +471,9 @@ msgstr "自动启动游戏"
 msgid "Auto Start Game When App Starts"
 msgstr "APP启动后自动启动游戏"
 
+msgid "Auto Start Game When Task Starts"
+msgstr "运行任务时自动启动游戏"
+
 msgid "Auto Login Success"
 msgstr "自动登录成功"
 

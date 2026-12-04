@@ -8,11 +8,12 @@
   * 游戏被启动两次（框架一次 + 工作流一次）；
   * 工作流任务要等框架那套启动完成后才进入执行器，状态栏因此迟迟不显示运行中。
 
-本项目在 ``main.py`` 早期 monkeypatch ``StartController.start_device``：当本次
-启动的任务是 CustomFlowTask，且其选中工作流在 start_game 之前只有 AK 启停
-步骤（或 start_game 本身就是首个启用步骤）时，跳过框架预启动，让工作流
-全权控制游戏启停（含服务器选择）。这样 AK 步骤才能真正早于游戏启动执行。
-其它任务完全走框架原行为。
+本项目在 ``main.py`` 早期 monkeypatch ``StartController.start_device``：
+两种情况下跳过框架预启动——(1) Basic Options 的
+``Auto Start Game When Task Starts`` 关闭（F9 / 运行任务不再自动拉起游戏）；
+(2) 本次任务是 CustomFlowTask，且其选中工作流在 start_game 之前只有 AK 启停
+步骤（或 start_game 本身就是首个启用步骤）。跳过时让工作流全权控制游戏启停
+（含服务器选择），AK 步骤才能真正早于游戏启动执行。其它任务走框架原行为。
 
 !! 编译版约束（与 device_selection_patch 同样的两个坑）!!
 Cython 把函数编译成 builtin：无法 setattr 自定义属性（幂等用模块级变量），
@@ -22,6 +23,9 @@ Cython 把函数编译成 builtin：无法 setattr 自定义属性（幂等用�
 import logging
 
 logger = logging.getLogger(__name__)
+
+# 与 config.py 的 Basic Options 开关同名；这里只读取，不写。
+TASK_START_KEY = 'Auto Start Game When Task Starts'
 
 _INSTALLED = False
 _PATCHED = None
@@ -43,6 +47,17 @@ class _BoundMethod:
             return func(instance, *args, **kwargs)
 
         return bound
+
+
+def _wants_task_start_game():
+    """F9 / 运行任务前是否允许框架预启动鸣潮；读不到配置时保持原行为。"""
+    try:
+        from Mon import og
+        cfg = og.global_config.get_config('Basic Options')
+        return bool(cfg.get(TASK_START_KEY, True))
+    except Exception as error:
+        logger.debug('task-start auto launch switch read failed: %s', error)
+        return True
 
 
 def _flow_starts_game(task):
@@ -92,8 +107,14 @@ def _flow_starts_game(task):
 
 def _start_device(self, *args, **kwargs):
     task = self.__dict__.get('_active_task')
-    if _flow_starts_game(task):
-        logger.info('custom flow owns game start; skipping framework start_device')
+    if not _wants_task_start_game():
+        reason = 'task-start auto launch disabled'
+    elif _flow_starts_game(task):
+        reason = 'custom flow owns game start'
+    else:
+        reason = None
+    if reason:
+        logger.info('%s; skipping framework start_device', reason)
         # start_device 成功时会发 starting_emulator(True, None, 0) 通知 UI 收起
         # 启动进度条；这里必须同样发出，否则弹窗会一直转圈。
         try:

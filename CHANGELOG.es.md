@@ -2,6 +2,10 @@
 
 El historial comienza en v3.0.0.
 
+## v1.1.35 (2026-12-04)
+
+- Se añadió una opción en Basic Options, "Iniciar Juego Automáticamente al Iniciar una Tarea" (grupo Game, activada por defecto), que controla si F9/ejecutar tarea inicia previamente Wuthering Waves. Al desactivarla, ninguna entrada de ejecución de tareas realiza el inicio previo; el cliente debe iniciarlo el paso `start_game` del flujo personalizado o el usuario manualmente. Este interruptor tiene prioridad sobre "Iniciar Juego Automáticamente al Iniciar la App"; al desactivarlo, el inicio automático al abrir la app también se omite.
+
 ## v1.1.34 (2026-12-04)
 
 - Se corrigieron los flujos personalizados que colocan pasos de AK antes de `start_game`: F9/ejecutar tarea ya no inicia el juego previamente desde el marco, de modo que AK se ejecuta primero y el paso `start_game` del flujo lanza el cliente. Si hay pasos que no son de AK antes de `start_game`, se conserva el comportamiento original de inicio previo.

@@ -323,6 +323,19 @@ _basic_desc.update({
     'Fallback Domain Region If Not Found': '开启后，模拟领域/凝素领域在所选地区找不到副本（如地图未解锁）时，自动尝试其它地区的同材料/同武器副本；全部找不到才跳过该步骤继续下一步。默认关闭，原行为不变',
 })
 
+# F9 / 运行任务前是否自动启动鸣潮：与「程序启动时自动启动游戏」分开控制。
+# 默认开启以保持原有行为；关闭后不再由框架预启动游戏，需要工作流 start_game
+# 步骤或用户手动打开客户端。
+_TASK_START_OPTION_KEYS = {
+    'Auto Start Game When Task Starts': True,
+}
+basic_config_option.default_config.update(_TASK_START_OPTION_KEYS)
+for _k in _TASK_START_OPTION_KEYS:
+    _basic_type[_k] = {'group': 'Game'}
+_basic_desc.update({
+    'Auto Start Game When Task Starts': '开启后，按 F9 或点击运行任务时会先自动启动鸣潮（原有行为）；关闭后不再预启动游戏，需由工作流 start_game 步骤或手动打开客户端。此开关优先级高于「Auto Start Game When App Starts」，关闭时程序启动自动启动也会被跳过',
+})
+
 # 客户端服选择与路径：放在 Game 分组，紧邻「Auto Start Game When App Starts」。
 # 留空则沿用原有的「最近运行 → 注册表」自动探测，老用户无需改动即可保持原行为。
 _SERVER_OPTION_KEYS = (SERVER_KEY, *SERVER_PATH_KEYS.values())
