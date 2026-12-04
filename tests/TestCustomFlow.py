@@ -405,8 +405,9 @@ class TestFlowSteps(unittest.TestCase):
         self.assertIn('def current_account_by_feature(self):', self.source)
         # 登录成功后学习
         login = self.source.index('def _login_target_account(self, account_key):')
+        # 诊断日志让方法变长；窗口放宽到覆盖整段登录重试逻辑。
         self.assertIn('self._learn_feature_code(account_key)',
-                      self.source[login:login + 1600])
+                      self.source[login:login + 2600])
         # 每步开始时反查并写入 info 供 UI 显示
         self.assertIn("self.info_set('当前账号', display_account(account))", self.source)
 

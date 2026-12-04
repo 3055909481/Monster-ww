@@ -78,7 +78,10 @@ class AutoCombatTask(BaseCombatTask, TriggerTask):
             # 会把 config['_enabled'] 写盘为 False —— 用户没点开关，自动战斗却"自己关了"。
             # 截图/捕获中断、OCR 或点击偶发异常都不该永久改掉用户设置：
             # 记录日志、复位本轮战斗状态后返回，下一轮仍按原开关继续。
-            logger.error(f'auto combat run failed: {error}')
+            import traceback
+            logger.error('auto combat run failed: %s: %r' % (
+                type(error).__name__, error))
+            logger.debug('auto combat error traceback:\n' + traceback.format_exc(limit=8))
             self.reset_auto_combat('auto combat error')
             return False
 

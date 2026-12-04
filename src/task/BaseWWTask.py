@@ -1,3 +1,4 @@
+import logging
 import math
 import os
 import re
@@ -45,6 +46,18 @@ RESOURCE_VERIFY_CONFIRM_TEXTS = ["确认", "確認", "Confirm"]
 # 诊断节流：同类日志/截图至少间隔这么久再记一次，避免刷屏。
 DIAGNOSTIC_LOG_INTERVAL = 10
 DIAGNOSTIC_SHOT_INTERVAL = 30
+
+
+def _base_diag(event, level=logging.INFO, **fields):
+    """统一运行期诊断日志：用 key=value 记录判定依据，便于按事件检索。"""
+    detail = ' '.join('{}={!r}'.format(key, value) for key, value in fields.items())
+    message = 'runtime diagnostic [%s] %s' % (event, detail)
+    if level >= logging.ERROR:
+        logger.error(message)
+    elif level >= logging.WARNING:
+        logger.warning(message)
+    else:
+        logger.info(message)
 
 
 class LoginRestartedException(Exception):
@@ -104,22 +117,29 @@ class BaseWWTask(BaseTask):
             logger.warning(message)
 
     def _diag_screenshot(self, tag, frame=None):
-        """把关键帧落盘，供下次复盘；失败静默，绝不影响任务。"""
+        """把关键帧落盘并记录路径；失败静默，绝不影响任务。
+
+        返回落盘路径，供调用方写进诊断日志；节流时返回 None。
+        """
         now = time.monotonic()
         if now - self._diag_last_shot_time < DIAGNOSTIC_SHOT_INTERVAL:
-            return
+            return None
         self._diag_last_shot_time = now
         try:
             if frame is None:
                 frame = self.executor.frame
             if frame is None:
-                return
+                return None
             folder = os.path.join(os.getcwd(), 'screenshots', 'diagnostics')
             os.makedirs(folder, exist_ok=True)
             stamp = datetime.now().strftime('%Y%m%d_%H%M%S')
-            cv2.imwrite(os.path.join(folder, f'{tag}_{stamp}.png'), frame)
+            path = os.path.join(folder, f'{tag}_{stamp}.png')
+            cv2.imwrite(path, frame)
+            logger.info('diagnostic screenshot saved: {} tag={}'.format(path, tag))
+            return path
         except Exception as error:
             logger.debug(f'diagnostic screenshot {tag} failed: {error}')
+            return None
 
     def ocr(self, *args, **kwargs):
         """OCR 包一层诊断：无效帧记录日志/截图，并识别资源校验失败弹窗。"""
@@ -1272,6 +1292,8 @@ class BaseWWTask(BaseTask):
         previous_hwnd = getattr(self, '_login_window_hwnd', None)
         if current_hwnd and previous_hwnd and current_hwnd != previous_hwnd:
             self._login_restart_detected = True
+            _base_diag('update-restart-hwnd-change', level=logging.WARNING,
+                       previous_hwnd=previous_hwnd, current_hwnd=current_hwnd)
         if current_hwnd:
             self._login_window_hwnd = current_hwnd
         try:
@@ -1279,10 +1301,12 @@ class BaseWWTask(BaseTask):
                 texts = self.ocr()
             detected = bool(self.handle_game_update_restart(texts))
         except Exception as error:
-            logger.debug(f'update restart check during login failed: {error}')
+            _base_diag('update-restart-check-failed', level=logging.WARNING,
+                       error='{}: {}'.format(type(error).__name__, error))
             detected = False
         if detected:
             self._login_restart_detected = True
+            _base_diag('update-restart-dialog-confirmed', ocr_text_count=len(texts or []))
         return detected
 
     def _account_after_restart_matches(self, account_key):
@@ -1295,10 +1319,15 @@ class BaseWWTask(BaseTask):
             return False
         try:
             from src.task.account.FeatureCodeStore import resolve_account
-            current, _ = resolve_account(self, self.executor.config_folder)
-            return bool(current) and current == account_key
+            current, code = resolve_account(self, self.executor.config_folder)
+            matched = bool(current) and current == account_key
+            _base_diag('restart-account-check', target=account_key, current=current,
+                       feature_code=code, matched=matched)
+            return matched
         except Exception as error:
-            logger.debug(f'feature code check after update restart failed: {error}')
+            _base_diag('restart-account-check-failed', level=logging.WARNING,
+                       target=account_key,
+                       error='{}: {}'.format(type(error).__name__, error))
             return False
 
     def recover_login_after_update(self, account_key=None, time_out=180):
@@ -1310,6 +1339,7 @@ class BaseWWTask(BaseTask):
         """
         self._login_restart_detected = False
         self.logged_in = False
+        _base_diag('recovery-start', target=account_key, time_out=time_out)
         self.log_info(self.tr('Game restarted during login; reselecting the target account'))
         deadline = time.monotonic() + time_out
         while time.monotonic() < deadline:
@@ -1318,12 +1348,15 @@ class BaseWWTask(BaseTask):
             except Exception:
                 texts = []
             if self.check_update_restart_during_login(texts):
+                _base_diag('recovery-update-loop', target=account_key)
                 self.sleep(2)
                 continue
             try:
                 if self.in_team_and_world():
                     if self._account_after_restart_matches(account_key):
                         from src.task.account.MultiAccountConfigStore import display_account
+                        _base_diag('recovery-target-in-world', target=account_key,
+                                   decision='skip-account-switch')
                         self.log_info(self.tr(
                             'Restarted into the target account {account}; skipping account switch'
                         ).format(account=display_account(account_key)))
@@ -1333,19 +1366,27 @@ class BaseWWTask(BaseTask):
                         return True
                     # 不是目标账号（或特征码无法识别）：退回登录页重新选号，
                     # 绝不沿用记忆账号直接执行任务。
+                    _base_diag('recovery-world-mismatch', target=account_key,
+                               decision='back-to-login')
                     self.ensure_main(time_out=60)
                     if hasattr(self, '_switch_to_login'):
                         self._switch_to_login()
                     continue
             except Exception as error:
-                logger.debug(f'world check after update restart failed: {error}')
+                _base_diag('recovery-world-check-failed', level=logging.WARNING,
+                           target=account_key,
+                           error='{}: {}'.format(type(error).__name__, error))
             combo = self._login_combo() if hasattr(self, '_login_combo') else None
             if combo or self.find_boxes(texts, match=LOGIN_TEXTS):
                 # 新客户端已回到登录页：解除旧弹窗的防重复标记，
                 # 后续若再次更新仍能正常确认并重新选号。
                 self._update_restart_pending = False
+                _base_diag('recovery-login-screen', target=account_key,
+                           combo_available=bool(combo))
                 return False
             self.sleep(2)
+        _base_diag('recovery-timeout', level=logging.ERROR,
+                   target=account_key, seconds=time_out)
         raise WaitFailedException(self.tr('Timed out waiting for the login screen after update restart.'))
 
     def _graceful_stop_client(self):
@@ -1393,9 +1434,11 @@ class BaseWWTask(BaseTask):
             return False
         self._resource_verify_last_check = now
         found = False
+        boxes = []
         if texts:
             try:
-                found = bool(self.find_boxes(texts, match=RESOURCE_VERIFY_FAIL_TEXTS))
+                boxes = self.find_boxes(texts, match=RESOURCE_VERIFY_FAIL_TEXTS)
+                found = bool(boxes)
             except Exception:
                 found = False
         if not found:
@@ -1407,11 +1450,19 @@ class BaseWWTask(BaseTask):
                                      log=getattr(self, 'debug', False))
                     found = bool(boxes)
             except Exception as error:
-                logger.debug(f'resource verify dialog check failed: {error}')
+                _base_diag('resource-verify-check-failed', level=logging.WARNING,
+                           error='{}: {}'.format(type(error).__name__, error))
                 found = False
             finally:
                 self._in_resource_verify_check = False
         if found:
+            try:
+                frame_available = frame is not None or self.executor.frame is not None
+            except Exception:
+                frame_available = None
+            _base_diag('resource-verify-detected', level=logging.WARNING,
+                       matched_texts=[getattr(box, 'name', str(box)) for box in boxes[:5]],
+                       frame_available=frame_available)
             self._handle_resource_verify_failure()
             return True
         return False
@@ -1423,29 +1474,38 @@ class BaseWWTask(BaseTask):
         诱因，因此这里只等待并观察，不主动干预。
         """
         names = self._game_client_process_names()
+        _base_diag('resource-wait-start', process_names=names,
+                   exit_timeout=exit_timeout, restart_timeout=restart_timeout)
         if names:
             deadline = time.monotonic() + exit_timeout
             while time.monotonic() < deadline and self._game_client_process_running():
                 self.sleep(2)
-            if self._game_client_process_running():
+            still_running = self._game_client_process_running()
+            _base_diag('resource-wait-exit', still_running=still_running)
+            if still_running:
                 self.log_warning(self.tr('Game is still running after confirming resource repair; waiting'))
             deadline = time.monotonic() + restart_timeout
             while time.monotonic() < deadline and not self._game_client_process_running():
                 self.sleep(3)
+            _base_diag('resource-wait-relaunch', running=self._game_client_process_running())
         deadline = time.monotonic() + 180
         while time.monotonic() < deadline:
             try:
                 self.executor.device_manager.do_refresh(True)
             except Exception as error:
-                logger.debug(f'refresh after resource repair failed: {error}')
+                _base_diag('resource-wait-refresh-failed', level=logging.WARNING,
+                           error='{}: {}'.format(type(error).__name__, error))
             if self._game_window_connected():
+                _base_diag('resource-wait-connected')
                 return True
             # 修复后可能再弹一次热更新，照常确认但不要重复拉起游戏。
             try:
                 self.check_update_restart_during_login()
             except Exception as error:
-                logger.debug(f'update check after resource repair failed: {error}')
+                _base_diag('resource-wait-update-check-failed', level=logging.WARNING,
+                           error='{}: {}'.format(type(error).__name__, error))
             self.sleep(2)
+        _base_diag('resource-wait-timeout', level=logging.ERROR, seconds=180)
         self.log_warning(self.tr('Game window did not come back after resource repair'))
         return False
 
@@ -1459,27 +1519,37 @@ class BaseWWTask(BaseTask):
             self.login_screen_visible = False
             self.log_warning(self.tr(
                 'Resource verification failed; confirming to let the launcher repair and restart the game'))
-            self._diag_screenshot('resource_verify_failed')
+            screenshot = self._diag_screenshot('resource_verify_failed')
+            account = self._target_account_key()
+            _base_diag('resource-verify-handler-start', level=logging.WARNING,
+                       target_account=account, screenshot=screenshot)
+            confirm_source = 'coordinate-fallback'
             try:
                 frame = self.executor.frame
                 confirm = self.ocr(frame=frame, match=RESOURCE_VERIFY_CONFIRM_TEXTS,
                                    log=getattr(self, 'debug', False))
                 if confirm:
+                    confirm_source = 'ocr'
                     self.click(confirm, after_sleep=2)
                 else:
                     self.click(0.64, 0.65, after_sleep=2)
             except Exception as error:
-                logger.debug(f'resource verify confirm click failed: {error}')
+                _base_diag('resource-verify-confirm-failed', level=logging.WARNING,
+                           error='{}: {}'.format(type(error).__name__, error))
                 try:
                     self.click(0.64, 0.65, after_sleep=2)
                 except Exception:
                     pass
-            self._wait_resource_verify_restart()
-            account = self._target_account_key()
+            _base_diag('resource-verify-confirmed', source=confirm_source)
+            window_ready = self._wait_resource_verify_restart()
             self.recover_login_after_update(account_key=account, time_out=300)
             self._update_restart_pending = False
+            _base_diag('resource-verify-recovered', target_account=account,
+                       window_ready=window_ready)
             self.log_info(self.tr('Game repaired and restarted; continuing the same account task'))
         except Exception as error:
+            _base_diag('resource-verify-recovery-failed', level=logging.ERROR,
+                       error='{}: {}'.format(type(error).__name__, error))
             self.log_warning(self.tr('Resource verification recovery failed: {error}').format(error=error))
         finally:
             self._resource_verify_pending = False

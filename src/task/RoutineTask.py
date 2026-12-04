@@ -6,6 +6,7 @@ their battle/navigation logic. A failing item is isolated so later items still
 run. Multi-account users simply pick a different plan name per account.
 """
 
+import logging
 from copy import deepcopy
 from datetime import date
 
@@ -48,6 +49,19 @@ from src.task.routine.RoutinePlans import (
 from src.task.task_icons import task_icon
 
 logger = Logger.get_logger(__name__)
+
+
+def _routine_diag(event, level=logging.INFO, **fields):
+    """统一登录诊断日志；key=value 便于按账号/阶段/异常类型检索。"""
+    detail = ' '.join('{}={!r}'.format(key, value) for key, value in fields.items())
+    message = 'routine diagnostic [%s] %s' % (event, detail)
+    if level >= logging.ERROR:
+        logger.error(message)
+    elif level >= logging.WARNING:
+        logger.warning(message)
+    else:
+        logger.info(message)
+
 
 WAIT_STAMINA_KEY = '等待体力恢复'
 STAMINA_GAP_KEY = '体力等待缺口上限'
@@ -181,13 +195,18 @@ class RoutineTask(WWOneTimeTask, BaseCombatTask):
     def _select_target_account(self, account_key):
         def ensure_no_restart():
             if self.check_update_restart_during_login():
+                _routine_diag('select-restart-detected', level=logging.WARNING,
+                              target=display_account(account_key))
                 raise LoginRestartedException(
                     self.tr('Game restarted during account selection'))
 
         def not_found():
             # 更新重启会让旧账号列表失效；这种情况交给重试流程重选，
             # 不能直接判登录失败（否则任务流会继续跑在错误账号上）。
-            if getattr(self, '_login_restart_detected', False):
+            restart = bool(getattr(self, '_login_restart_detected', False))
+            _routine_diag('select-not-found', level=logging.WARNING,
+                          target=display_account(account_key), restart_pending=restart)
+            if restart:
                 return LoginRestartedException(
                     self.tr('Game restarted during account selection'))
             return WaitFailedException(
@@ -198,16 +217,24 @@ class RoutineTask(WWOneTimeTask, BaseCombatTask):
         combo = self._login_combo()
         if combo:
             items = combo_items(combo)
-            matches = [index for index, text in enumerate(items)
-                       if account_key_from_ocr(text) == account_key]
+            keys = [account_key_from_ocr(text) for text in items]
+            matches = [index for index, key in enumerate(keys) if key == account_key]
+            _routine_diag('select-combo', target=display_account(account_key),
+                          item_count=len(items),
+                          accounts=[display_account(key) for key in keys if key],
+                          match_index=matches[-1] if matches else None)
             if matches and select_combo_item(combo, matches[-1]):
                 self.sleep(1)
-                if account_key_from_ocr(combo_selected_item(combo)) == account_key:
+                selected = account_key_from_ocr(combo_selected_item(combo))
+                _routine_diag('select-combo-confirm', target=display_account(account_key),
+                              selected=display_account(selected) if selected else None)
+                if selected == account_key:
                     ensure_no_restart()
                     return
             raise not_found()
         # OCR fallback for accounts that do not expose a native ComboBox.
         previous = getattr(self, '_ocr_account_selection', False)
+        _routine_diag('select-ocr-start', target=display_account(account_key))
         try:
             self._ocr_account_selection = True
             for attempt in range(5):
@@ -215,12 +242,16 @@ class RoutineTask(WWOneTimeTask, BaseCombatTask):
                 ensure_no_restart()
                 box = self._at_login_screen()
                 if box is None:
+                    _routine_diag('select-ocr-no-account-box', target=display_account(account_key),
+                                  attempt=attempt + 1)
                     continue
                 self.click(box, after_sleep=2)
                 self.sleep(1)
                 ensure_no_restart()
                 matches = [b for b in self.ocr()
                            if account_key_from_ocr(b.name) == account_key]
+                _routine_diag('select-ocr-candidates', target=display_account(account_key),
+                              attempt=attempt + 1, count=len(matches))
                 if matches:
                     self.click(max(matches, key=lambda b: b.y + b.height / 2), after_sleep=2)
                     self.sleep(1)
@@ -233,17 +264,29 @@ class RoutineTask(WWOneTimeTask, BaseCombatTask):
     def _login_target_account(self, account_key):
         """选号遇到更新重启时重新选号，不把界面失效误判为登录失败。"""
         for attempt in range(LOGIN_UPDATE_RESTART_RETRIES):
+            _routine_diag('login-attempt', target=display_account(account_key),
+                          attempt=attempt + 1, maximum=LOGIN_UPDATE_RESTART_RETRIES)
             try:
                 self._login_target_account_once(account_key)
+                _routine_diag('login-success', target=display_account(account_key),
+                              attempt=attempt + 1)
                 return
             except LoginRestartedException as error:
+                _routine_diag('login-restarted', level=logging.WARNING,
+                              target=display_account(account_key), attempt=attempt + 1,
+                              error='{}: {}'.format(type(error).__name__, error))
                 if attempt + 1 >= LOGIN_UPDATE_RESTART_RETRIES:
+                    _routine_diag('login-restart-exhausted', level=logging.ERROR,
+                                  target=display_account(account_key),
+                                  attempts=LOGIN_UPDATE_RESTART_RETRIES)
                     raise WaitFailedException(self.tr(
                         'Account selection was interrupted by a restart {count} times'
                     ).format(count=LOGIN_UPDATE_RESTART_RETRIES)) from error
                 self.log_warning(self.tr('{error}; waiting for restart and selecting again').format(error=error))
                 if self.recover_login_after_update(account_key):
                     # 特征码确认重启后已经是目标账号，跳过登录直接执行任务。
+                    _routine_diag('login-recovery-skip', target=display_account(account_key),
+                                  attempt=attempt + 1)
                     return
 
     def _login_target_account_once(self, account_key):
@@ -255,6 +298,7 @@ class RoutineTask(WWOneTimeTask, BaseCombatTask):
                 mouse_reset.disable()
         try:
             self._select_target_account(account_key)
+            _routine_diag('select-done', target=display_account(account_key))
             previous = getattr(self, '_login_cursor_active', False)
             try:
                 self._login_cursor_active = True
@@ -264,7 +308,12 @@ class RoutineTask(WWOneTimeTask, BaseCombatTask):
                 if login:
                     self.click(login, after_sleep=3)
                 else:
+                    _routine_diag('login-click-fallback', level=logging.WARNING,
+                                  target=display_account(account_key),
+                                  reason='login button not found by OCR')
                     self.click_relative(0.5, 0.568, hcenter=True, vcenter=True, after_sleep=3)
+                _routine_diag('login-click', target=display_account(account_key),
+                              source='ocr' if login else 'coordinate')
                 self.logged_in = False
                 # 登录进入大世界偶发超时：重试一次再确认失败，避免偶发
                 # 加载慢导致整条流水线/账号队列被误判为失败。
@@ -277,6 +326,9 @@ class RoutineTask(WWOneTimeTask, BaseCombatTask):
                     # 否则 retry 会把登录超时吞掉继续空转。
                     raise
                 except Exception as first_error:
+                    _routine_diag('login-world-timeout', level=logging.WARNING,
+                                  target=display_account(account_key),
+                                  error='{}: {}'.format(type(first_error).__name__, first_error))
                     self.log_warning(self.tr('Login did not reach the game world ({error}); retrying once.').format(error=first_error))
                     self.ensure_main(time_out=180)
                 # Record the actually logged-in account for per-account budgets
@@ -297,6 +349,7 @@ class RoutineTask(WWOneTimeTask, BaseCombatTask):
                             code=code, account=display_account(account_key)))
                 except Exception:
                     pass
+                _routine_diag('login-world-confirmed', target=display_account(account_key))
                 self.log_info(self.tr('{account} logged in successfully').format(
                     account=display_account(account_key)))
             finally:

@@ -10,6 +10,7 @@ always propagates immediately.
 """
 
 import importlib
+import logging
 import os
 import re
 from contextlib import contextmanager
@@ -39,6 +40,25 @@ from src.task.routine.FlowSteps import (
 from src.task.task_icons import task_icon
 
 logger = Logger.get_logger(__name__)
+
+
+def _flow_diag(event, level=logging.INFO, **fields):
+    """统一的结构化流程诊断日志。
+
+    用 key=value 输出关键判定依据，复盘时可直接 grep ``flow diagnostic [...]``
+    定位是哪一步、哪个账号、什么状态下失败；模块级 logger 不依赖任务实例，
+    异常路径里也能安全记录。
+    """
+    detail = ' '.join('{}={!r}'.format(key, value) for key, value in fields.items())
+    message = 'flow diagnostic [%s] %s' % (event, detail)
+    # Mon 的 Logger 是轻量封装，不保证实现 stdlib 的 log(level, ...)。
+    if level >= logging.ERROR:
+        logger.error(message)
+    elif level >= logging.WARNING:
+        logger.warning(message)
+    else:
+        logger.info(message)
+
 
 # 登录/切号失败后绝不能继续跑任务，否则会在错误账号上执行日常。
 ACCOUNT_STEPS = {'login', 'switch_account'}
@@ -196,10 +216,15 @@ class CustomFlowTask(WWOneTimeTask, BaseCombatTask):
         self.log_info(self.tr('Logging in: {account}').format(
             account=display_account(account_key)))
         for attempt in range(LOGIN_UPDATE_RESTART_RETRIES):
+            _flow_diag('login-attempt', target=display_account(account_key),
+                       attempt=attempt + 1, maximum=LOGIN_UPDATE_RESTART_RETRIES,
+                       restart_pending=bool(getattr(self, '_login_restart_detected', False)))
             try:
                 # 更新重启后当前界面已作废，先等新客户端起来，再重新判定。
                 if getattr(self, '_login_restart_detected', False):
                     if self.recover_login_after_update(account_key):
+                        _flow_diag('login-recovery-skip', target=display_account(account_key),
+                                   attempt=attempt + 1, reason='restarted into target account')
                         self.info_set('当前账号', display_account(account_key))
                         return
                 # 有原生账号选择框就直接选；没有就走启动器
@@ -208,20 +233,34 @@ class CustomFlowTask(WWOneTimeTask, BaseCombatTask):
                     self.wait_until(
                         lambda: bool(self._login_combo()) or self._handle_launcher_login_gate(),
                         time_out=120, settle_time=2, raise_if_not_found=False)
+                _flow_diag('login-combo', attempt=attempt + 1,
+                           combo_available=bool(self._login_combo()))
                 # 框里只有记忆账号时点「切换账号」，直到目标账号可见。
                 self._ensure_account_list_visible(account_key)
+                _flow_diag('login-list-ready', attempt=attempt + 1,
+                           target=display_account(account_key))
                 RoutineTask._login_target_account(self, account_key)
                 # 登录成功后自动学习"特征码 -> 账号"，以后在游戏内即可直接反查当前账号。
                 self._learn_feature_code(account_key)
+                _flow_diag('login-success', target=display_account(account_key),
+                           attempt=attempt + 1)
                 return
             except LoginRestartedException as error:
+                _flow_diag('login-restarted', level=logging.WARNING,
+                           target=display_account(account_key), attempt=attempt + 1,
+                           error='{}: {}'.format(type(error).__name__, error))
                 if attempt + 1 >= LOGIN_UPDATE_RESTART_RETRIES:
+                    _flow_diag('login-restart-exhausted', level=logging.ERROR,
+                               target=display_account(account_key),
+                               attempts=LOGIN_UPDATE_RESTART_RETRIES)
                     raise WaitFailedException(self.tr(
                         'Account selection was interrupted by a restart {count} times'
                     ).format(count=LOGIN_UPDATE_RESTART_RETRIES)) from error
                 self.log_warning(self.tr('{error}; restarting the account selection flow').format(
                     error=error))
                 if self.recover_login_after_update(account_key):
+                    _flow_diag('login-recovery-skip', target=display_account(account_key),
+                               attempt=attempt + 1, reason='restarted into target account')
                     self.info_set('当前账号', display_account(account_key))
                     return
 
@@ -255,9 +294,15 @@ class CustomFlowTask(WWOneTimeTask, BaseCombatTask):
         """
         try:
             current = self.current_account_by_feature()
-            return bool(current) and current == account_key
+            matched = bool(current) and current == account_key
+            _flow_diag('already-logged-in', target=display_account(account_key),
+                       current=display_account(current) if current else None,
+                       skip_login=matched)
+            return matched
         except Exception as error:
-            logger.debug('already-logged-in check failed: %s', error)
+            _flow_diag('already-logged-in-failed', level=logging.WARNING,
+                       target=display_account(account_key),
+                       error='{}: {}'.format(type(error).__name__, error))
             return False
 
     def current_account_by_feature(self):
@@ -267,7 +312,8 @@ class CustomFlowTask(WWOneTimeTask, BaseCombatTask):
             account, _ = resolve_account(self, self.executor.config_folder)
             return account
         except Exception as error:
-            logger.debug('resolve account by feature code failed: %s', error)
+            _flow_diag('feature-resolve-failed', level=logging.WARNING,
+                       error='{}: {}'.format(type(error).__name__, error))
             return None
 
     def _ensure_account_list_visible(self, account_key):
@@ -290,29 +336,43 @@ class CustomFlowTask(WWOneTimeTask, BaseCombatTask):
         combo = self._login_combo()
         if combo:
             items = combo_items(combo)
+            visible_keys = [account_key_from_ocr(text) for text in items]
+            _flow_diag('account-list-combo', target=display_account(account_key),
+                       visible_accounts=[display_account(key) for key in visible_keys if key],
+                       item_count=len(items))
             if any(account_key_from_ocr(text) == account_key for text in items):
                 return
             # 列表里只有别的账号（多半是上次登录的）-> 需要切回账号选择页
             switch = self.find_one(Labels.switch_account, vertical_variance=0.1, threshold=0.7)
+            _flow_diag('account-list-switch-button', target=display_account(account_key),
+                       found=bool(switch))
             if switch:
                 self.log_info(self.tr('Account list hidden; clicking switch-account'))
                 self.click(switch, after_sleep=3)
                 self.wait_until(lambda: self._account_list_contains(account_key),
                                 time_out=30, settle_time=2, raise_if_not_found=False)
+                _flow_diag('account-list-after-switch', target=display_account(account_key),
+                           visible=bool(self._account_list_contains(account_key)))
             return
 
         # 2) 无 ComboBox：OCR 判断当前显示的账号是否就是目标账号
         texts = self.ocr()
         visible_keys = [account_key_from_ocr(b.name) for b in texts
                         if '*' in b.name or '@' in b.name]
+        _flow_diag('account-list-ocr', target=display_account(account_key),
+                   visible_accounts=[display_account(key) for key in visible_keys if key])
         if account_key in visible_keys:
             return
         switch = self.find_one(Labels.switch_account, vertical_variance=0.1, threshold=0.7)
+        _flow_diag('account-list-switch-button', target=display_account(account_key),
+                   found=bool(switch), source='ocr')
         if switch:
             self.log_info(self.tr('Account list hidden; clicking switch-account'))
             self.click(switch, after_sleep=3)
             self.wait_until(lambda: self._account_list_contains(account_key),
                             time_out=30, settle_time=2, raise_if_not_found=False)
+            _flow_diag('account-list-after-switch', target=display_account(account_key),
+                       visible=bool(self._account_list_contains(account_key)), source='ocr')
 
     def _account_list_contains(self, account_key):
         """当前界面是否已能看到目标账号（ComboBox 或 OCR 账号文字）。"""
@@ -324,7 +384,10 @@ class CustomFlowTask(WWOneTimeTask, BaseCombatTask):
             return True
         try:
             texts = self.ocr()
-        except Exception:
+        except Exception as error:
+            _flow_diag('account-list-check-failed', level=logging.WARNING,
+                       target=display_account(account_key),
+                       error='{}: {}'.format(type(error).__name__, error))
             return False
         return any(account_key_from_ocr(b.name) == account_key for b in texts
                    if '*' in b.name or '@' in b.name)
@@ -498,15 +561,32 @@ class CustomFlowTask(WWOneTimeTask, BaseCombatTask):
                 entry['error'] = str(error)
                 self.results.append((label, 'failed', str(error)))
                 self.log_error(self.tr('任务流步骤失败：{step}').format(step=label), error)
-                self.screenshot(f'custom_flow_fail_{step_id}')
+                shot = f'custom_flow_fail_{step_id}'
+                self.screenshot(shot)
+                try:
+                    current = self.current_account_by_feature() if step_id in ACCOUNT_STEPS else None
+                except Exception:
+                    current = None
+                _flow_diag('step-failed', level=logging.ERROR, index=index, total=total,
+                           step=step_id, label=label,
+                           target=display_account(getattr(self, '_flow_account_key', None))
+                           if getattr(self, '_flow_account_key', None) else None,
+                           current=display_account(current) if current else None,
+                           exception='{}: {}'.format(type(error).__name__, error),
+                           screenshot=shot)
                 if step_id in ACCOUNT_STEPS:
                     # 账号没切成功还继续执行日常，会把任务跑在错误账号上。
                     reason = self.tr('Login/switch account failed; remaining steps cancelled')
+                    cancelled = []
                     for pending in self.step_status[index:]:
                         if pending['status'] == 'pending':
                             pending['status'] = 'skipped'
                             pending['error'] = reason
+                            cancelled.append(pending['label'])
                             self.results.append((pending['label'], 'skipped', reason))
+                    _flow_diag('account-step-cancelled', level=logging.WARNING,
+                               step=step_id, cancelled_steps=cancelled,
+                               reason=str(reason))
                     self.log_warning(self.tr('Login/switch account failed; remaining steps cancelled.'))
                     break
                 self.log_warning(self.tr('Continuing with the next step after a failure.'))
@@ -769,11 +849,15 @@ class CustomFlowTask(WWOneTimeTask, BaseCombatTask):
 
         state = self._game_state()
         self.log_info(self.tr('Login step detected game state: {state}').format(state=state))
+        _flow_diag('login-step-start', target=display_account(account_key),
+                   server=server, state=state, from_game=from_game)
 
         # 优化：游戏已经在大世界、且特征码识别出的当前账号就是目标账号时，
         # 无需切回登录界面重登——直接跳过本步执行后续任务。
         # 典型场景：用户已手动登录好第一个账号，再启动多账号工作流。
         if state == 'world' and self._already_logged_in_as(account_key, server):
+            _flow_diag('login-step-skip', target=display_account(account_key),
+                       reason='feature code matches target in world')
             self.log_info(self.tr('Already logged in as target account {account}; skipping login.').format(
                 account=display_account(account_key)))
             self.info_set('当前账号', display_account(account_key))
@@ -786,12 +870,16 @@ class CustomFlowTask(WWOneTimeTask, BaseCombatTask):
         if state == 'world':
             # Already inside the game with the previous account: go back to the
             # login screen, then pick the requested account explicitly.
+            _flow_diag('login-step-back-to-login', target=display_account(account_key),
+                       reason='world account does not match target')
             self.logged_in = False
             self.ensure_main(time_out=180)
             self._switch_to_login()
         elif state == 'unknown':
             # Not sure which screen we are on. Rely on the shared helper to
             # bring us to a known state (it tolerates already being at login).
+            _flow_diag('login-step-unknown-state', target=display_account(account_key),
+                       from_game=from_game, switch_to_login=from_game)
             if from_game:
                 self.logged_in = False
                 self.ensure_main(time_out=180)
@@ -805,6 +893,9 @@ class CustomFlowTask(WWOneTimeTask, BaseCombatTask):
         target = getattr(self, '_flow_account_key', None)
         if target:
             current = self.current_account_by_feature()
+            _flow_diag('run-task-account-check', target=display_account(target),
+                       current=display_account(current) if current else None,
+                       allowed=(not current or current == target))
             if current and current != target:
                 raise WaitFailedException(self.tr(
                     'Refusing to run task: current account {current} does not match target {target}'

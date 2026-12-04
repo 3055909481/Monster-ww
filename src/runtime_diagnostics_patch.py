@@ -72,11 +72,11 @@ _last_shot_time = 0
 
 
 def _save_desktop_screenshot(tag):
-    """节流保存桌面截图，失败静默。"""
+    """节流保存桌面截图，返回路径供诊断日志引用；失败静默。"""
     global _last_shot_time
     now = time.monotonic()
     if now - _last_shot_time < 30:
-        return
+        return None
     _last_shot_time = now
     try:
         from PIL import ImageGrab
@@ -84,9 +84,13 @@ def _save_desktop_screenshot(tag):
         folder = os.path.join(os.getcwd(), 'screenshots', 'diagnostics')
         os.makedirs(folder, exist_ok=True)
         stamp = datetime.now().strftime('%Y%m%d_%H%M%S')
-        ImageGrab.grab().save(os.path.join(folder, '{}_{}.png'.format(tag, stamp)))
+        path = os.path.join(folder, '{}_{}.png'.format(tag, stamp))
+        ImageGrab.grab().save(path)
+        logger.info('diagnostic desktop screenshot saved: %s tag=%s', path, tag)
+        return path
     except Exception as error:
         logger.debug('diagnostic desktop screenshot failed: %s', error)
+        return None
 
 
 _last_log_time = 0
@@ -122,7 +126,9 @@ def _make_interaction_wrapper(original, action):
                     recovered = False
                 _log_focus_recovery(action, _window_description(window), foreground, recovered)
                 if not recovered:
-                    _save_desktop_screenshot('focus_lost')
+                    shot = _save_desktop_screenshot('focus_lost')
+                    if shot:
+                        logger.info('focus diagnostic screenshot: %s action=%s', shot, action)
                     return None
         except Exception as error:
             logger.debug('focus guard failed for %s: %s', action, error)
@@ -131,7 +137,8 @@ def _make_interaction_wrapper(original, action):
     return wrapper
 
 
-_capture_state = {'consecutive': 0, 'last_log': 0.0, 'last_shot': 0.0}
+_capture_state = {'consecutive': 0, 'first_empty': 0.0,
+                  'last_log': 0.0, 'last_shot': 0.0}
 
 
 def _patched_get_frame(self, busy_wait=0):
@@ -139,21 +146,30 @@ def _patched_get_frame(self, busy_wait=0):
     if frame is None:
         _capture_state['consecutive'] += 1
         now = time.monotonic()
+        if _capture_state['consecutive'] == 1:
+            _capture_state['first_empty'] = now
         if now - _capture_state['last_log'] >= 15:
             _capture_state['last_log'] = now
             window = getattr(self, 'hwnd_window', None)
             logger.warning(
-                'capture diagnostic: %d consecutive empty frames, method=%s target=%s foreground=%s',
-                _capture_state['consecutive'], type(self).__name__,
+                'capture diagnostic: %d consecutive empty frames for %.1fs, '
+                'method=%s busy_wait=%s target=%s foreground=%s',
+                _capture_state['consecutive'], now - _capture_state['first_empty'],
+                type(self).__name__, busy_wait,
                 _window_description(window), _foreground_description())
             if now - _capture_state['last_shot'] >= 60:
                 _capture_state['last_shot'] = now
-                _save_desktop_screenshot('no_frame')
+                shot = _save_desktop_screenshot('no_frame')
+                if shot:
+                    logger.info('capture diagnostic screenshot: %s', shot)
         return None
     if _capture_state['consecutive']:
-        logger.info('capture diagnostic: frames resumed after %d empty attempts',
-                    _capture_state['consecutive'])
+        logger.info('capture diagnostic: frames resumed after %d empty attempts (%.1fs), method=%s',
+                    _capture_state['consecutive'],
+                    time.monotonic() - _capture_state['first_empty'],
+                    type(self).__name__)
     _capture_state['consecutive'] = 0
+    _capture_state['first_empty'] = 0.0
     return frame
 
 

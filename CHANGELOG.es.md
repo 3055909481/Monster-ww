@@ -2,6 +2,11 @@
 
 El historial comienza en v3.0.0.
 
+## v1.1.37 (2026-12-04)
+
+- Se añadieron registros de diagnóstico estructurados en el inicio/cambio de cuenta de flujos personalizados, la verificación de cuenta, la recuperación tras reinicios por actualización y la reparación por validación de recursos. Ahora se registran la cuenta objetivo/actual, la etapa, la decisión y el tipo de excepción para diagnosticar el próximo fallo sin conjeturas.
+- Las capturas de diagnóstico ahora registran su ruta guardada. Los registros de fotogramas vacíos incluyen la duración y la reanudación; los registros de omisión del arranque previo indican la tarea y el flujo; los errores de combate automático registran el tipo de excepción y la traza sin desactivar el interruptor del usuario.
+
 ## v1.1.36 (2026-12-04)
 
 - Se corrigió el error `AttributeError: 'CustomFlowTask' object has no attribute '_login_target_account_once'` en los pasos de inicio de sesión/cambio de cuenta de los flujos personalizados desde v1.1.33. CustomFlowTask ahora delega ese método auxiliar a RoutineTask, por lo que la selección de cuenta vuelve a funcionar.

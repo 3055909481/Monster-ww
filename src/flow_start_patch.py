@@ -114,7 +114,15 @@ def _start_device(self, *args, **kwargs):
     else:
         reason = None
     if reason:
-        logger.info('%s; skipping framework start_device', reason)
+        task_name = type(task).__name__ if task is not None else None
+        flow_name = None
+        try:
+            flow_name = getattr(task, 'flow_name', None) or getattr(task, 'config', {}).get(
+                'Custom Flow')
+        except Exception:
+            pass
+        logger.info('%s; skipping framework start_device task=%s flow=%s',
+                    reason, task_name, flow_name)
         # start_device 成功时会发 starting_emulator(True, None, 0) 通知 UI 收起
         # 启动进度条；这里必须同样发出，否则弹窗会一直转圈。
         try:
