@@ -2,6 +2,11 @@
 
 El historial comienza en v3.0.0.
 
+## v1.1.41 (2026-12-04)
+
+- Se corrige que una muerte se tratara como una salida normal de combate cuando la ventana de resurrección aparece después de la comprobación de «fuera de combate». Ahora `combat_once` vuelve a buscar la ventana de resurrección en la ruta de salida anómala (con una espera mayor y doble confirmación de que el personaje no está en el equipo), ejecuta la resurrección y reanuda la tarea en lugar de dirigirse a reclamar la recompensa y fallar con «debes estar en el mundo abierto y en un equipo». Las salidas normales de combate (personaje aún en el equipo) no se ven afectadas.
+- Se corrige que el paso de inicio de sesión empezara a seleccionar la cuenta mientras el lanzador aún descargaba actualizaciones o mostraba una pantalla de transición en negro, lo que terminaba en «cuenta no encontrada en la lista». Cuando el estado del juego indica login, el flujo espera ahora (hasta 600 s) a que aparezca una pantalla de inicio de sesión usable antes de seleccionar, evitando confundir marcas de agua o fotogramas negros con una lista de cuentas.
+
 ## v1.1.40 (2026-12-04)
 
 - Se corrige un error por el que desactivar «Iniciar automáticamente el juego al ejecutar tareas» también bloqueaba el paso «Iniciar juego» dentro de los flujos personalizados. El interruptor ahora solo suprime el lanzamiento previo del framework; los lanzamientos explícitos dentro de la tarea (paso `start_game` del flujo personalizado y la recuperación tras una actualización-reinicio) siempre se ejecutan. Antes el flujo imprimía `Starting <server> client` pero nunca iniciaba el juego, y el OCR esperaba una imagen que no aparecía.

@@ -2,6 +2,11 @@
 
 Release history starts at v3.0.0.
 
+## v1.1.41 (2026-12-04)
+
+- Fixed death being treated as a normal combat exit when the revive popup renders later than the "not in combat" check. `combat_once` now re-probes the revive popup (with a longer, team-presence-confirmed check) on the abnormal-exit path, so characters are revived and the task re-enters instead of walking into reward claim and failing with "please be in the overworld and in a team". Normal combat exits (character still in team) are unaffected.
+- Fixed the login step starting account selection while the launcher is still downloading updates or showing a black transition screen, which ended in "account not found in list". When the game state reads as login, the flow now first waits (up to 600s) for a usable login/launcher screen before selecting, so watermarks or black-frame noise are not mistaken for an account list.
+
 ## v1.1.40 (2026-12-04)
 
 - Fixed a bug where turning off "Auto Start Game When Task Starts" also blocked the `start_game` step inside custom flows. The switch now only suppresses the framework's pre-task launch; explicit in-task launches (custom flow `start_game` and update-restart recovery) always run. Previously the flow printed `Starting <server> client` but never actually launched the game, leaving OCR waiting for a frame that never appeared.
