@@ -2,6 +2,11 @@
 
 El historial comienza en v3.0.0.
 
+## v1.1.38 (2026-12-04)
+
+- Se corrigió el bloqueo de rotación que podía aparecer después de la liberación de Linnai: una lectura tardía o ilegible del anillo de concerto ya no provoca un segundo intento de liberación. El tiempo de espera agotado registra el valor medido y guarda una captura antes de entregar el campo al siguiente personaje.
+- Se añadió un vigilante de rotación conservador de 15 segundos al combate automático. Si el mismo personaje permanece en campo sin cambio ni animación de liberación, el script fuerza el cambio y guarda una captura en lugar de esperar a que el usuario cambie de personaje manualmente.
+
 ## v1.1.37 (2026-12-04)
 
 - Se añadieron registros de diagnóstico estructurados en el inicio/cambio de cuenta de flujos personalizados, la verificación de cuenta, la recuperación tras reinicios por actualización y la reparación por validación de recursos. Ahora se registran la cuenta objetivo/actual, la etapa, la decisión y el tipo de excepción para diagnosticar el próximo fallo sin conjeturas.

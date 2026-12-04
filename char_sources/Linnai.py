@@ -14,8 +14,9 @@ class Linnai(BaseChar):
             self.continues_normal_attack(1.33)
         else:
             self.charge_heavy()
-        if self.liberation_available():
+        if self.liberation_available() and not getattr(self, '_con_wait_timed_out', False):
             self.click_liberation()
+        self._con_wait_timed_out = False
         return self.switch_next_char()
 
     def charge_heavy(self):
@@ -63,7 +64,19 @@ class Linnai(BaseChar):
                 if second_kick:
                     self.wait_after_resonance_kick()
         if not self.is_con_full() and self.click_liberation():
-            self.task.wait_until(self.is_con_full, post_action=self.click_with_interval, time_out=1.2) 
+            con_ready = self.task.wait_until(
+                self.is_con_full, post_action=self.click_with_interval, time_out=1.2)
+            if not con_ready:
+                # 协奏环 OCR/WGC 偶发读不满时，不能再等下一轮重复解放；
+                # 记录现场并交给上层轮换兜底强制切人。
+                try:
+                    self.logger.warning(
+                        'Linnai con-full wait timed out after liberation; con={} lib_cd={}'.format(
+                            self.task.get_current_con(), self.has_cd('liberation')))
+                    self.task._diag_screenshot('linnai_con_full_timeout')
+                except Exception:
+                    pass
+                self._con_wait_timed_out = True
         return True
 
     def wait_after_resonance_kick(self):
