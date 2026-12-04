@@ -2,6 +2,10 @@
 
 Release history starts at v3.0.0.
 
+## v1.1.40 (2026-12-04)
+
+- Fixed a bug where turning off "Auto Start Game When Task Starts" also blocked the `start_game` step inside custom flows. The switch now only suppresses the framework's pre-task launch; explicit in-task launches (custom flow `start_game` and update-restart recovery) always run. Previously the flow printed `Starting <server> client` but never actually launched the game, leaving OCR waiting for a frame that never appeared.
+
 ## v1.1.39 (2026-12-04)
 
 - Replaced the v1.1.38 forced-switch rotation watchdog with non-invasive recovery so the combat rotation is no longer changed by the script: Linnai's concerto timeout is still logged with a screenshot, but the original rotation continues.

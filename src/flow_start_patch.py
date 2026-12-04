@@ -106,6 +106,17 @@ def _flow_starts_game(task):
 
 
 def _start_device(self, *args, **kwargs):
+    """只拦截框架在任务运行前的预启动，放行任务内部显式启动。
+
+    框架预启动必定带 ``initial_refresh_done=True``（StartController._do_start），
+    而自定义工作流的 start_game 步骤（CustomFlowTask._start_client）和更新重启
+    恢复（BaseWWTask.handle_game_update_restart）走 Task.start_device()，不带该
+    参数。若两者一起拦截，关掉「运行任务时自动启动游戏」后，流程里显式声明的
+    启动步骤也会被跳过——表现为日志打印 Starting ... client 却没有真正的
+    starting game，游戏窗口永远不出现。
+    """
+    if not kwargs.get('initial_refresh_done', False):
+        return _original_start_device(self, *args, **kwargs)
     task = self.__dict__.get('_active_task')
     if not _wants_task_start_game():
         reason = 'task-start auto launch disabled'

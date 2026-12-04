@@ -128,9 +128,23 @@ class TestStartDeviceSkip(unittest.TestCase):
         with patch.object(fsp, '_wants_task_start_game', return_value=True), \
              patch.object(fsp, '_flow_starts_game', return_value=True), \
              patch.object(fsp, '_original_start_device', return_value='should-not-run') as orig:
-            result = fsp._start_device(controller)
+            result = fsp._start_device(controller, initial_refresh_done=True)
         self.assertTrue(result)
-        orig.assert_not_called()  # 框架启动被跳过
+        orig.assert_not_called()  # 框架预启动被跳过
+
+    def test_task_internal_start_passes_through_even_if_switch_off(self):
+        """CustomFlowTask 的 start_game 步骤无 initial_refresh_done，必须放行。"""
+        class Controller:
+            pass
+
+        controller = Controller()
+        controller._active_task = None
+        with patch.object(fsp, '_wants_task_start_game', return_value=False), \
+             patch.object(fsp, '_flow_starts_game', return_value=True), \
+             patch.object(fsp, '_original_start_device', return_value='framework') as orig:
+            result = fsp._start_device(controller)
+        self.assertEqual('framework', result)
+        orig.assert_called_once_with(controller)
 
     def test_other_task_passes_through(self):
         class Controller:
@@ -141,9 +155,9 @@ class TestStartDeviceSkip(unittest.TestCase):
         with patch.object(fsp, '_wants_task_start_game', return_value=True), \
              patch.object(fsp, '_flow_starts_game', return_value=False), \
              patch.object(fsp, '_original_start_device', return_value='framework') as orig:
-            result = fsp._start_device(controller)
+            result = fsp._start_device(controller, initial_refresh_done=True)
         self.assertEqual('framework', result)
-        orig.assert_called_once_with(controller)
+        orig.assert_called_once_with(controller, initial_refresh_done=True)
 
 
 class TestTaskStartSwitch(unittest.TestCase):
@@ -178,7 +192,7 @@ class TestTaskStartSwitch(unittest.TestCase):
         with patch.object(fsp, '_wants_task_start_game', return_value=False), \
              patch.object(fsp, '_flow_starts_game', return_value=False) as flow_detect, \
              patch.object(fsp, '_original_start_device', return_value='should-not-run') as orig:
-            result = fsp._start_device(controller)
+            result = fsp._start_device(controller, initial_refresh_done=True)
         self.assertTrue(result)
         orig.assert_not_called()
         flow_detect.assert_not_called()
