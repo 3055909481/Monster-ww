@@ -2,6 +2,12 @@
 
 El historial comienza en v3.0.0.
 
+## v1.1.39 (2026-12-04)
+
+- Se sustituye el vigilante de cambio forzado de v1.1.38 por una recuperación que no altera la rotación de combate: el tiempo de espera de concerto de Linnai sigue registrando el valor medido y una captura, pero la rotación original continúa.
+- Se añade autorrecuperación en tiempo de ejecución: si después de una entrada la imagen permanece totalmente invariable durante 5 segundos, se considera un fotograma obsoleto/congelado; se reactiva la ventana del juego, se reconstruye la captura (con enfriamiento) y se registra el evento con una captura. Si se pierde el foco, se liberan las teclas/botones retenidos antes de reintentar.
+- Se añade un reinicio suave conservador de 20 segundos sin progreso: cuando el combate no muestra cambio de personaje ni animación de liberación, el script libera las entradas retenidas y reinicia la tarea de combate en lugar de forzar un cambio de personaje o de curandero.
+
 ## v1.1.38 (2026-12-04)
 
 - Se corrigió el bloqueo de rotación que podía aparecer después de la liberación de Linnai: una lectura tardía o ilegible del anillo de concerto ya no provoca un segundo intento de liberación. El tiempo de espera agotado registra el valor medido y guarda una captura antes de entregar el campo al siguiente personaje.
