@@ -2,6 +2,11 @@
 
 Release history starts at v3.0.0.
 
+## v1.1.37 (2026-12-04)
+
+- Added structured diagnostic logs across custom-flow login/switch, account verification, update-restart recovery and resource-repair recovery. Logs now record the target/current account, stage, decision and exception type, so the next failure can be traced without guessing.
+- Diagnostic screenshots now log their saved path. Empty-frame capture logs include the duration and frame-resume event; skipped game pre-launch logs record the task and flow; auto-combat errors log the exception type and traceback without disabling the user's switch.
+
 ## v1.1.36 (2026-12-04)
 
 - Fixed custom-flow login/switch-account steps failing since v1.1.33 with `AttributeError: 'CustomFlowTask' object has no attribute '_login_target_account_once'`. CustomFlowTask now delegates that helper to RoutineTask, so account selection actually runs.
