@@ -742,10 +742,13 @@ class TestChar(TaskTestCase):
 
     def test_switch_priority_rules(self):
         class Task:
+            # 固定时钟：避免 CI 上断言前耗时超过 1s 导致 switch CD 测试偶发失败。
+            now = time.time()
+
             def time_elapsed_accounting_for_freeze(self, start, intro_motion_freeze=False):
                 if start < 0:
                     return 10000
-                return time.time() - start
+                return self.now - start
 
         task = Task()
         combat = AutoCombatTask.__new__(AutoCombatTask)
@@ -818,10 +821,13 @@ class TestChar(TaskTestCase):
 
     def test_farm_echo_healer_returns_to_main_dps(self):
         class Task:
+            # 固定时钟：避免 CI 上断言前耗时超过 1s 导致 switch CD 测试偶发失败。
+            now = time.time()
+
             def time_elapsed_accounting_for_freeze(self, start, intro_motion_freeze=False):
                 if start < 0:
                     return 10000
-                return time.time() - start
+                return self.now - start
 
         task = Task()
         healer = BaseChar(task, 0, char_type=CharType.HEALER)
@@ -1418,10 +1424,13 @@ class TestChar(TaskTestCase):
 
     def test_switch_priority_hooks(self):
         class Task:
+            # 固定时钟：避免 CI 上断言前耗时超过 1s 导致 switch CD 测试偶发失败。
+            now = time.time()
+
             def time_elapsed_accounting_for_freeze(self, start, intro_motion_freeze=False):
                 if start < 0:
                     return 10000
-                return time.time() - start
+                return self.now - start
 
         task = Task()
         combat = AutoCombatTask.__new__(AutoCombatTask)
@@ -1434,7 +1443,7 @@ class TestChar(TaskTestCase):
         self.assertEqual(current.get_switch_priority(), SwitchPriority.NORMAL)
         self.assertEqual(combat._choose_switch_target(current, False), forced)
 
-        forced.last_switch_time = time.time()
+        forced.last_switch_time = task.now
         self.assertEqual(combat._choose_switch_target(current, False), forced)
         forced.last_switch_time = -1
 
@@ -1705,10 +1714,13 @@ class TestChar(TaskTestCase):
 
     def test_non_main_char_can_chain_to_an_unbuffed_other_buffer(self):
         class Task:
+            # 固定时钟：避免 CI 上断言前耗时超过 1s 导致 switch CD 测试偶发失败。
+            now = time.time()
+
             def time_elapsed_accounting_for_freeze(self, start, intro_motion_freeze=False):
                 if start < 0:
                     return 10000
-                return time.time() - start
+                return self.now - start
 
         task = Task()
         combat = AutoCombatTask.__new__(AutoCombatTask)
@@ -1728,10 +1740,13 @@ class TestChar(TaskTestCase):
 
     def test_non_intro_current_action_time_does_not_override_buff_rotation(self):
         class Task:
+            # 固定时钟：避免 CI 上断言前耗时超过 1s 导致 switch CD 测试偶发失败。
+            now = time.time()
+
             def time_elapsed_accounting_for_freeze(self, start, intro_motion_freeze=False):
                 if start < 0:
                     return 10000
-                return time.time() - start
+                return self.now - start
 
         task = Task()
         combat = AutoCombatTask.__new__(AutoCombatTask)
@@ -1746,10 +1761,13 @@ class TestChar(TaskTestCase):
 
     def test_main_dps_prefers_lowest_buff_remaining_eligible_buffer(self):
         class Task:
+            # 固定时钟：避免 CI 上断言前耗时超过 1s 导致 switch CD 测试偶发失败。
+            now = time.time()
+
             def time_elapsed_accounting_for_freeze(self, start, intro_motion_freeze=False):
                 if start < 0:
                     return 10000
-                return time.time() - start
+                return self.now - start
 
         task = Task()
         combat = AutoCombatTask.__new__(AutoCombatTask)
@@ -1766,15 +1784,18 @@ class TestChar(TaskTestCase):
         sub_dps.last_buff_time = -1
         self.assertEqual(combat._choose_switch_target(main_dps, True), sub_dps)
 
-        sub_dps.last_switch_time = time.time()
+        sub_dps.last_switch_time = task.now
         self.assertEqual(combat._choose_switch_target(main_dps, False), healer)
 
     def test_intro_prefers_unbuffed_supports_before_main_dps(self):
         class Task:
+            # 固定时钟：避免 CI 上断言前耗时超过 1s 导致 switch CD 测试偶发失败。
+            now = time.time()
+
             def time_elapsed_accounting_for_freeze(self, start, intro_motion_freeze=False):
                 if start < 0:
                     return 10000
-                return time.time() - start
+                return self.now - start
 
         task = Task()
         combat = AutoCombatTask.__new__(AutoCombatTask)
@@ -1794,10 +1815,13 @@ class TestChar(TaskTestCase):
 
     def test_non_main_chain_does_not_target_char_in_switch_cd(self):
         class Task:
+            # 固定时钟：避免 CI 上断言前耗时超过 1s 导致 switch CD 测试偶发失败。
+            now = time.time()
+
             def time_elapsed_accounting_for_freeze(self, start, intro_motion_freeze=False):
                 if start < 0:
                     return 10000
-                return time.time() - start
+                return self.now - start
 
         task = Task()
         combat = AutoCombatTask.__new__(AutoCombatTask)
@@ -1806,17 +1830,18 @@ class TestChar(TaskTestCase):
         sub_dps = BaseChar(task, 2, char_type=CharType.SUB_DPS)
         combat.chars = [main_dps, healer, sub_dps]
 
-        sub_dps.last_switch_time = time.time()
+        sub_dps.last_switch_time = task.now
         self.assertEqual(combat._choose_switch_target(healer, False), main_dps)
 
     def test_ciaccona_can_switch_after_liberation_when_only_target_has_switch_cd(self):
         class Task:
             name = None
+            now = time.time()
 
             def time_elapsed_accounting_for_freeze(self, start, intro_motion_freeze=False):
                 if start < 0:
                     return 10000
-                return time.time() - start
+                return self.now - start
 
         task = Task()
         combat = AutoCombatTask.__new__(AutoCombatTask)
@@ -1826,15 +1851,18 @@ class TestChar(TaskTestCase):
 
         ciaccona.in_liberation = True
         ciaccona.last_liberation = time.time()
-        main_dps.last_switch_time = time.time()
+        main_dps.last_switch_time = task.now
         self.assertEqual(combat._choose_switch_target(ciaccona, False), main_dps)
 
     def test_intro_switches_from_healer_to_unbuffed_sub_dps(self):
         class Task:
+            # 固定时钟：避免 CI 上断言前耗时超过 1s 导致 switch CD 测试偶发失败。
+            now = time.time()
+
             def time_elapsed_accounting_for_freeze(self, start, intro_motion_freeze=False):
                 if start < 0:
                     return 10000
-                return time.time() - start
+                return self.now - start
 
         task = Task()
         combat = AutoCombatTask.__new__(AutoCombatTask)
@@ -1844,15 +1872,18 @@ class TestChar(TaskTestCase):
         combat.chars = [healer, sub_dps, main_dps]
 
         self.assertEqual(combat._choose_switch_target(healer, False), sub_dps)
-        main_dps.last_switch_time = time.time()
+        main_dps.last_switch_time = task.now
         self.assertEqual(combat._choose_switch_target(healer, True), sub_dps)
 
     def test_intro_switch_target_order_and_blocked_targets_are_respected(self):
         class Task:
+            # 固定时钟：避免 CI 上断言前耗时超过 1s 导致 switch CD 测试偶发失败。
+            now = time.time()
+
             def time_elapsed_accounting_for_freeze(self, start, intro_motion_freeze=False):
                 if start < 0:
                     return 10000
-                return time.time() - start
+                return self.now - start
 
         task = Task()
         combat = AutoCombatTask.__new__(AutoCombatTask)
@@ -1863,7 +1894,7 @@ class TestChar(TaskTestCase):
         forced = ForcedChar(task, 4, char_type=CharType.HEALER)
 
         for char in (healer, sub_dps, main_dps, forced):
-            char.last_switch_time = time.time()
+            char.last_switch_time = task.now
         combat.chars = [current, healer, sub_dps, main_dps, forced]
         self.assertEqual(combat._choose_switch_target(current, True), forced)
 
@@ -1888,11 +1919,12 @@ class TestChar(TaskTestCase):
     def test_priority_hooks_for_ciaccona_and_phrolova(self):
         class Task:
             name = None
+            now = time.time()
 
             def time_elapsed_accounting_for_freeze(self, start, intro_motion_freeze=False):
                 if start < 0:
                     return 10000
-                return time.time() - start
+                return self.now - start
 
         task = Task()
         current = BaseChar(task, 0, char_name=Labels.char_cantarella)
@@ -2027,11 +2059,12 @@ class TestChar(TaskTestCase):
     def test_intro_does_not_switch_to_phrolova_during_liberation_lock(self):
         class Task:
             name = None
+            now = time.time()
 
             def time_elapsed_accounting_for_freeze(self, start, intro_motion_freeze=False):
                 if start < 0:
                     return 10000
-                return time.time() - start
+                return self.now - start
 
         task = Task()
         combat = AutoCombatTask.__new__(AutoCombatTask)
