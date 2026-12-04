@@ -498,6 +498,9 @@ msgstr "Inicio Automático del Juego"
 msgid "Auto Start Game When App Starts"
 msgstr "Iniciar Juego Automáticamente al Iniciar la App"
 
+msgid "Auto Start Game When Task Starts"
+msgstr "Iniciar Juego Automáticamente al Iniciar una Tarea"
+
 msgid "Auto Login Success"
 msgstr "Inicio de Sesión Automático Exitoso"
 

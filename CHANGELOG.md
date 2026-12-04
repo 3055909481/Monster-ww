@@ -2,6 +2,10 @@
 
 Release history starts at v3.0.0.
 
+## v1.1.35 (2026-12-04)
+
+- Added a Basic Options switch "Auto Start Game When Task Starts" (Game group, default on) to control whether F9 / Run Task pre-launches Wuthering Waves. With the switch off, every task-run entry skips framework pre-launch; the client must then be started by the custom flow's `start_game` step or manually. This switch takes priority over "Auto Start Game When App Starts"; when off, app-startup auto launch is skipped as well.
+
 ## v1.1.34 (2026-12-04)
 
 - Fixed custom flows that put AK steps before `start_game`: F9/task run no longer pre-launches the game through the framework, so AK really starts first and the flow's `start_game` step launches the client. Flows with non-AK steps before `start_game` keep the original framework pre-launch behavior.
