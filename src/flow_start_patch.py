@@ -9,9 +9,10 @@
   * 工作流任务要等框架那套启动完成后才进入执行器，状态栏因此迟迟不显示运行中。
 
 本项目在 ``main.py`` 早期 monkeypatch ``StartController.start_device``：当本次
-启动的任务是 CustomFlowTask 且其选中工作流的首个启用步骤是 start_game 时，
-跳过框架预启动，让工作流全权控制游戏启停（含服务器选择）。其它任务完全走
-框架原行为。
+启动的任务是 CustomFlowTask，且其选中工作流在 start_game 之前只有 AK 启停
+步骤（或 start_game 本身就是首个启用步骤）时，跳过框架预启动，让工作流
+全权控制游戏启停（含服务器选择）。这样 AK 步骤才能真正早于游戏启动执行。
+其它任务完全走框架原行为。
 
 !! 编译版约束（与 device_selection_patch 同样的两个坑）!!
 Cython 把函数编译成 builtin：无法 setattr 自定义属性（幂等用模块级变量），
@@ -45,7 +46,11 @@ class _BoundMethod:
 
 
 def _flow_starts_game(task):
-    """任务是否为「首个启用步骤就是 start_game」的自定义工作流。"""
+    """任务是否为「start_game 之前只有 AK 步骤」的自定义工作流。
+
+    AK 步骤不依赖游戏窗口，放在 start_game 前面时应当由流程自己拉起游戏；
+    如果这里有其它步骤（例如 login），仍按框架预启动处理，避免破坏原有流程。
+    """
     try:
         from src.task.CustomFlowTask import CustomFlowTask
         if not isinstance(task, CustomFlowTask):
@@ -66,7 +71,20 @@ def _flow_starts_game(task):
             name = DEFAULT_FLOW_NAME
         steps = normalize_items(flows.get(name, []))
         enabled = [s for s in steps if s.get('enabled')]
-        return bool(enabled) and enabled[0].get('id') == 'start_game'
+        if not enabled:
+            return False
+        try:
+            from src.task.routine.AKStep import AK_START, AK_STOP
+            ak_steps = {AK_START, AK_STOP}
+        except Exception:
+            ak_steps = {'ak_start', 'ak_stop'}
+        for item in enabled:
+            step_id = item.get('id')
+            if step_id == 'start_game':
+                return True
+            if step_id not in ak_steps:
+                return False
+        return False
     except Exception as error:
         logger.debug('flow starts-game detection failed: %s', error)
         return False

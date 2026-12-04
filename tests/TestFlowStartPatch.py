@@ -10,7 +10,7 @@ import src.flow_start_patch as fsp
 
 
 class TestFlowStepDetection(unittest.TestCase):
-    """判定「工作流首个启用步骤是 start_game」的逻辑。"""
+    """判定「start_game 之前只有 AK 步骤」的自定义工作流。"""
 
     def test_start_game_first_detected(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -31,6 +31,49 @@ class TestFlowStepDetection(unittest.TestCase):
             with patch.dict('sys.modules', {
                     'src.task.CustomFlowTask': MagicMock(CustomFlowTask=FakeCFT)}):
                 self.assertTrue(fsp._flow_starts_game(task))
+
+    def test_ak_steps_before_start_game_detected(self):
+        with tempfile.TemporaryDirectory() as folder:
+            Path(folder, 'CustomFlows.json').write_text(json.dumps({
+                '默认流程': [
+                    {'id': 'ak_start', 'enabled': True, 'params': {}},
+                    {'id': 'ak_stop', 'enabled': True, 'params': {}},
+                    {'id': 'start_game', 'enabled': True, 'params': {'服务器': '国际服'}},
+                    {'id': 'login', 'enabled': True, 'params': {}},
+                ]}, ensure_ascii=False), encoding='utf-8')
+
+            class FakeCFT:
+                pass
+
+            task = FakeCFT()
+            task.executor = MagicMock()
+            task.executor.config_folder = folder
+            task.config = {'Custom Flow': '默认流程'}
+
+            with patch.dict('sys.modules', {
+                    'src.task.CustomFlowTask': MagicMock(CustomFlowTask=FakeCFT)}):
+                self.assertTrue(fsp._flow_starts_game(task))
+
+    def test_non_ak_step_before_start_game_not_detected(self):
+        with tempfile.TemporaryDirectory() as folder:
+            Path(folder, 'CustomFlows.json').write_text(json.dumps({
+                '默认流程': [
+                    {'id': 'ak_start', 'enabled': True, 'params': {}},
+                    {'id': 'wait_stamina', 'enabled': True, 'params': {}},
+                    {'id': 'start_game', 'enabled': True, 'params': {}},
+                ]}, ensure_ascii=False), encoding='utf-8')
+
+            class FakeCFT:
+                pass
+
+            task = FakeCFT()
+            task.executor = MagicMock()
+            task.executor.config_folder = folder
+            task.config = {'Custom Flow': '默认流程'}
+
+            with patch.dict('sys.modules', {
+                    'src.task.CustomFlowTask': MagicMock(CustomFlowTask=FakeCFT)}):
+                self.assertFalse(fsp._flow_starts_game(task))
 
     def test_start_game_not_first_not_detected(self):
         with tempfile.TemporaryDirectory() as folder:

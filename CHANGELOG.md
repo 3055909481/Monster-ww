@@ -2,6 +2,11 @@
 
 Release history starts at v3.0.0.
 
+## v1.1.34 (2026-12-04)
+
+- Fixed custom flows that put AK steps before `start_game`: F9/task run no longer pre-launches the game through the framework, so AK really starts first and the flow's `start_game` step launches the client. Flows with non-AK steps before `start_game` keep the original framework pre-launch behavior.
+- Clarified the distinction between "Auto Start Game When App Starts" (app startup only) and the separate F9/task-run launch path.
+
 ## v1.1.33 (2026-12-03)
 
 - Fixed the v1.1.32 build failure: the resource-recovery guard test called `inspect.getsource` on classes loaded from compiled `.pyd` modules, where source is unavailable. It now reads the retained source file and extracts the class definition with AST, so offline and portable builds pass again. No functional change.
