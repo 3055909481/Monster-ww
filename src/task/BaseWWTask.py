@@ -618,7 +618,138 @@ class BaseWWTask(BaseTask):
             return -1, -1, -1
         self.info_set('current_stamina', current)
         self.info_set('back_up_stamina', back_up)
+        self._record_profile_stamina(current, back_up)
         return current, back_up, current + back_up
+
+    def _record_profile_stamina(self, current, back_up=None):
+        """Best-effort snapshot of current/backup Waveplates for DailyReport cards."""
+        try:
+            key_acct, server, folder = self._daily_report_context()
+            if not key_acct:
+                return
+            snap = (key_acct, int(current), int(back_up) if back_up is not None and back_up >= 0 else None)
+            now_mono = time.monotonic()
+            prev = getattr(self, '_last_profile_stamina_snap', None)
+            prev_ts = getattr(self, '_last_profile_stamina_ts', 0.0)
+            if prev == snap and now_mono - prev_ts < 45:
+                return
+            self._last_profile_stamina_snap = snap
+            self._last_profile_stamina_ts = now_mono
+            from src.task.account.AccountProfileStore import AccountProfileStore
+            AccountProfileStore(folder).update_stamina(
+                key_acct, current, back_up=back_up, server=server, source='game')
+        except Exception:
+            pass
+
+    def _record_profile_activity(self, points=None, claimed=None):
+        """Best-effort snapshot of daily activity points / claim status."""
+        try:
+            key_acct, _, folder = self._daily_report_context()
+            if not key_acct:
+                return
+            from src.task.account.AccountProfileStore import AccountProfileStore
+            AccountProfileStore(folder).record_activity(
+                key_acct, points=points, claimed=claimed)
+        except Exception:
+            pass
+
+    def _record_profile_weekly_boss(self, used_delta=0, remaining=None):
+        """Best-effort update of Weekly Boss remaining claims."""
+        try:
+            key_acct, _, folder = self._daily_report_context()
+            if not key_acct:
+                return
+            from src.task.account.AccountProfileStore import AccountProfileStore
+            AccountProfileStore(folder).record_weekly_boss(
+                key_acct, used_delta=used_delta, remaining=remaining)
+        except Exception:
+            pass
+
+    def _record_profile_weekly_garden(self, done=True):
+        """Best-effort update of Weekly Garden completion."""
+        try:
+            key_acct, _, folder = self._daily_report_context()
+            if not key_acct:
+                return
+            from src.task.routine.StaminaBudget import WeeklyCompletionStore
+            from src.task.account.AccountProfileStore import AccountProfileStore
+            if done:
+                WeeklyCompletionStore(folder).mark_done('weekly_garden', account=key_acct)
+            AccountProfileStore(folder).record_weekly_garden(key_acct, done=done)
+        except Exception:
+            pass
+
+    def capture_esc_profile(self):
+        """Read nickname / union level / feature code when the ESC menu is already visible."""
+        try:
+            from src.task.account.FeatureCodeStore import FeatureCodeStore, extract_feature_code
+            from src.task.account.AccountProfileStore import AccountProfileStore
+            key_acct, server, folder = self._daily_report_context()
+            boxes = self.ocr(0.02, 0.04, 0.32, 0.24) or []
+            if not boxes:
+                return
+            feature_code = None
+            union_level = None
+            nickname = None
+            union_re = re.compile(r'(?:联觉等级|聯覺等級|Union\s*Level)\s*[:：]?\s*(\d{1,3})', re.IGNORECASE)
+            skip_re = re.compile(r'特征码|特徵碼|UID|联觉|聯覺|Union|SOL|等级|等級|Lv', re.IGNORECASE)
+            for box in boxes:
+                text = str(getattr(box, 'name', '') or '').strip()
+                if not text:
+                    continue
+                if feature_code is None:
+                    code = extract_feature_code(text)
+                    if code:
+                        feature_code = code
+                if union_level is None:
+                    if m := union_re.search(text):
+                        union_level = int(m.group(1))
+            for box in sorted(boxes, key=lambda b: getattr(b, 'y', 0)):
+                text = str(getattr(box, 'name', '') or '').strip()
+                if not text or skip_re.search(text) or text.isdigit() or len(text) > 24:
+                    continue
+                nickname = text
+                break
+            if not (feature_code or nickname or union_level):
+                return
+            if not key_acct and feature_code:
+                key_acct = FeatureCodeStore(folder).account_for(feature_code) or ''
+            if key_acct:
+                if feature_code:
+                    FeatureCodeStore(folder).learn(key_acct, feature_code)
+                AccountProfileStore(folder).update_identity(
+                    key_acct, nickname=nickname, union_level=union_level,
+                    feature_code=feature_code, server=server or None)
+        except Exception:
+            pass
+
+    def capture_profile_if_incomplete(self, account_key=''):
+        """When nickname or union level is still unknown, peek ESC once from overworld."""
+        if not (hasattr(self, 'ocr') and hasattr(self, 'wait_feature') and hasattr(self, 'send_key')):
+            return False
+        try:
+            from src.task.account.AccountProfileStore import AccountProfileStore
+            ctx_acct, _, folder = self._daily_report_context()
+            key_acct = str(account_key or ctx_acct or '').strip()
+            if not key_acct:
+                return False
+            prof = AccountProfileStore(folder).get(key_acct)
+            if prof.get('nickname') and prof.get('union_level'):
+                return False
+            self.send_key('esc', after_sleep=1.2)
+            try:
+                if self.wait_feature('esc_setting', time_out=3, raise_if_not_found=False):
+                    self.capture_esc_profile()
+                    return True
+            finally:
+                if hasattr(self, 'back'):
+                    self.back(after_sleep=0.5)
+                else:
+                    self.send_key('esc', after_sleep=0.5)
+        except Exception as err:
+            if type(err).__name__ in ('TaskDisabledException', 'FinishedException'):
+                raise
+        return False
 
     def _screenshot_stamina_error_throttled(self):
         now = time.monotonic()
@@ -890,6 +1021,8 @@ class BaseWWTask(BaseTask):
             probe_stamina(used)
         except Exception:
             pass
+        if remaining >= 0:
+            self._record_profile_stamina(remaining, back_up if back_up >= 0 else None)
         return can_continue, used
 
     @contextmanager

@@ -314,7 +314,7 @@ class TestSourceGuards(unittest.TestCase):
         self.assertIn("self.tr('全部区服')", source)
         self.assertIn("self.tr('全部状态')", source)
         self.assertIn('self.row_count_label', source)
-        self.assertIn('self.table.setRowHeight(target', source)
+        self.assertIn('def _build_account_card(', source)
         self.assertNotIn('#5B9DFF', source)  # 最新徽标不再用高饱和蓝块
 
     def test_daily_report_layout_and_theme_guards(self):
@@ -322,42 +322,33 @@ class TestSourceGuards(unittest.TestCase):
         source = Path('src/gui/DailyReportTab.py').read_text(encoding='utf-8')
         # 日期切换与最新徽标
         self.assertIn('self._dates = store.available_dates()', source)
-        self.assertIn('self._report = store.load_date(day)', source)
+        self.assertIn("self._dashboard = build_account_cards_data(self.executor.config_folder, day=day)", source)
         self.assertIn('self.latest_badge', source)
         self.assertIn('def _date_prev(', source)
         self.assertIn('def _date_next(', source)
         # 体力进度条
         self.assertIn('QProgressBar', source)
         self.assertIn('STAMINA_DAY_CAP = 240', source)
-        self.assertIn('self.table.setCellWidget(index, 4, stamina_cell)', source)
-        # 标签网格换行，禁止单排 QHBoxLayout 挤压长中文标签
+        # 标签网格换行与独立卡片/详情滚动容器
         self.assertIn('def _tag_grid(', source)
-        self.assertIn('_tag_grid(\n                group_widget, step_tags', source)
-        self.assertIn('_tag_grid(\n                reward_widget, reward_tags', source)
+        self.assertIn('_tag_grid(card, step_tags', source)
+        self.assertIn('_tag_grid(panel, reward_tags', source)
         # 主题对比度：浅色主题下强调色必须调暗
         self.assertIn('def _pill_text_color(', source)
         self.assertIn('_pill_text_color(color, dark)', source)
-        self.assertIn('_pill_text_color(\'#4FC1CF\', dark)', source)
-        # 详情右侧汇总
+        self.assertIn("_pill_text_color('#4FC1CF', dark)", source)
+        # 详情右侧汇总与独立历史抽屉
         self.assertIn("self.tr('当日汇总')", source)
         self.assertIn("self.tr('奖励汇总')", source)
-        # 折叠时必须清掉遗留的跨列 span；行高按标签数量显式计算，
-        # resizeRowToContents 会低估嵌套网格，导致标题压到下一行。
-        self.assertIn('self.table.clearSpans()', source)
-        self.assertIn('self.table.setRowHeight(target, self._fill_row(', source)
-        self.assertNotIn('self.table.resizeRowToContents(target)', source)
-        self.assertNotIn('reward_height = 26 * max(', source)
-        self.assertNotIn('right_height = 120 + 26 * max(', source)
-        self.assertIn('progress.setFixedWidth(84)', source)
+        self.assertIn('self.cards_scroll', source)
+        self.assertIn('self.detail_scroll', source)
 
     def test_daily_report_runs_reconcile_with_stamina(self):
         """副本次数必须由真实体力换算，不能把零消耗步骤记成一次。"""
         source = Path('src/gui/DailyReportTab.py').read_text(encoding='utf-8')
         self.assertIn('step_run_count', source)
         self.assertIn('runs = step_run_count(step)', source)
-        self.assertIn('if runs <= 0:', source)
-        self.assertIn('step_runs += step_run_count(step)', source)
-        self.assertIn('run_count = sum(step_run_count(step) for step in steps)', source)
+        self.assertIn('build_account_cards_data', source)
 
     def test_account_resolved_by_feature_for_direct_runs(self):
         """直接运行（未指定账号）时从游戏内特征码定位账号并归属统计。"""

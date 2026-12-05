@@ -505,6 +505,9 @@ class CultivationTask(DomainTask):
                 self.consume_weekly(material_type)
                 self.update_goals(inventory)
                 self.info_incr('used stamina', self.COST)
+                if material_type == self.WEEKLY_MATERIAL:
+                    self._record_profile_weekly_boss(remaining=self.weekly_left(material_type))
+                self._record_profile_stamina(remaining)
                 try:
                     from src.daily_report import probe_stamina
                     probe_stamina(self.COST)

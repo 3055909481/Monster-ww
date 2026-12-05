@@ -1,42 +1,61 @@
-"""Daily execution report tab.
+"""Multi-account daily execution report & launcher-style status dashboard.
 
-Shows the latest game day's per-account results: account, server, status,
-routine steps with run counts, stamina spent, rewards and finish time. Click a
-row to expand a sub-step timeline. Read-only: never starts or stops tasks.
-Registered as a custom tab so the framework itself is untouched.
+Displays one responsive card per account: account ID / server, in-game
+nickname & feature code (UID), real-time Waveplates & full-recovery
+countdown (estimated locally at 1/6 min from automation snapshots or synced
+via an optional KuroBBS token), daily activity claim state, weekly boss
+remaining claims (x/3), weekly garden reward status, today's dungeon farming
+records, and an independent expandable detail / 30-day history drawer.
+
+Read-only with respect to game automation: never starts or stops tasks.
 """
 
 import csv
 import re
+import threading
 from datetime import datetime
 
-from PySide6.QtCore import Qt, QTimer
-from PySide6.QtGui import QBrush, QColor, QPalette
+from PySide6.QtCore import QObject, Qt, QTimer, Signal
+from PySide6.QtGui import QColor, QGuiApplication, QPalette
 from PySide6.QtWidgets import (
-    QComboBox, QFileDialog, QFrame, QGridLayout, QHBoxLayout, QHeaderView,
-    QLabel, QLineEdit, QProgressBar, QPushButton, QScrollArea, QTableWidget,
-    QTableWidgetItem, QVBoxLayout, QWidget,
+    QComboBox, QFileDialog, QFrame, QGridLayout, QHBoxLayout, QLabel,
+    QLineEdit, QProgressBar, QPushButton, QScrollArea, QVBoxLayout, QWidget,
 )
 
-from Mon.ui.qt.widget.CustomTab import CustomTab
 from Mon.ui.qt.kit.buttons import Button
 from Mon.ui.qt.kit.cards import Card
+from Mon.ui.qt.kit.dialogs import Dialog
+from Mon.ui.qt.kit.feedback import show_toast
 from Mon.ui.qt.kit.labels import Label
 from Mon.ui.qt.kit.theme import theme
+from Mon.ui.qt.widget.CustomTab import CustomTab
 
-from src.daily_report import (
-    DailyReportStore, empty_report, step_run_count, summarize,
+from src.daily_report import DailyReportStore, step_run_count
+from src.task.account.AccountProfileStore import (
+    AccountProfileStore, build_account_cards_data, fetch_kuro_widget,
 )
+from src.task.account.FeatureCodeStore import FeatureCodeStore
+from src.task.account.MultiAccountConfigStore import import_launcher_accounts
 
 STATUS_LABELS = {
-    'success': '成功', 'failed': '失败',
-    'partial': '部分完成', 'skipped': '跳过',
+    'success': '完整成功',
+    'failed': '失败',
+    'partial': '部分完成',
+    'idle': '今日未执行',
 }
 
-STATUS_COLORS_DARK = {'success': '#97C459', 'failed': '#F09595', 'partial': '#E3B341'}
-STATUS_COLORS_LIGHT = {'success': '#3B8A0B', 'failed': '#C42B1C', 'partial': '#9A6A00'}
-ROW_HIGHLIGHT_DARK = QColor('#243447')
-ROW_HIGHLIGHT_LIGHT = QColor('#E8F1FB')
+STATUS_COLORS_DARK = {
+    'success': '#97C459',
+    'failed': '#F09595',
+    'partial': '#E3B341',
+    'idle': '#9CA3AF',
+}
+STATUS_COLORS_LIGHT = {
+    'success': '#3B8A0B',
+    'failed': '#C42B1C',
+    'partial': '#9A6A00',
+    'idle': '#6B7280',
+}
 
 TYPE_COLORS = {
     '凝素领域': '#E8C477', '模拟领域': '#8DBCFF', '无音清剿': '#79D3DF',
@@ -52,6 +71,11 @@ REWARD_COLORS = {
     '技能素材': '#8DD6A1', '技能材料': '#8DD6A1', '电台经验': '#79D3DF',
 }
 
+REWARD_QTY_RE = re.compile(r'^(.*?)\s*[×x]\s*(\d+)$')
+STAMINA_DAY_CAP = 240
+DETAIL_MIN_HEIGHT = 190
+DETAIL_MAX_HEIGHT = 430
+
 
 def _dark(widget=None):
     try:
@@ -64,10 +88,9 @@ def _dark(widget=None):
 
 
 def _tone(name='text'):
-    """Color token for the KPI accents; falls back to the dark palette."""
     fallback = {
         'text': '#EDEDF2', 'text_secondary': '#A6A6B3', 'accent': '#7C5CFF',
-        'success': '#4ADE80', 'warning': '#F5B83D',
+        'success': '#4ADE80', 'warning': '#F5B83D', 'danger': '#F09595',
     }
     try:
         return theme.color(name).name()
@@ -81,8 +104,9 @@ def _status_color(status, dark):
 
 
 def _finish_time(value):
-    """ISO timestamp -> HH:MM; the old [-8:] slicing showed '+08:00' tails."""
     text = str(value or '')
+    if not text:
+        return '—'
     try:
         return datetime.fromisoformat(text).strftime('%H:%M')
     except Exception:
@@ -91,7 +115,6 @@ def _finish_time(value):
 
 
 def _pill_text_color(color, dark):
-    """Keep tag text readable on both themes: darken accents on light surfaces."""
     if dark:
         return color
     c = QColor(color)
@@ -101,30 +124,22 @@ def _pill_text_color(color, dark):
 
 
 def _pill(text, color, dark):
-    """Return a small colored QLabel (pill) with readable text on its tint."""
     c = QColor(color)
     label = Label(str(text), 'body')
-    # Qt reads #RRGGBBAA as AARRGGBB, so appending alpha used to change the
-    # hue of the fill and made the label text nearly invisible. Use rgba().
     label.setStyleSheet(
         'QLabel { background-color: rgba(%d, %d, %d, %d); color: %s; '
-        'border-radius: 4px; padding: 2px 6px; font-size: 11px; }'
-        % (c.red(), c.green(), c.blue(), 48 if dark else 62,
+        'border-radius: 4px; padding: 2px 7px; font-size: 11px; }'
+        % (c.red(), c.green(), c.blue(), 46 if dark else 60,
            _pill_text_color(color, dark)))
     return label
 
 
-def _tag_grid(parent, tags, dark, columns=2, limit=9):
-    """Lay coloured tags out in a fixed-column grid.
-
-    One long QHBoxLayout squeezes Chinese labels into unreadable slivers (the
-    earlier misalignment); a grid wraps them deterministically instead.
-    """
+def _tag_grid(parent, tags, dark, columns=3, limit=9):
     tags = list(tags)
     holder = QWidget(parent)
     grid = QGridLayout(holder)
-    grid.setContentsMargins(2, 2, 2, 2)
-    grid.setSpacing(4)
+    grid.setContentsMargins(0, 2, 0, 2)
+    grid.setSpacing(5)
     grid.setAlignment(Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignLeft)
     shown = tags[:limit]
     for index, (text, color) in enumerate(shown):
@@ -136,24 +151,7 @@ def _tag_grid(parent, tags, dark, columns=2, limit=9):
     return holder
 
 
-REWARD_QTY_RE = re.compile(r'^(.*?)\s*[×x]\s*(\d+)$')
-STAMINA_DAY_CAP = 240
-# Detail rows used to be sized by ``resizeRowToContents``. Qt mis-measured
-# nested tag grids, compressed the panel and made its labels paint on top of
-# each other and over the next account row. Keep every detail row inside a
-# clamped scroll viewport instead: content can never escape into the next row.
-DETAIL_MIN_HEIGHT = 190
-DETAIL_MAX_HEIGHT = 430
-
-
 def _aggregate_rewards(groups):
-    """Aggregate rewards into ``name × total`` in first-seen order.
-
-    Stored rewards are either a bare category (e.g. ``声骸``) or an explicit
-    ``name×qty`` string. The latter already carries the step's total, while a
-    bare category is counted once per successful run so multi-run steps show a
-    meaningful quantity instead of a single tag.
-    """
     totals, order = {}, []
     for group in (groups or []):
         if not isinstance(group, dict):
@@ -178,31 +176,39 @@ def _aggregate_rewards(groups):
     return [(name, totals[name]) for name in order]
 
 
+class _WidgetSyncSignals(QObject):
+    finished = Signal(str, object, str)
+
+
 class DailyReportTab(CustomTab):
-    # 'calendar' is a bundled kit icon verified against Mon-script v3.0.17.
-    # Plotting a distinct nav icon avoids the default grid collision.
     icon = 'calendar'
 
     def __init__(self):
         self._executor = None
-        self._report = empty_report()
-        self._expanded = set()
+        self._dashboard = {'date': '', 'dates': [], 'cards': []}
+        self._selected_account = None
+        self._detail_mode = 'detail'  # 'detail' or 'history'
         self._dates = []
         self._date_idx = 0
-        self.table = None
-        # 详情放在表格下方的独立滚动面板，而不是塞进跨列单元格。Qt 对
-        # 跨列 cellWidget 的测高反复失准（第三次重叠事故的根因）。
+        self._syncing = set()
+        self.cards_scroll = None
+        self.cards_host = None
+        self.cards_grid = None
         self.detail_scroll = None
         self.row_count_label = None
         self.date_label = None
         self.latest_badge = None
         self.prev_date_btn = None
         self.next_date_btn = None
+        self.import_btn = None
+        self.sync_all_btn = None
         super().__init__()
         self.setObjectName('DailyReportTab')
         self.tr_name = self.tr('每日执行统计')
         self.timer = QTimer(self)
         self.timer.setInterval(5000)
+        self._sync_signals = _WidgetSyncSignals(self)
+        self._sync_signals.finished.connect(self._on_kuro_sync_finished)
 
     @property
     def name(self):
@@ -215,9 +221,9 @@ class DailyReportTab(CustomTab):
     @executor.setter
     def executor(self, value):
         self._executor = value
-        if self.table is None and value is not None:
+        if self.cards_scroll is None and value is not None:
             self._build()
-        elif self.table is not None:
+        elif self.cards_scroll is not None:
             self._refresh()
 
     def showEvent(self, event):
@@ -228,16 +234,18 @@ class DailyReportTab(CustomTab):
         super().hideEvent(event)
         self.timer.stop()
 
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        if event.size().width() != event.oldSize().width() and self.cards_grid is not None:
+            self._render_cards(self._filtered_cards())
+
     # ------------------------------------------------------------------ build
     def _kpi_card(self, parent, label, value, foot, tone):
-        # Use the kit Card so its surface comes from the same stylesheet as the
-        # rest of the app. A plain QFrame has no QSS rule and falls back to the
-        # light system palette, which produced white cards in the dark UI.
         card = Card(parent, look='inset')
         card.setObjectName('kpi_card')
         color = _tone(tone)
         layout = QVBoxLayout(card)
-        layout.setContentsMargins(14, 12, 14, 12)
+        layout.setContentsMargins(14, 10, 14, 10)
         head = Label(label, 'body', card)
         head.setStyleSheet('font-size: 12px;')
         dot = Label('●', 'body', card)
@@ -250,7 +258,7 @@ class DailyReportTab(CustomTab):
         val = Label(str(value), 'display', card)
         val.setObjectName('kpi_value')
         val.setTextFormat(Qt.TextFormat.RichText)
-        val.setStyleSheet(f'color: {color}; font-size: 24px; font-weight: 700;')
+        val.setStyleSheet(f'color: {color}; font-size: 22px; font-weight: 700;')
         layout.addWidget(val)
         foot_label = Label(foot, 'secondary', card)
         foot_label.setObjectName('kpi_foot')
@@ -269,7 +277,7 @@ class DailyReportTab(CustomTab):
         self.title_label = Label(self.tr('账号每日执行统计'), 'title', body)
         heading.addWidget(self.title_label)
         heading.addWidget(Label(
-            self.tr('可切换游戏日 · 默认最新 · 执行任务按「任务组 → 子条目 ×次数」两级展开'),
+            self.tr('卡片总览各账号实时体力（按 6 分钟/点推算，支持库街区 Token 在线刷新）、周常余量与副本刷取流水'),
             'caption', body))
         header.addLayout(heading, 1)
 
@@ -285,16 +293,12 @@ class DailyReportTab(CustomTab):
         self.date_label = Label('', 'strong', body)
         date_box.addWidget(self.date_label)
         self.latest_badge = Label(self.tr('最新'), 'caption', body)
-        # Keep the badge subtle: a saturated blue block clashes with the dark
-        # kit surface and dominates the date row. Use the theme accent at low
-        # alpha and a secondary text colour instead.
         accent = QColor(_tone('accent'))
         self.latest_badge.setStyleSheet(
             'background-color: rgba(%d, %d, %d, 34); color: %s; '
             'border-radius: 5px; padding: 0px 5px; '
             'font-size: 9px; font-weight: 600;'
-            % (accent.red(), accent.green(), accent.blue(),
-               _tone('text_secondary')))
+            % (accent.red(), accent.green(), accent.blue(), _tone('text_secondary')))
         date_box.addWidget(self.latest_badge)
         datebar.addLayout(date_box)
         self.next_date_btn = QPushButton('›', body)
@@ -304,9 +308,20 @@ class DailyReportTab(CustomTab):
         datebar.addWidget(self.next_date_btn)
         header.addLayout(datebar)
 
+        self.import_btn = Button(self.tr('导入账号'), icon='plus', parent=body)
+        self.import_btn.setToolTip(self.tr('从本地鸣潮启动器缓存导入已登录账号名与区服（只读脱敏）'))
+        self.import_btn.clicked.connect(self._import_launcher_accounts)
+        header.addWidget(self.import_btn)
+
+        self.sync_all_btn = Button(self.tr('同步看板'), icon='bolt', parent=body)
+        self.sync_all_btn.setToolTip(self.tr('为已绑定库街区 Token 的账号联网拉取启动器级实时体力与活跃度'))
+        self.sync_all_btn.clicked.connect(self._sync_all_kuro)
+        header.addWidget(self.sync_all_btn)
+
         self.refresh_btn = Button(self.tr('刷新'), icon='refresh', parent=body)
         self.refresh_btn.clicked.connect(self._manual_refresh)
         header.addWidget(self.refresh_btn)
+
         self.export_btn = Button(self.tr('导出 CSV'), icon='export', parent=body)
         self.export_btn.clicked.connect(self._export_csv)
         header.addWidget(self.export_btn)
@@ -314,22 +329,22 @@ class DailyReportTab(CustomTab):
 
         self.kpi_row = QHBoxLayout()
         for key, label, tone in (
-                ('total', self.tr('执行账号数'), 'accent'),
-                ('success', self.tr('完整成功'), 'success'),
+                ('total', self.tr('账号总览'), 'accent'),
+                ('success', self.tr('今日完整成功'), 'success'),
                 ('stamina', self.tr('消耗体力合计'), 'warning'),
-                ('step_runs', self.tr('子条目执行次数'), 'accent')):
+                ('pending', self.tr('待清日常 / 周常'), 'accent')):
             card = self._kpi_card(body, label, 0, '', tone)
             card.setProperty('kpi_key', key)
             self.kpi_row.addWidget(card)
         layout.addLayout(self.kpi_row)
 
         toolbar = QHBoxLayout()
-        toolbar.addWidget(Label(self.tr('执行明细'), 'strong', body))
+        toolbar.addWidget(Label(self.tr('账号状态卡片'), 'strong', body))
         self.row_count_label = Label('', 'secondary', body)
         toolbar.addWidget(self.row_count_label)
         toolbar.addStretch(1)
         self.search = QLineEdit(body)
-        self.search.setPlaceholderText(self.tr('搜索账号…'))
+        self.search.setPlaceholderText(self.tr('搜索账号 / 昵称 / 特征码…'))
         self.search.setMinimumWidth(220)
         self.search.textChanged.connect(lambda: self._refresh())
         toolbar.addWidget(self.search, 1)
@@ -340,81 +355,76 @@ class DailyReportTab(CustomTab):
         self.server_filter.currentIndexChanged.connect(lambda: self._refresh())
         toolbar.addWidget(self.server_filter)
         self.status_filter = QComboBox(body)
-        self.status_filter.setMinimumWidth(110)
+        self.status_filter.setMinimumWidth(120)
         self.status_filter.addItems([
-            self.tr('全部状态'), self.tr('成功'), self.tr('失败'), self.tr('部分完成')])
+            self.tr('全部状态'), self.tr('成功'), self.tr('失败'),
+            self.tr('部分完成'), self.tr('未执行')])
         self.status_filter.currentIndexChanged.connect(lambda: self._refresh())
         toolbar.addWidget(self.status_filter)
         layout.addLayout(toolbar)
 
-        self.table = QTableWidget(body)
-        self.table.setColumnCount(8)
-        self.table.setHorizontalHeaderLabels([
-            self.tr('账号'), self.tr('区服'), self.tr('状态'),
-            self.tr('执行任务 / 子条目次数'), self.tr('消耗体力'),
-            self.tr('领取奖励'), self.tr('完成时间'), self.tr('操作'),
-        ])
-        self.table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
-        self.table.verticalHeader().setVisible(False)
-        self.table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
-        header_view = self.table.horizontalHeader()
-        for column, width in ((0, 150), (1, 78), (2, 96), (4, 100), (6, 92), (7, 60)):
-            self.table.setColumnWidth(column, width)
-            header_view.setSectionResizeMode(column, QHeaderView.ResizeMode.Fixed)
-        header_view.setSectionResizeMode(3, QHeaderView.ResizeMode.Stretch)
-        header_view.setSectionResizeMode(5, QHeaderView.ResizeMode.Fixed)
-        self.table.setColumnWidth(5, 210)
-        self.table.cellClicked.connect(self._toggle_row)
-        layout.addWidget(self.table, 1)
+        self.cards_scroll = QScrollArea(body)
+        self.cards_scroll.setObjectName('DailyReportCardsScroll')
+        self.cards_scroll.setFrameShape(QFrame.Shape.NoFrame)
+        self.cards_scroll.setWidgetResizable(True)
+        self.cards_scroll.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
+        self.cards_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.cards_scroll.setStyleSheet('QScrollArea { border: 0; background: transparent; }')
+        self.cards_host = QWidget(self.cards_scroll)
+        self.cards_host.setObjectName('scrollContents')
+        self.cards_grid = QGridLayout(self.cards_host)
+        self.cards_grid.setContentsMargins(0, 2, 4, 6)
+        self.cards_grid.setSpacing(12)
+        self.cards_scroll.setWidget(self.cards_host)
+        layout.addWidget(self.cards_scroll, 2)
 
-        # 独立详情面板：切换账号时重建内容并整体替换 scroll 的 widget，
-        # 不占用表格行、不做 setSpan，因此不可能再压到相邻行。
+        # 独立详情与历史记录面板：位于卡片网格下方，按账号展开，不挤占任何卡片高度。
         self.detail_scroll = QScrollArea(body)
         self.detail_scroll.setObjectName('DailyReportDetailScroll')
         self.detail_scroll.setFrameShape(QFrame.Shape.NoFrame)
         self.detail_scroll.setWidgetResizable(True)
-        self.detail_scroll.setVerticalScrollBarPolicy(
-            Qt.ScrollBarPolicy.ScrollBarAsNeeded)
-        self.detail_scroll.setHorizontalScrollBarPolicy(
-            Qt.ScrollBarPolicy.ScrollBarAsNeeded)
-        self.detail_scroll.setStyleSheet(
-            'QScrollArea { border: 0; background: transparent; }')
+        self.detail_scroll.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
+        self.detail_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
+        self.detail_scroll.setStyleSheet('QScrollArea { border: 0; background: transparent; }')
         self.detail_scroll.setVisible(False)
         layout.addWidget(self.detail_scroll, 1)
 
         layout.addWidget(Label(
-            self.tr('数据统计截止到所选游戏日 23:59 · 点击任意行展开子条目级明细（次数 / 体力 / 奖励）'),
+            self.tr('点击卡片「详情」查看当日执行流水 · 「历史」查看 30 天记录 · 「看板」配置库街区 Token 在线刷新（仅国服）'),
             'caption', body))
 
         self.add_widget(body)
         self.timer.timeout.connect(self._refresh)
         self._refresh()
 
-    # --------------------------------------------------------------- refresh
-    def _rows(self):
-        rows = []
+    # --------------------------------------------------------------- filter & load
+    def _filtered_cards(self):
+        cards = []
         query = (self.search.text() if self.search else '').strip().lower()
         server_index = self.server_filter.currentIndex() if self.server_filter else 0
         server = (self.server_filter.itemText(server_index)
                   if self.server_filter and server_index else '')
-        status = self.status_filter.currentIndex() if self.status_filter else 0
-        status_key = {1: 'success', 2: 'failed', 3: 'partial'}.get(status)
-        for row in (self._report.get('accounts') or {}).values():
-            if not isinstance(row, dict):
+        status_idx = self.status_filter.currentIndex() if self.status_filter else 0
+        status_key = {1: 'success', 2: 'failed', 3: 'partial', 4: 'idle'}.get(status_idx)
+
+        for card in self._dashboard.get('cards') or []:
+            haystack = ' '.join([
+                str(card.get('account', '')),
+                str(card.get('account_key', '')),
+                str(card.get('nickname', '')),
+                str(card.get('feature_code', '')),
+            ]).lower()
+            if query and query not in haystack:
                 continue
-            account = str(row.get('account', ''))
-            if query and query not in account.lower():
+            if server and server != str(card.get('server', '')):
                 continue
-            if server and server != str(row.get('server', '')):
+            if status_key and str(card.get('status', '')) != status_key:
                 continue
-            if status_key and str(row.get('status', '')) != status_key:
-                continue
-            rows.append(row)
-        rows.sort(key=lambda r: str(r.get('finished_at', '')))
-        return rows
+            cards.append(card)
+        return cards
 
     def _refresh(self):
-        if self.table is None or self.executor is None:
+        if self.cards_scroll is None or self.executor is None:
             return
         try:
             store = DailyReportStore(self.executor.config_folder)
@@ -422,26 +432,28 @@ class DailyReportTab(CustomTab):
             if self._date_idx >= len(self._dates):
                 self._date_idx = 0
             day = self._dates[self._date_idx] if self._dates else None
-            self._report = store.load_date(day) if day else empty_report()
+            self._dashboard = build_account_cards_data(self.executor.config_folder, day=day)
         except Exception:
             self._dates = []
-            self._report = empty_report()
+            self._dashboard = {'date': '', 'dates': [], 'cards': []}
         self._render_date_bar()
-        rows = self._rows()
+        cards = self._filtered_cards()
         if self.row_count_label is not None:
+            executed = sum(1 for c in cards if c.get('has_execution'))
             self.row_count_label.setText(
-                self.tr('共 {n} 个账号').format(n=len(rows)))
-        self._render_kpis(rows)
-        self._render_table(rows)
+                self.tr('共 {n} 个账号 · 本日已执行 {e}').format(n=len(cards), e=executed))
+        self._render_kpis(cards)
+        self._render_cards(cards)
+        self._render_detail(cards)
 
     def _manual_refresh(self):
-        self._expanded.clear()
         self._refresh()
+        show_toast(self, self.tr('已刷新账号卡片与实时体力推算'), tone='success')
 
     def _render_date_bar(self):
         if self.date_label is None:
             return
-        day = self._dates[self._date_idx] if self._dates else ''
+        day = self._dates[self._date_idx] if self._dates else self._dashboard.get('date', '')
         self.date_label.setText(day or self.tr('暂无数据'))
         if self.latest_badge is not None:
             self.latest_badge.setVisible(self._date_idx == 0 and bool(self._dates))
@@ -453,42 +465,51 @@ class DailyReportTab(CustomTab):
     def _date_prev(self):
         if self._date_idx < len(self._dates) - 1:
             self._date_idx += 1
-            self._expanded.clear()
             self._refresh()
 
     def _date_next(self):
         if self._date_idx > 0:
             self._date_idx -= 1
-            self._expanded.clear()
             self._refresh()
 
-    def _render_kpis(self, rows):
-        total = len(rows)
-        stamina = 0
-        step_runs = 0
-        success = 0
-        for row in rows:
-            if row.get('status') == 'success':
-                success += 1
-            for group in (row.get('groups') or []):
-                if not isinstance(group, dict):
-                    continue
-                for step in (group.get('steps') or []):
-                    if isinstance(step, dict):
-                        stamina += int(step.get('stamina') or 0)
-                        step_runs += step_run_count(step)
-        values = {'total': total, 'success': success,
-                  'stamina': stamina, 'step_runs': step_runs}
+    def _jump_to_date(self, day):
+        if day in self._dates:
+            self._date_idx = self._dates.index(day)
+            self._detail_mode = 'detail'
+            self._refresh()
+
+    def _render_kpis(self, cards):
+        total = len(cards)
+        executed = sum(1 for c in cards if c.get('has_execution'))
+        success = sum(1 for c in cards if c.get('status') == 'success')
+        failed = sum(1 for c in cards if c.get('status') == 'failed')
+        idle = sum(1 for c in cards if not c.get('has_execution'))
+        stamina = sum(int(c.get('today_stamina') or 0) for c in cards)
+        runs = sum(int(c.get('today_runs') or 0) for c in cards)
+        unclaimed_daily = sum(1 for c in cards if not c.get('daily_claimed'))
+        unclaimed_weekly = sum(
+            1 for c in cards
+            if not c.get('weekly_garden_done') or int(c.get('weekly_boss_remaining') or 0) > 0
+        )
+
+        values = {
+            'total': total,
+            'success': success,
+            'stamina': stamina,
+            'pending': unclaimed_daily,
+        }
         units = {
-            'total': self.tr('个'), 'success': f'/ {total}',
-            'stamina': self.tr('点'), 'step_runs': self.tr('次'),
+            'total': self.tr('个'),
+            'success': f'/ {executed}',
+            'stamina': self.tr('点'),
+            'pending': self.tr('待领活跃'),
         }
         foots = {
-            'total': self.tr('含全部区服'),
-            'success': self.tr('失败 {n}').format(n=sum(
-                r.get('status') == 'failed' for r in rows)),
-            'stamina': self.tr('按子条目次数累计'),
-            'step_runs': self.tr('含日常一条龙各条目'),
+            'total': self.tr('已执行 {e} · 未执行 {i}').format(e=executed, i=idle),
+            'success': self.tr('失败 {f} · 子条目共 {r} 次').format(f=failed, r=runs),
+            'stamina': self.tr('平均每活跃号 {avg} 点').format(
+                avg=int(stamina // max(1, executed))) if executed else self.tr('当日暂无消耗'),
+            'pending': self.tr('本周周常未清账号 {w} 个').format(w=unclaimed_weekly),
         }
         for index in range(self.kpi_row.count()):
             card = self.kpi_row.itemAt(index).widget()
@@ -504,171 +525,323 @@ class DailyReportTab(CustomTab):
             if foot_label is not None:
                 foot_label.setText(foots.get(key, ''))
 
-    def _render_table(self, rows):
-        dark = _dark(self.table)
-        # 详情已移出表格，表只保留一行一个账号。清掉历史残留的 span，
-        # 行高按标签数显式计算，彻底不再有跨列 widget 测高问题。
-        self.table.clearSpans()
-        self.table.setRowCount(len(rows))
-        for target, (ordinal, row) in enumerate(enumerate(rows, 1)):
-            self.table.setRowHeight(target, self._fill_row(target, row, dark, ordinal))
-        self._render_detail(rows)
+    # --------------------------------------------------------------- cards grid
+    def _clear_grid(self):
+        while self.cards_grid.count():
+            item = self.cards_grid.takeAt(0)
+            widget = item.widget()
+            if widget is not None:
+                widget.setParent(None)
+                widget.deleteLater()
 
-    def _render_detail(self, rows):
-        """在表格下方的独立面板渲染选中账号的详情（单选，无跨列单元格）。"""
+    def _render_cards(self, cards):
+        self._clear_grid()
+        dark = _dark(self.cards_scroll)
+        if not cards:
+            empty = Card(self.cards_host, look='inset')
+            lay = QVBoxLayout(empty)
+            lay.setContentsMargins(20, 28, 20, 28)
+            lay.addWidget(Label(self.tr('暂无符合条件的账号数据'), 'strong', empty))
+            lay.addWidget(Label(
+                self.tr('可在「多账号配置」添加账号，或直接运行日常一条龙 / 自定义任务流后在此查看卡片。'),
+                'secondary', empty))
+            self.cards_grid.addWidget(empty, 0, 0)
+            return
+
+        viewport_w = self.cards_scroll.viewport().width() if self.cards_scroll else 1000
+        columns = 2 if viewport_w >= 860 else 1
+        for idx, card_data in enumerate(cards):
+            widget = self._build_account_card(card_data, dark)
+            self.cards_grid.addWidget(widget, idx // columns, idx % columns)
+        for col in range(columns):
+            self.cards_grid.setColumnStretch(col, 1)
+        row_count = (len(cards) + columns - 1) // columns
+        spacer = QWidget(self.cards_host)
+        self.cards_grid.addWidget(spacer, row_count, 0)
+        self.cards_grid.setRowStretch(row_count, 1)
+
+    def _build_account_card(self, card_data, dark):
+        key = card_data['account_key']
+        is_selected = (self._selected_account == key)
+        card = Card(self.cards_host, look='elevated' if not is_selected else 'inset')
+        if is_selected:
+            accent = _tone('accent')
+            card.setStyleSheet(
+                f'Card {{ border: 1px solid {accent}; border-radius: 10px; }}')
+
+        outer = QVBoxLayout(card)
+        outer.setContentsMargins(14, 12, 14, 12)
+        outer.setSpacing(10)
+
+        # --- 1. Identity header ------------------------------------------------
+        top = QHBoxLayout()
+        top.setSpacing(8)
+        title_box = QVBoxLayout()
+        title_box.setSpacing(2)
+
+        name_line = QHBoxLayout()
+        name_line.setSpacing(6)
+        acct_label = Label(card_data['account'] or '—', 'strong', card)
+        acct_label.setStyleSheet('font-size: 14px; font-weight: 700;')
+        name_line.addWidget(acct_label)
+        server = card_data.get('server') or '未设区服'
+        name_line.addWidget(_pill(server, '#8DBCFF' if server == '国服' else '#C8A8F5', dark))
+        status_key = card_data.get('status') or 'idle'
+        status_pill = _pill(
+            f'● {STATUS_LABELS.get(status_key, status_key)}',
+            _status_color(status_key, dark), dark)
+        name_line.addWidget(status_pill)
+        if card_data.get('has_kuro_token'):
+            name_line.addWidget(_pill(self.tr('库街区'), '#79D3DF', dark))
+        name_line.addStretch(1)
+        title_box.addLayout(name_line)
+
+        nick = card_data.get('nickname') or self.tr('昵称未采集')
+        lvl = card_data.get('union_level')
+        lvl_part = f' · Lv.{lvl}' if lvl else ''
+        code = card_data.get('feature_code') or self.tr('未识别')
+        sub_row = QHBoxLayout()
+        sub_row.setSpacing(6)
+        sub_row.addWidget(Label(
+            f"{self.tr('昵称')}：{nick}{lvl_part}   ·   {self.tr('特征码')}：{code}",
+            'secondary', card))
+        if card_data.get('feature_code'):
+            copy_btn = Button(self.tr('复制'), variant='subtle', size='small', parent=card)
+            copy_btn.clicked.connect(lambda _=False, c=code: self._copy_feature_code(c))
+            sub_row.addWidget(copy_btn)
+        sub_row.addStretch(1)
+        title_box.addLayout(sub_row)
+        top.addLayout(title_box, 1)
+
+        sync_btn = Button(
+            self.tr('同步中…') if key in self._syncing else self.tr('刷新'),
+            icon='refresh', variant='subtle', size='small', parent=card)
+        sync_btn.setEnabled(key not in self._syncing)
+        sync_btn.clicked.connect(lambda _=False, k=key: self._refresh_single_account(k))
+        top.addWidget(sync_btn, 0, Qt.AlignmentFlag.AlignTop)
+        outer.addLayout(top)
+
+        # --- 2. Launcher-like stamina & backup block ---------------------------
+        tele = Card(card, look='inset')
+        tele_lay = QHBoxLayout(tele)
+        tele_lay.setContentsMargins(12, 8, 12, 8)
+        tele_lay.setSpacing(14)
+
+        stam = card_data['stamina']
+        stam_col = QVBoxLayout()
+        stam_col.setSpacing(3)
+        stamina_color = _pill_text_color('#4FC1CF', dark)
+        stam_top = QHBoxLayout()
+        stam_top.setSpacing(6)
+        stam_top.addWidget(Label(self.tr('实时剩余体力'), 'caption', tele))
+        cur_txt = f"{stam['current']}/{stam['max']}" if stam['has_data'] else f"—/{STAMINA_DAY_CAP}"
+        val_lbl = Label(cur_txt, 'strong', tele)
+        val_lbl.setStyleSheet(f'color: {stamina_color}; font-size: 16px; font-weight: 700;')
+        stam_top.addWidget(val_lbl)
+        stam_top.addStretch(1)
+        stam_col.addLayout(stam_top)
+
+        bar = QProgressBar(tele)
+        bar.setRange(0, STAMINA_DAY_CAP)
+        bar.setValue(min(STAMINA_DAY_CAP, stam['current']) if stam['has_data'] else 0)
+        bar.setTextVisible(False)
+        bar.setFixedHeight(5)
+        bar.setStyleSheet(
+            'QProgressBar { border: 0; border-radius: 2px; '
+            'background-color: rgba(127, 127, 127, 70); }'
+            f'QProgressBar::chunk {{ background-color: {stamina_color}; border-radius: 2px; }}')
+        stam_col.addWidget(bar)
+
+        src_tag = ''
+        if stam['has_data']:
+            src_name = '库街区' if stam['source'] == 'kuro' else '推算'
+            src_tag = f" · {stam['updated_text']} ({src_name})"
+        stam_col.addWidget(Label(f"{stam['countdown_text']}{src_tag}", 'caption', tele))
+        tele_lay.addLayout(stam_col, 3)
+
+        right_col = QVBoxLayout()
+        right_col.setSpacing(3)
+        backup_txt = f"{stam['backup']}/{stam['backup_max']}" if stam['backup'] is not None else f"—/{stam['backup_max']}"
+        right_col.addWidget(Label(f"{self.tr('备用结晶')}：{backup_txt}", 'secondary', tele))
+        right_col.addWidget(Label(
+            f"{self.tr('本日已耗')}：{card_data['today_stamina']} 点  ·  {card_data['today_runs']} 项",
+            'secondary', tele))
+        if card_data.get('battle_pass'):
+            bp = card_data['battle_pass']
+            right_col.addWidget(Label(
+                f"{self.tr('先约电台')}：Lv.{bp.get('level', 0)} ({bp.get('exp', 0)}/{bp.get('max_exp', 12000)})",
+                'caption', tele))
+        tele_lay.addLayout(right_col, 2)
+        outer.addWidget(tele)
+
+        # --- 3. Daily & Weekly status badges -----------------------------------
+        status_tags = []
+        if card_data['daily_claimed']:
+            act_txt = self.tr('活跃奖励：✓ 已领取')
+            act_color = STATUS_COLORS_DARK['success']
+        else:
+            act_txt = self.tr('活跃奖励：○ 未领取')
+            act_color = STATUS_COLORS_DARK['partial']
+        if card_data['daily_points'] is not None:
+            act_txt += f" ({card_data['daily_points']}/{card_data['daily_max']})"
+        status_tags.append((act_txt, act_color))
+
+        boss_rem = card_data['weekly_boss_remaining']
+        boss_cap = card_data['weekly_boss_cap']
+        status_tags.append((
+            self.tr('战歌重奏：剩余 {r}/{c}').format(r=boss_rem, c=boss_cap),
+            STATUS_COLORS_DARK['success'] if boss_rem == 0 else '#C8A8F5',
+        ))
+        status_tags.append((
+            self.tr('周度游园：✓ 已获取') if card_data['weekly_garden_done'] else self.tr('周度游园：○ 待获取'),
+            STATUS_COLORS_DARK['success'] if card_data['weekly_garden_done'] else '#E2C07F',
+        ))
+        outer.addWidget(_tag_grid(card, status_tags, dark, columns=3, limit=6))
+
+        # --- 4. Today's dungeon & task farming records -------------------------
+        rec_box = QVBoxLayout()
+        rec_box.setSpacing(3)
+        rec_box.addWidget(Label(self.tr('当日副本与任务记录'), 'caption', card))
+        step_tags = []
+        for rec in card_data['dungeon_records']:
+            runs = rec['count']
+            if runs <= 0:
+                continue
+            label = f"{rec['name']}×{runs}"
+            if rec['stamina'] > 0:
+                label += f" ({rec['stamina']})"
+            step_tags.append((label, TYPE_COLORS.get(rec['name'], '#8DBCFF')))
+        if step_tags:
+            rec_box.addWidget(_tag_grid(card, step_tags, dark, columns=3, limit=9))
+            aggregated = _aggregate_rewards(card_data['groups'])
+            if aggregated:
+                rew_txt = ' · '.join(f'{n}×{q}' for n, q in aggregated[:5])
+                if len(aggregated) > 5:
+                    rew_txt += ' …'
+                rec_box.addWidget(Label(f"{self.tr('收益汇总')}：{rew_txt}", 'caption', card))
+        else:
+            rec_box.addWidget(Label(self.tr('当日暂未执行任何副本或任务'), 'secondary', card))
+        outer.addLayout(rec_box)
+
+        # --- 5. Footer actions -------------------------------------------------
+        foot = QHBoxLayout()
+        foot.setSpacing(6)
+        meta_txt = f"{self.tr('完成')} {_finish_time(card_data['finished_at'])}"
+        if card_data.get('plan'):
+            meta_txt += f" · {self.tr('计划')} {card_data['plan']}"
+        foot.addWidget(Label(meta_txt, 'caption', card))
+        foot.addStretch(1)
+
+        detail_active = (self._selected_account == key and self._detail_mode == 'detail')
+        hist_active = (self._selected_account == key and self._detail_mode == 'history')
+
+        detail_btn = Button(
+            self.tr('收起') if detail_active else self.tr('详情'),
+            variant='subtle', size='small', parent=card)
+        detail_btn.clicked.connect(lambda _=False, k=key: self._toggle_drawer(k, 'detail'))
+        foot.addWidget(detail_btn)
+
+        hist_btn = Button(
+            self.tr('收起历史') if hist_active else self.tr('历史 ({n})').format(n=len(card_data['history'])),
+            variant='subtle', size='small', parent=card)
+        hist_btn.clicked.connect(lambda _=False, k=key: self._toggle_drawer(k, 'history'))
+        foot.addWidget(hist_btn)
+
+        cfg_btn = Button(self.tr('看板配置'), variant='subtle', size='small', parent=card)
+        cfg_btn.clicked.connect(lambda _=False, d=card_data: self._open_profile_dialog(d))
+        foot.addWidget(cfg_btn)
+
+        outer.addLayout(foot)
+        return card
+
+    # --------------------------------------------------------------- drawer (detail & history)
+    def _toggle_drawer(self, account_key, mode):
+        if self._selected_account == account_key and self._detail_mode == mode:
+            self._selected_account = None
+        else:
+            self._selected_account = account_key
+            self._detail_mode = mode
+        cards = self._filtered_cards()
+        self._render_cards(cards)
+        self._render_detail(cards)
+
+    def _render_detail(self, cards):
         if self.detail_scroll is None:
             return
-        selected = None
-        for row in rows:
-            if str(row.get('account', '')) in self._expanded:
-                selected = row
-                break
+        selected = next((c for c in cards if c['account_key'] == self._selected_account), None)
         if selected is None:
             self.detail_scroll.setVisible(False)
             return
-        panel = self._build_detail_panel(selected, _dark(self.table))
+        panel = self._build_detail_panel(selected, _dark(self.cards_scroll))
         self.detail_scroll.setWidget(panel)
-        # 内容自适应宽度，高度按内容但设上下界，超出时面板内滚动，
-        # 不会挤占表格行的任何空间。
-        height = max(DETAIL_MIN_HEIGHT, min(
-            DETAIL_MAX_HEIGHT, panel.sizeHint().height() + 12))
+        height = max(DETAIL_MIN_HEIGHT, min(DETAIL_MAX_HEIGHT, panel.sizeHint().height() + 14))
         self.detail_scroll.setMinimumHeight(height)
         self.detail_scroll.setMaximumHeight(height)
         self.detail_scroll.setVisible(True)
 
-    def _fill_row(self, index, row, dark, ordinal=1):
-        status_key = str(row.get('status', ''))
-        values = [
-            f'{ordinal:02d}  {str(row.get("account", "") or "—")}',
-            str(row.get('server', '') or '—'),
-            f'● {STATUS_LABELS.get(status_key, status_key or "—")}',
-            '', '', '',
-            _finish_time(row.get('finished_at')),
-            self.tr('详情') if str(row.get('account', '')) not in self._expanded else self.tr('收起'),
-        ]
-        for column, value in enumerate(values):
-            item = QTableWidgetItem(value)
-            if column == 1:
-                item.setForeground(QBrush(QColor(
-                    '#8DBCFF' if value == '国服' else '#C8A8F5')))
-            if column == 2:
-                item.setForeground(QBrush(QColor(
-                    _status_color(str(row.get('status', '')), dark))))
-            if column == 0 and row.get('status') == 'failed':
-                item.setForeground(QBrush(QColor(_status_color('failed', dark))))
-            self.table.setItem(index, column, item)
-
-        groups = row.get('groups') or []
-        task_cell = QWidget(self.table)
-        task_layout = QVBoxLayout(task_cell)
-        task_layout.setContentsMargins(2, 2, 2, 2)
-        task_layout.setSpacing(4)
-        task_layout.setAlignment(Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignLeft)
-        stamina_total = 0
-        task_height = 8
-        for group in groups:
-            if not isinstance(group, dict):
-                continue
-            name = str(group.get('name', ''))
-            group_widget = QWidget(task_cell)
-            group_layout = QVBoxLayout(group_widget)
-            group_layout.setContentsMargins(0, 0, 0, 0)
-            head = QLabel(name + (' · ' + str(row.get('plan', ''))
-                                  if row.get('plan') and group.get('kind') == 'routine' else ''))
-            head.setStyleSheet('font-weight: 600; font-size: 11px;')
-            group_layout.addWidget(head)
-            step_tags = []
-            for step in (group.get('steps') or []):
-                if not isinstance(step, dict):
-                    continue
-                stamina_total += int(step.get('stamina') or 0)
-                runs = step_run_count(step)
-                if runs <= 0:
-                    continue
-                text = f"{step.get('name', '')}×{runs}"
-                step_tags.append((text, TYPE_COLORS.get(
-                    str(step.get('name', '')), '#8DBCFF')))
-            group_layout.addWidget(_tag_grid(
-                group_widget, step_tags, dark, columns=3, limit=9))
-            task_layout.addWidget(group_widget)
-            shown = min(len(step_tags), 9) + (1 if len(step_tags) > 9 else 0)
-            tag_rows = (shown + 2) // 3 if shown else 0
-            task_height += 19 + tag_rows * 26 + 6
-        if not groups:
-            empty_label = Label(self.tr('未执行'), 'secondary')
-            task_layout.addWidget(empty_label)
-            task_height += 20
-        task_height += max(0, len(groups) - 1) * 4
-        task_layout.addStretch(1)
-        task_cell.setMinimumHeight(int(task_height))
-        self.table.setCellWidget(index, 3, task_cell)
-
-        stamina_cell = QWidget(self.table)
-        stamina_layout = QVBoxLayout(stamina_cell)
-        stamina_layout.setContentsMargins(2, 3, 2, 3)
-        stamina_layout.setSpacing(3)
-        number_row = QHBoxLayout()
-        number_row.setContentsMargins(0, 0, 0, 0)
-        stamina_color = _pill_text_color('#4FC1CF', dark)
-        number = Label(str(stamina_total), 'strong', stamina_cell)
-        number.setStyleSheet(
-            f'color: {stamina_color}; font-size: 15px; font-weight: 650;')
-        number_row.addWidget(number)
-        number_row.addWidget(Label(self.tr('点'), 'caption', stamina_cell))
-        number_row.addStretch(1)
-        stamina_layout.addLayout(number_row)
-        progress = QProgressBar(stamina_cell)
-        progress.setRange(0, STAMINA_DAY_CAP)
-        progress.setValue(min(STAMINA_DAY_CAP, stamina_total))
-        progress.setTextVisible(False)
-        progress.setFixedHeight(4)
-        # Keep the bar inside the narrow stamina column; without this Qt lets
-        # the expanding QProgressBar stretch across neighbouring cells.
-        progress.setFixedWidth(84)
-        progress.setStyleSheet(
-            'QProgressBar { border: 0; border-radius: 2px; '
-            'background-color: rgba(127, 127, 127, 70); }'
-            f'QProgressBar::chunk {{ background-color: {stamina_color}; '
-            'border-radius: 2px; }')
-        stamina_layout.addWidget(progress)
-        self.table.setCellWidget(index, 4, stamina_cell)
-
-        reward_widget = QWidget(self.table)
-        reward_layout = QHBoxLayout(reward_widget)
-        reward_layout.setContentsMargins(2, 2, 2, 2)
-        aggregated = _aggregate_rewards(groups)
-        reward_tags = [(f'{name}×{qty}', REWARD_COLORS.get(name, '#8DD6A1'))
-                       for name, qty in aggregated]
-        if reward_tags:
-            reward_layout.addWidget(_tag_grid(
-                reward_widget, reward_tags, dark, columns=2, limit=8), 1)
-        else:
-            reward_layout.addWidget(Label('—', 'secondary'))
-        shown_rewards = min(len(reward_tags), 8) + (1 if len(reward_tags) > 8 else 0)
-        reward_height = max(24, ((shown_rewards + 1) // 2) * 26 + 6)
-        reward_widget.setMinimumHeight(reward_height)
-        self.table.setCellWidget(index, 5, reward_widget)
-        return int(max(64, task_height, reward_height, 40) + 10)
-
-    def _build_detail_panel(self, row, dark):
-        """构建详情内容 widget；由表格下方的独立 QScrollArea 承载。
-
-        不接收行号、不做 setSpan/setCellWidget——详情与表格彻底解耦，
-        内容再多也只在自己的滚动区内排布，不可能覆盖账号行。
-        """
+    def _build_detail_panel(self, card_data, dark):
         panel = QWidget()
         panel.setObjectName('DailyReportDetailContent')
         panel.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         panel.setStyleSheet('background: transparent;')
         outer = QVBoxLayout(panel)
-        outer.setContentsMargins(14, 8, 14, 8)
-        outer.setSpacing(6)
+        outer.setContentsMargins(14, 10, 14, 10)
+        outer.setSpacing(8)
+
+        bar = QHBoxLayout()
+        nick = f"（{card_data['nickname']}）" if card_data.get('nickname') else ''
+        bar.addWidget(Label(f"{card_data['account']}{nick}", 'strong', panel))
+        bar.addStretch(1)
+        d_btn = Button(
+            self.tr('当日执行明细'),
+            variant='primary' if self._detail_mode == 'detail' else 'subtle',
+            size='small', parent=panel)
+        d_btn.clicked.connect(lambda: self._switch_drawer_mode('detail'))
+        bar.addWidget(d_btn)
+        h_btn = Button(
+            self.tr('历史记录 ({n} 天)').format(n=len(card_data['history'])),
+            variant='primary' if self._detail_mode == 'history' else 'subtle',
+            size='small', parent=panel)
+        h_btn.clicked.connect(lambda: self._switch_drawer_mode('history'))
+        bar.addWidget(h_btn)
+        close_btn = Button(self.tr('关闭'), variant='subtle', size='small', parent=panel)
+        close_btn.clicked.connect(lambda: self._toggle_drawer(card_data['account_key'], self._detail_mode))
+        bar.addWidget(close_btn)
+        outer.addLayout(bar)
+
+        if self._detail_mode == 'history':
+            history = card_data.get('history') or []
+            if not history:
+                outer.addWidget(Label(self.tr('该账号近 30 天暂无历史执行归档。'), 'secondary', panel))
+                outer.addStretch(1)
+                return panel
+            for h in history:
+                row_card = Card(panel, look='inset')
+                hl = QHBoxLayout(row_card)
+                hl.setContentsMargins(12, 6, 12, 6)
+                hl.setSpacing(10)
+                hl.addWidget(Label(h['date'], 'strong', row_card))
+                hl.addWidget(_pill(
+                    STATUS_LABELS.get(h['status'], h['status'] or '—'),
+                    _status_color(h['status'], dark), dark))
+                hl.addWidget(Label(
+                    f"{self.tr('体力')} {h['stamina']} · {h['runs']} {self.tr('次')}",
+                    'secondary', row_card))
+                hl.addWidget(Label(h['summary'] or self.tr('无有效副本步骤'), 'body', row_card), 1)
+                hl.addWidget(Label(_finish_time(h['finished_at']), 'caption', row_card))
+                jump = Button(self.tr('查看当日'), variant='subtle', size='small', parent=row_card)
+                jump.clicked.connect(lambda _=False, d=h['date']: self._jump_to_date(d))
+                hl.addWidget(jump)
+                outer.addWidget(row_card)
+            outer.addStretch(1)
+            return panel
+
         grid = QHBoxLayout()
         grid.setSpacing(24)
 
         left = QVBoxLayout()
         left.setSpacing(4)
-        groups = row.get('groups') or []
+        groups = card_data.get('groups') or []
         left.addWidget(Label(self.tr('执行明细（子条目级）'), 'strong'))
         if not groups:
             left.addWidget(Label(self.tr('当日未执行任何任务'), 'secondary'))
@@ -676,8 +849,8 @@ class DailyReportTab(CustomTab):
             if not isinstance(group, dict):
                 continue
             title = QLabel(str(group.get('name', ''))
-                           + (f"（{self.tr('计划')}：{row.get('plan', '')}）"
-                              if row.get('plan') and group.get('kind') == 'routine' else ''))
+                           + (f"（{self.tr('计划')}：{card_data.get('plan', '')}）"
+                              if card_data.get('plan') and group.get('kind') == 'routine' else ''))
             title.setWordWrap(True)
             title.setStyleSheet('font-weight: 600; font-size: 12px;')
             left.addWidget(title)
@@ -697,29 +870,23 @@ class DailyReportTab(CustomTab):
                 left.addWidget(line)
                 rewards = step.get('reward') or []
                 if rewards:
-                    tags = [(str(name), REWARD_COLORS.get(str(name), '#8DD6A1'))
-                            for name in rewards]
+                    tags = [(str(name), REWARD_COLORS.get(str(name), '#8DD6A1')) for name in rewards]
                     holder = QWidget(panel)
                     indent = QHBoxLayout(holder)
                     indent.setContentsMargins(22, 0, 0, 0)
-                    indent.addWidget(_tag_grid(
-                        holder, tags, dark, columns=3, limit=9), 1)
+                    indent.addWidget(_tag_grid(holder, tags, dark, columns=3, limit=9), 1)
                     left.addWidget(holder)
 
         right = QVBoxLayout()
-        right.setSpacing(2)
+        right.setSpacing(3)
         right.addWidget(Label(self.tr('当日汇总'), 'strong'))
-        steps = [step for group in groups if isinstance(group, dict)
-                 for step in (group.get('steps') or []) if isinstance(step, dict)]
-        stamina_total = sum(int(step.get('stamina') or 0) for step in steps)
-        run_count = sum(step_run_count(step) for step in steps)
-        status = str(row.get('status', ''))
+        status = str(card_data.get('status', ''))
         summary = (
             (self.tr('状态'), STATUS_LABELS.get(status, status or '—')),
             (self.tr('任务组'), self.tr('{n} 个').format(n=len(groups))),
-            (self.tr('子条目执行'), self.tr('{n} 次').format(n=run_count)),
-            (self.tr('消耗体力'), self.tr('{n} 点').format(n=stamina_total)),
-            (self.tr('完成时间'), _finish_time(row.get('finished_at'))),
+            (self.tr('子条目执行'), self.tr('{n} 次').format(n=card_data['today_runs'])),
+            (self.tr('消耗体力'), self.tr('{n} 点').format(n=card_data['today_stamina'])),
+            (self.tr('完成时间'), _finish_time(card_data.get('finished_at'))),
         )
         for key, value in summary:
             line = QHBoxLayout()
@@ -733,61 +900,230 @@ class DailyReportTab(CustomTab):
         reward_tags = [(f'{name}×{qty}', REWARD_COLORS.get(name, '#8DD6A1'))
                        for name, qty in aggregated]
         if reward_tags:
-            right.addWidget(_tag_grid(
-                panel, reward_tags, dark, columns=2, limit=6))
+            right.addWidget(_tag_grid(panel, reward_tags, dark, columns=2, limit=6))
         else:
             right.addWidget(Label(self.tr('无'), 'secondary'))
         right.addStretch(1)
 
         grid.addLayout(left, 3)
-        grid.addLayout(right, 1)
+        grid.addLayout(right, 2)
         outer.addLayout(grid)
-        panel.adjustSize()
         return panel
 
-    def _toggle_row(self, row, column):
-        if self.table is None or row < 0:
-            return
-        rows = self._rows()
-        if row >= len(rows):
-            return
-        target = str(rows[row].get('account', ''))
-        # 单选：再点同一账号收起，点其它账号切换。详情在独立面板渲染，
-        # 不再影响表格行数，所以行号与账号是一一对应的。
-        if target in self._expanded:
-            self._expanded.discard(target)
-        else:
-            self._expanded.clear()
-            self._expanded.add(target)
-        self._render_table(rows)
+    def _switch_drawer_mode(self, mode):
+        self._detail_mode = mode
+        cards = self._filtered_cards()
+        self._render_cards(cards)
+        self._render_detail(cards)
 
+    # --------------------------------------------------------------- profile & KuroBBS sync
+    def _copy_feature_code(self, code):
+        cb = QGuiApplication.clipboard()
+        if cb is not None:
+            cb.setText(str(code))
+            show_toast(self, self.tr('已复制特征码：') + str(code), tone='success')
+
+    def _open_profile_dialog(self, card_data):
+        key = card_data['account_key']
+        dlg = Dialog(
+            self,
+            self.tr('看板配置 · {acct}').format(acct=card_data['account']),
+            message=self.tr(
+                '本地已自动采集的特征码、昵称与联觉等级可在此补充；国服/国际服在每次脚本运行后都会自动同步体力并按 6 分钟/点推算恢复。国服账号可额外选填网页端库街区 Token 直连刷新。'
+            ),
+            ok_text=self.tr('保存并刷新'),
+            cancel_text=self.tr('取消'),
+            width=500,
+        )
+        nick_edit = QLineEdit(card_data.get('nickname', ''), dlg.panel)
+        nick_edit.setPlaceholderText(self.tr('游戏内昵称（首次进入大世界/切号时自动采集）'))
+        code_edit = QLineEdit(card_data.get('feature_code', ''), dlg.panel)
+        code_edit.setPlaceholderText(self.tr('特征码 / UID（如 111233573 / 802059643）'))
+        token_edit = QLineEdit(card_data.get('kuro_token', ''), dlg.panel)
+        token_edit.setEchoMode(QLineEdit.EchoMode.PasswordEchoOnEdit)
+        token_edit.setPlaceholderText(self.tr('选填：网页端库街区 F12 请求头 token（仅国服库街区接口）'))
+
+        for lbl_txt, widget in (
+                (self.tr('游戏内昵称'), nick_edit),
+                (self.tr('特征码 (UID)'), code_edit),
+                (self.tr('库街区 Token（可选，仅国服）'), token_edit)):
+            dlg.body.addWidget(Label(lbl_txt, 'strong', dlg.panel))
+            dlg.body.addWidget(widget)
+
+        dlg.body.addWidget(Label(
+            self.tr('说明：国服 (G152) 与国际服 (G153) 官方启动器里的实时看板均通过内置 Edge WebView2 加密会话渲染，受系统 DPAPI / 应用绑定加密保护，无法直接读取多账号 Cookie；国际服暂未开放类似库街区的公开网页 Token 接口，但全区服都会在运行任务时自动采集并实时推算体力。'),
+            'caption', dlg.panel, word_wrap=True))
+
+        accepted = dlg.exec()
+        nick_val = nick_edit.text().strip()
+        code_val = code_edit.text().strip()
+        token_val = token_edit.text().strip()
+        dlg.deleteLater()
+        if not accepted or self.executor is None:
+            return
+
+        folder = self.executor.config_folder
+        AccountProfileStore(folder).update_identity(
+            key,
+            nickname=nick_val,
+            feature_code=code_val,
+            server=card_data.get('server') or None,
+            kuro_token=token_val,
+        )
+        if code_val.isdigit():
+            FeatureCodeStore(folder).learn(key, code_val)
+        if token_val:
+            self._start_kuro_sync(key, token_val, code_val or card_data.get('kuro_role_id', ''),
+                                  card_data.get('kuro_user_id', ''), card_data.get('dev_code', ''))
+        else:
+            self._refresh()
+            show_toast(self, self.tr('已保存账号看板配置'), tone='success')
+
+    def _refresh_single_account(self, account_key):
+        if self.executor is None:
+            return
+        card_data = next(
+            (c for c in (self._dashboard.get('cards') or []) if c['account_key'] == account_key),
+            None,
+        )
+        if card_data and card_data.get('kuro_token'):
+            self._start_kuro_sync(
+                account_key,
+                card_data['kuro_token'],
+                card_data.get('kuro_role_id') or card_data.get('feature_code', ''),
+                card_data.get('kuro_user_id', ''),
+                card_data.get('dev_code', ''),
+            )
+            return
+        self._refresh()
+        show_toast(self, self.tr('已重算当前实时体力（未绑定库街区 Token）'), tone='success')
+
+    def _import_launcher_accounts(self):
+        if self.executor is None:
+            return
+        from PySide6.QtWidgets import QApplication
+        from src.gui.MultiAccountConfigTab import MultiAccountConfigTab, open_launcher_import_dialog
+
+        folder = self.executor.config_folder
+        existing_keys = [
+            c['account_key'] for c in (self._dashboard.get('cards') or [])
+            if c.get('account_key')
+        ]
+        result = open_launcher_import_dialog(self, existing_keys)
+        if not result:
+            return
+        selected, _ = result
+        if not selected:
+            show_toast(self, self.tr('未选中需要导入的新账号'), tone='warning')
+            return
+        added, _ = import_launcher_accounts(folder, selected=selected)
+        if added:
+            for widget in QApplication.allWidgets():
+                if isinstance(widget, MultiAccountConfigTab) and getattr(widget, 'loaded', False):
+                    have = {card.account_edit.text().strip() for card in widget.cards}
+                    for entry in added:
+                        if entry['account_key'] not in have:
+                            widget.add_account(entry)
+            self._refresh()
+            show_toast(
+                self,
+                self.tr('已从本地启动器缓存导入 {n} 个账号卡片').format(n=len(added)),
+                tone='success',
+            )
+        else:
+            show_toast(self, self.tr('所选账号均已存在，未重复导入'), tone='warning')
+
+    def _sync_all_kuro(self):
+        if self.executor is None:
+            return
+        cards = [c for c in (self._dashboard.get('cards') or []) if c.get('kuro_token')]
+        if not cards:
+            self._refresh()
+            show_toast(
+                self,
+                self.tr('当前尚无账号绑定库街区 Token；已刷新本地实时体力推算（可在卡片「看板配置」中绑定）。'),
+                tone='warning',
+            )
+            return
+        for c in cards:
+            self._start_kuro_sync(
+                c['account_key'],
+                c['kuro_token'],
+                c.get('kuro_role_id') or c.get('feature_code', ''),
+                c.get('kuro_user_id', ''),
+                c.get('dev_code', ''),
+            )
+
+    def _start_kuro_sync(self, account_key, token, role_id='', user_id='', dev_code=''):
+        if account_key in self._syncing:
+            return
+        self._syncing.add(account_key)
+        self._render_cards(self._filtered_cards())
+
+        def worker():
+            try:
+                res = fetch_kuro_widget(token, role_id=role_id, user_id=user_id, dev_code=dev_code)
+                self._sync_signals.finished.emit(account_key, res, '')
+            except Exception as exc:
+                self._sync_signals.finished.emit(account_key, None, str(exc))
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _on_kuro_sync_finished(self, account_key, result, error):
+        self._syncing.discard(account_key)
+        if error or not isinstance(result, dict):
+            self._refresh()
+            show_toast(self, f'{account_key}: {error or "同步失败"}', tone='warning')
+            return
+        if self.executor is not None:
+            store = AccountProfileStore(self.executor.config_folder)
+            if result.get('dev_code'):
+                store.update_identity(account_key, dev_code=result['dev_code'])
+            store.apply_widget_payload(
+                account_key, result.get('payload') or {}, role_info=result.get('role_info'))
+        self._refresh()
+        show_toast(self, self.tr('已同步库街区实时看板数据'), tone='success')
+
+    # --------------------------------------------------------------- export
     def _export_csv(self):
-        try:
-            path, _ = QFileDialog.getSaveFileName(
-                self, self.tr('导出每日执行统计'), 'daily-report.csv',
-                self.tr('CSV 文件 (*.csv)'))
-            if not path:
-                return
-            with open(path, 'w', encoding='utf-8-sig', newline='') as stream:
-                writer = csv.writer(stream)
+        cards = self._filtered_cards()
+        if not cards:
+            return
+        path, _ = QFileDialog.getSaveFileName(
+            self, self.tr('导出每日统计'),
+            f"daily_report_{self._dashboard.get('date', '')}.csv",
+            'CSV Files (*.csv)')
+        if not path:
+            return
+        with open(path, 'w', newline='', encoding='utf-8-sig') as stream:
+            writer = csv.writer(stream)
+            writer.writerow([
+                self.tr('日期'), self.tr('账号'), self.tr('昵称'), self.tr('特征码'),
+                self.tr('区服'), self.tr('状态'), self.tr('实时剩余体力'), self.tr('备用结晶'),
+                self.tr('每日活跃奖励'), self.tr('战歌重奏剩余'), self.tr('周度游园'),
+                self.tr('当日消耗体力'), self.tr('副本与任务记录'), self.tr('完成时间'),
+            ])
+            for card in cards:
+                stam = card['stamina']
+                cur_s = f"{stam['current']}/{stam['max']}" if stam['has_data'] else '—'
+                bak_s = f"{stam['backup']}/{stam['backup_max']}" if stam['backup'] is not None else '—'
+                summary = '；'.join(
+                    f"{r['name']}×{r['count']}({r['stamina']}体力)"
+                    for r in card['dungeon_records'] if r['count'] > 0
+                )
                 writer.writerow([
-                    '游戏日', '账号', '区服', '状态', '任务组', '子条目',
-                    '次数', '体力', '奖励', '时间', '完成时间'])
-                day = self._dates[self._date_idx] if self._dates else ''
-                for row in self._rows():
-                    for group in (row.get('groups') or []):
-                        if not isinstance(group, dict):
-                            continue
-                        for step in (group.get('steps') or []):
-                            if not isinstance(step, dict):
-                                continue
-                            writer.writerow([
-                                day, row.get('account', ''), row.get('server', ''),
-                                STATUS_LABELS.get(str(row.get('status', '')),
-                                                  str(row.get('status', ''))),
-                                group.get('name', ''), step.get('name', ''),
-                                step_run_count(step), step.get('stamina', 0),
-                                ' / '.join(str(x) for x in (step.get('reward') or [])),
-                                step.get('time', ''), row.get('finished_at', '')])
-        except Exception:
-            pass
+                    self._dashboard.get('date', ''),
+                    card['account'],
+                    card['nickname'] or '',
+                    card['feature_code'] or '',
+                    card['server'] or '',
+                    STATUS_LABELS.get(card['status'], card['status']),
+                    cur_s,
+                    bak_s,
+                    self.tr('已领取') if card['daily_claimed'] else self.tr('未领取'),
+                    f"{card['weekly_boss_remaining']}/{card['weekly_boss_cap']}",
+                    self.tr('已获取') if card['weekly_garden_done'] else self.tr('待获取'),
+                    card['today_stamina'],
+                    summary,
+                    _finish_time(card['finished_at']),
+                ])

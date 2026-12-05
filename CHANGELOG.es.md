@@ -2,6 +2,12 @@
 
 El historial comienza en v3.0.0.
 
+## v1.1.46 (2026-12-05)
+
+- Se rediseña la pestaña de estadísticas diarias (`DailyReportTab`) como un panel de tarjetas multicuenta respaldado por `AccountProfileStore` (`configs/AccountProfiles.json`), mostrando cuenta, servidor, estado, apodo del juego, nivel de Unión, UID (con copia rápida), placas de oleaje en tiempo real y cuenta regresiva de recarga (estimación 1 cada 6 min hasta 240, con sincronización opcional por `token` de KuroBBS para CN), actividad diaria, jefe semanal restante (`X/3`), jardín semanal, registros diarios y un panel desplegable de detalle e historial de 30 días.
+- Se integran ganchos automáticos de captura durante la ejecución: lectura/consumo de resistencia, actividad diaria, jefes semanales, jardín semanal y captura ESC en el cambio de cuenta o primer ingreso al mundo (`capture_profile_if_incomplete`, compatible con CN, TW y EN).
+- Se añade importación automática de solo lectura desde la caché local del lanzador (`KR_G152` y `KR_G153`, extrayendo únicamente identificadores enmascarados sin guardar `oauthCode`), coincidencia flexible en inicio de sesión (`account_key_matches`) y diálogos de selección en `MultiAccountConfigTab` y `DailyReportTab`.
+
 ## v1.1.45 (2026-12-05)
 
 - Se añade el reclamo de recompensas y la contabilidad real de consumo de resistencia (60 por reclamo, con soporte para confirmación simple o doble, espera de resistencia y sonda de `CultivationTask`) en desafíos de jefe y semanales (`FarmEchoTask.farm_and_claim`).

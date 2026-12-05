@@ -2,6 +2,12 @@
 
 Release history starts at v3.0.0.
 
+## v1.1.46 (2026-12-05)
+
+- Refactored the Daily Execution Statistics page (`DailyReportTab`) into a responsive multi-account card dashboard backed by `AccountProfileStore` (`configs/AccountProfiles.json`), showing server/status badges, in-game nickname, Union Level, copyable Feature Code (UID), real-time Waveplates & full-recovery countdown (estimated at 1/6 min up to 240, with optional CN KuroBBS `token` sync including Battle Pass & weekly garden status), daily activity claim status, Weekly Challenge remaining attempts (`X/3`), weekly garden completion, today's dungeon/task records, and an independent detail & 30-day history drawer.
+- Added non-intrusive in-game telemetry capture across stamina probes/claims, daily activity checks/claims, weekly boss/garden checks, and first-entry overworld/login ESC snapshots (`capture_profile_if_incomplete` for CN, TW, and EN UIs).
+- Added read-only Kuro PC launcher account auto-import (`discover_launcher_accounts` for CN `KR_G152` & Global `KR_G153`, reading only masked account identifiers without storing credentials/oauthCode), masked login matching (`account_key_matches`), and one-click import dialogs in both `MultiAccountConfigTab` and `DailyReportTab`.
+
 ## v1.1.45 (2026-12-05)
 
 - Added reward claiming and verified Waveplate consumption accounting (60 per claim, including single-confirm & double-claim dialogs and stamina wait support) for Boss Challenge (`讨伐强敌`) and Weekly Challenge (`战歌重奏`) in daily routines and standalone runs (`FarmEchoTask.farm_and_claim`), and aligned `CultivationTask` claim stamina probing.

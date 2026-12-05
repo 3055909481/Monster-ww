@@ -37,7 +37,9 @@ from src.task.MultiAccountDailyTask import (
     combo_items, combo_selected_item, find_login_combo, select_combo_item,
 )
 from src.task.WWOneTimeTask import WWOneTimeTask
-from src.task.account.MultiAccountConfigStore import account_key_from_ocr, display_account
+from src.task.account.MultiAccountConfigStore import (
+    account_key_from_ocr, account_key_matches, display_account,
+)
 from src.task.account.RuntimeTaskConfig import account_task_config
 from src.task.routine import RoutineCatalog as catalog
 from src.task.routine.AKStep import AK_START, AK_STOP, resolve_server, run_ak_step
@@ -186,6 +188,7 @@ class RoutineTask(WWOneTimeTask, BaseCombatTask):
                 break
         if not esc_found:
             self.wait_feature('esc_setting')
+        self.capture_esc_profile()
         self.click_relative(0.04, 0.96, after_sleep=1)
         self.click_confirm(timeout=10)
         self.wait_until(
@@ -237,16 +240,20 @@ class RoutineTask(WWOneTimeTask, BaseCombatTask):
             items = combo_items(combo)
             keys = [account_key_from_ocr(text) for text in items]
             matches = [index for index, key in enumerate(keys) if key == account_key]
+            if not matches:
+                matches = [index for index, text in enumerate(items)
+                           if account_key_matches(account_key, text)]
             _routine_diag('select-combo', target=display_account(account_key),
                           item_count=len(items),
                           accounts=[display_account(key) for key in keys if key],
                           match_index=matches[-1] if matches else None)
             if matches and select_combo_item(combo, matches[-1]):
                 self.sleep(1)
-                selected = account_key_from_ocr(combo_selected_item(combo))
+                selected_raw = combo_selected_item(combo)
+                selected = account_key_from_ocr(selected_raw)
                 _routine_diag('select-combo-confirm', target=display_account(account_key),
                               selected=display_account(selected) if selected else None)
-                if selected == account_key:
+                if selected == account_key or account_key_matches(account_key, selected_raw):
                     ensure_no_restart()
                     return
             raise not_found()
@@ -267,7 +274,7 @@ class RoutineTask(WWOneTimeTask, BaseCombatTask):
                 self.sleep(1)
                 ensure_no_restart()
                 matches = [b for b in self.ocr()
-                           if account_key_from_ocr(b.name) == account_key]
+                           if account_key_matches(account_key, b.name)]
                 _routine_diag('select-ocr-candidates', target=display_account(account_key),
                               attempt=attempt + 1, count=len(matches))
                 if matches:
@@ -550,6 +557,8 @@ class RoutineTask(WWOneTimeTask, BaseCombatTask):
                         code=code, account=display_account(account)))
         except Exception:
             pass
+        if hasattr(self, 'capture_profile_if_incomplete'):
+            self.capture_profile_if_incomplete()
         # 鸣潮自然日 04:00 重置、周常（周本/游园）周一 04:00 重置；每步动态重算 game-day 避免跨 04:00 漂移。
         from src.task.routine.StaminaBudget import WeeklyCompletionStore, reset_day
         weekly_store = WeeklyCompletionStore(self.executor.config_folder)

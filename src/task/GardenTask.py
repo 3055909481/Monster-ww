@@ -37,6 +37,7 @@ class GardenTask(WWOneTimeTask, BaseWWTask):
         self.open_garden_weekly_page()
         if self.is_weekly_garden_completed():
             self.log_info(self.tr('Garden task completed; limit reached'), notify=True)
+            self._record_profile_weekly_garden(True)
             return
         self.click(0.246, 0.486, after_sleep=1)
         last_activity = time.monotonic()
@@ -88,6 +89,7 @@ class GardenTask(WWOneTimeTask, BaseWWTask):
                         if self.wait_book('gray_book_quest', time_out=30):
                             self.click(0.927, 0.893, after_sleep=2)
                             self.click(0.927, 0.893, after_sleep=1)
+                        self._record_profile_weekly_garden(True)
                         break
                     else:
                         self.click(garden_restart, after_sleep=1)

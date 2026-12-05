@@ -333,10 +333,12 @@ class DailyTask(EchoBoxMixin, WWOneTimeTask, BaseCombatTask):
             garden_task.open_garden_weekly_page()
             if garden_task.is_weekly_garden_completed():
                 self.log_info(self.tr('weekly garden already completed'))
+                self._record_profile_weekly_garden(True)
                 self.ensure_main(time_out=60)
                 return True
             self.log_info(self.tr('weekly garden not completed, run GardenTask'))
             self.run_task_by_class(GardenTask)
+            self._record_profile_weekly_garden(True)
             self.report_reward('weekly_garden')
             return True
         except TaskDisabledException:
@@ -401,7 +403,9 @@ class DailyTask(EchoBoxMixin, WWOneTimeTask, BaseCombatTask):
         else:
             current = 0
         self.info_set('current daily progress', current)
-        return current, self.get_total_daily_points() >= 100
+        points = self.get_total_daily_points()
+        self._record_profile_activity(points=points)
+        return current, points >= 100
         # 请注意：如果任务【累计消耗180点结晶波片】已完成，current 也可能为 0，因为翻页后也有可能识别不到已用体力。
 
     def get_total_daily_points(self):
@@ -446,6 +450,7 @@ class DailyTask(EchoBoxMixin, WWOneTimeTask, BaseCombatTask):
         self.log_info(self.tr('claim daily reward via  coordinate'))
         self.click(0.930, 0.882, after_sleep=1)
         self.ensure_main(time_out=10)
+        self._record_profile_activity(claimed=True)
         self.report_reward('claim_daily')
 
     def claim_mail(self):

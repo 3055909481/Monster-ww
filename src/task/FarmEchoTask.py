@@ -882,6 +882,8 @@ class FarmEchoTask(WWOneTimeTask, BaseCombatTask):
             _, used = self.use_stamina(once=_BOSS_CLAIM_COST, must_use=0, force_single=force_single)
             self.info_incr('used stamina', used)
             self.report_stamina_used(used, label=report_label, reward=report_reward)
+            if weekly:
+                self._record_profile_weekly_boss(used_delta=max(1, used // _BOSS_CLAIM_COST))
             return used, (before_stamina - used if before_stamina >= used else -1)
 
         expected_cost = cost or _BOSS_CLAIM_COST
@@ -917,6 +919,10 @@ class FarmEchoTask(WWOneTimeTask, BaseCombatTask):
         self.info_incr('used stamina', expected_cost)
         self.report_stamina_used(expected_cost, label=report_label, reward=report_reward)
         remaining = after_stamina if after_stamina >= 0 else (before_stamina - expected_cost if before_stamina >= expected_cost else -1)
+        if remaining >= 0:
+            self._record_profile_stamina(remaining)
+        if weekly:
+            self._record_profile_weekly_boss(used_delta=max(1, expected_cost // _BOSS_CLAIM_COST))
         return expected_cost, remaining
 
     def farm_and_claim(self, max_runs=0, weekly=False, max_recovery_retries=3):
@@ -984,6 +990,7 @@ class FarmEchoTask(WWOneTimeTask, BaseCombatTask):
                     self.log_info(str(info))
                     self._weekly_claims_exhausted = True
                     self._last_claim_completed_quota = True
+                    self._record_profile_weekly_boss(remaining=0)
                     self._make_sure_in_world()
                     return stamina_spent
                 except _NoClaimableReward as info:

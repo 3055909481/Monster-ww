@@ -1,5 +1,6 @@
 import json
 import os
+import re
 import tempfile
 from copy import deepcopy
 from datetime import datetime
@@ -17,9 +18,155 @@ MULTI_ACCOUNT_TASKS = {
     ('src.task.MultiAccountConfigTask', 'MultiAccountConfigTask'),
 }
 
+LAUNCHER_CACHE_SOURCES = (
+    ('国服', Path('KR_G152') / 'A1381' / 'KRSDKUserLauncherCache.json'),
+    ('国际服', Path('KR_G153') / 'A1730' / 'KRSDKUserLauncherCache.json'),
+)
+
 
 def account_key_from_ocr(text):
     return text.replace('*', '').strip() if text else None
+
+
+def account_key_matches(target_key, raw_login_text):
+    """Match a configured account key against an OCR/ComboBox login label.
+
+    Preserves exact ``account_key_from_ocr(raw) == target_key`` matching first,
+    then safely matches masked login strings containing ``*`` (e.g.
+    ``zh****23@gmail.com`` or ``zh****@gmail.com``) against full emails or
+    different mask prefixes.
+    """
+    if not target_key or not raw_login_text:
+        return False
+    stripped = account_key_from_ocr(raw_login_text)
+    if stripped == target_key:
+        return True
+    raw = str(raw_login_text).strip()
+    if '*' not in raw:
+        return False
+    if '@' in raw and '@' in target_key:
+        raw_local, _, raw_domain = raw.partition('@')
+        tgt_local, _, tgt_domain = target_key.partition('@')
+        if raw_domain.lower() != tgt_domain.lower() or '*' not in raw_local:
+            return False
+        pattern = '^' + '.*'.join(re.escape(part) for part in raw_local.split('*')) + '$'
+        return bool(re.fullmatch(pattern, tgt_local, re.IGNORECASE))
+    if target_key.isdigit() and stripped and stripped.isdigit():
+        pattern = '^' + '.*'.join(re.escape(part) for part in raw.split('*')) + '$'
+        return bool(re.fullmatch(pattern, target_key))
+    return False
+
+
+def _launcher_candidate_key(row):
+    """Derive a safe non-secret account identifier from one KRSDK cache entry.
+
+    Never returns ``oauthCode``, ``cuid``, ``id``, or raw phone numbers.
+    Returns ``(primary_key, alternate_full_email_or_none)``.
+    """
+    if not isinstance(row, dict):
+        return None, None
+    phone = re.sub(r'\D+', '', str(row.get('phone') or ''))
+    if len(phone) >= 7:
+        key = phone[:3] + phone[-4:]
+        return key, None
+    email = str(row.get('email') or '').strip()
+    if '@' in email and '*' not in email and not any(ord(c) < 32 for c in email):
+        local, _, domain = email.partition('@')
+        if local and domain:
+            masked_key = f'{local[:2]}{local[-2:]}@{domain}' if len(local) > 4 else email
+            return masked_key, email
+    return None, None
+
+
+def discover_launcher_accounts(roaming_dir=None):
+    """Read-only local scan of KRSDKUserLauncherCache.json (CN & Global).
+
+    Extracts ONLY masked account identifiers and server tags; ``oauthCode``,
+    ``cuid``, ``id`` and full phone numbers are never stored or returned.
+    """
+    base = Path(roaming_dir) if roaming_dir is not None else Path(
+        os.environ.get('APPDATA') or (Path.home() / 'AppData' / 'Roaming')
+    )
+    raw_entries = []
+    for server, rel_path in LAUNCHER_CACHE_SOURCES:
+        cache_path = base / rel_path
+        if not cache_path.is_file():
+            continue
+        try:
+            with cache_path.open(encoding='utf-8') as stream:
+                rows = json.load(stream)
+        except (OSError, ValueError):
+            continue
+        if not isinstance(rows, list):
+            continue
+        for row in rows:
+            primary, full_email = _launcher_candidate_key(row)
+            if primary:
+                raw_entries.append((server, primary, full_email))
+
+    # Disambiguate colliding masked emails (e.g. ab01@... from two addresses)
+    counts = {}
+    for server, primary, _ in raw_entries:
+        counts[(server, primary)] = counts.get((server, primary), 0) + 1
+
+    discovered = []
+    seen = set()
+    for server, primary, full_email in raw_entries:
+        key = full_email if (full_email and counts.get((server, primary), 0) > 1) else primary
+        if not key or '*' in key or (server, key) in seen:
+            continue
+        seen.add((server, key))
+        discovered.append({
+            'account_key': key,
+            'server': server,
+            'display': display_account(key),
+            'match_keys': [k for k in (key, primary, full_email) if k],
+        })
+    return discovered
+
+
+def import_launcher_accounts(folder='configs', selected=None, task_ref=None, roaming_dir=None):
+    """Append discovered launcher accounts to MultiAccountConfigStore without duplicates.
+
+    Returns ``(added_entries, skipped_count)``.
+    """
+    store = MultiAccountConfigStore(folder)
+    existing = store.load()
+    candidates = selected if selected is not None else discover_launcher_accounts(roaming_dir=roaming_dir)
+
+    existing_keys = [row.get('account_key', '') for row in existing if row.get('account_key')]
+    added = []
+    skipped = 0
+    for item in candidates:
+        key = str(item.get('account_key') or '').strip()
+        server = str(item.get('server') or '').strip() or None
+        if not key or '*' in key:
+            skipped += 1
+            continue
+        probe_keys = [k for k in (item.get('match_keys') or [key]) if k]
+        duplicate = False
+        for ek in existing_keys:
+            if ek in probe_keys or any(account_key_matches(ek, pk) or account_key_matches(pk, ek) for pk in probe_keys):
+                duplicate = True
+                break
+        if duplicate:
+            skipped += 1
+            continue
+        entry = {
+            'account_key': key,
+            'enabled': True,
+            'task': deepcopy(task_ref) if task_ref is not None else None,
+            'config': {},
+        }
+        if server in ('国服', '国际服'):
+            entry['server'] = server
+        existing.append(entry)
+        existing_keys.append(key)
+        added.append(entry)
+
+    if added:
+        store.save(existing)
+    return added, skipped
 
 
 def display_account(key):

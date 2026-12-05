@@ -5,15 +5,17 @@ from datetime import datetime
 from PySide6.QtCore import QTimer, Qt
 from PySide6.QtGui import QFontMetrics
 from PySide6.QtWidgets import (
-    QHBoxLayout, QLabel, QLineEdit, QSizePolicy, QStyleOptionViewItem, QTableWidget,
-    QTableWidgetItem, QVBoxLayout, QWidget,
+    QCheckBox, QHBoxLayout, QLabel, QLineEdit, QScrollArea, QSizePolicy,
+    QStyleOptionViewItem, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget,
 )
 
 from Mon import og, Icon
 from Mon.ui.qt.kit.buttons import Button
 from Mon.ui.qt.kit.cards import Card, SettingRow
+from Mon.ui.qt.kit.dialogs import Dialog
 from Mon.ui.qt.kit.feedback import show_toast
 from Mon.ui.qt.kit.inputs import ComboBox
+from Mon.ui.qt.kit.labels import Label
 from Mon.ui.qt.kit.switch import Switch
 from Mon.ui.qt.tasks.config_form import ConfigForm
 from Mon.ui.qt.shell.run_bar import format_elapsed
@@ -21,7 +23,8 @@ from Mon.ui.qt.widget.CustomTab import CustomTab
 from Mon.ui.qt.widget.UpdateConfigWidgetItem import value_to_string
 from src.task.MultiAccountConfigTask import MultiAccountConfigTask
 from src.task.account.MultiAccountConfigStore import (
-    MultiAccountConfigStore, collect_available_tasks, display_account, task_reference,
+    MultiAccountConfigStore, account_key_matches, collect_available_tasks,
+    discover_launcher_accounts, display_account, task_reference,
 )
 from src.task.account.RuntimeTaskConfig import effective_config
 
@@ -29,6 +32,107 @@ from src.task.account.RuntimeTaskConfig import effective_config
 def _routine_task_class():
     from src.task.RoutineTask import RoutineTask
     return RoutineTask
+
+
+def open_launcher_import_dialog(parent, existing_keys, available_tasks=None, roaming_dir=None):
+    """Show a read-only picker for accounts cached by the local Kuro launcher."""
+    discovered = discover_launcher_accounts(roaming_dir=roaming_dir)
+    if not discovered:
+        show_toast(
+            parent,
+            '未在本地检测到启动器缓存账号（KR_G152\\A1381 或 KR_G153\\A1730 的 KRSDKUserLauncherCache.json）。',
+            tone='warning',
+            duration=5000,
+        )
+        return None
+
+    existing_list = [str(k).strip() for k in (existing_keys or []) if str(k).strip()]
+    cn_count = sum(1 for d in discovered if d['server'] == '国服')
+    gl_count = sum(1 for d in discovered if d['server'] == '国际服')
+    from PySide6.QtWidgets import QApplication
+    owner = parent or QApplication.activeWindow()
+    dlg = Dialog(
+        owner,
+        '从本地启动器导入账号',
+        message=f'检测到本地启动器缓存：国服 {cn_count} 个 · 国际服 {gl_count} 个。仅只读脱敏账号名与区服，绝不读取或保存登录凭证（oauthCode）。',
+        ok_text='导入选中账号',
+        cancel_text='取消',
+        width=520,
+    )
+
+    quick = QHBoxLayout()
+    quick.setSpacing(6)
+    btn_all = Button('全选未导入', variant='subtle', size='small', parent=dlg.panel)
+    btn_cn = Button('仅选国服', variant='subtle', size='small', parent=dlg.panel)
+    btn_gl = Button('仅选国际服', variant='subtle', size='small', parent=dlg.panel)
+    btn_none = Button('全不选', variant='subtle', size='small', parent=dlg.panel)
+    for b in (btn_all, btn_cn, btn_gl, btn_none):
+        quick.addWidget(b)
+    quick.addStretch(1)
+    dlg.body.addLayout(quick)
+
+    scroll = QScrollArea(dlg.panel)
+    scroll.setWidgetResizable(True)
+    scroll.setMinimumHeight(220)
+    scroll.setMaximumHeight(340)
+    host = QWidget(scroll)
+    list_lay = QVBoxLayout(host)
+    list_lay.setContentsMargins(6, 4, 6, 4)
+    list_lay.setSpacing(6)
+
+    checks = []
+    for item in discovered:
+        probes = item.get('match_keys') or [item['account_key']]
+        already = any(
+            ek in probes or any(account_key_matches(ek, pk) or account_key_matches(pk, ek) for pk in probes)
+            for ek in existing_list
+        )
+        suffix = '（已存在）' if already else ''
+        cb = QCheckBox(f"[{item['server']}]  {item['display']}{suffix}", host)
+        cb.setEnabled(not already)
+        cb.setChecked(not already)
+        checks.append((cb, item, already))
+        list_lay.addWidget(cb)
+    list_lay.addStretch(1)
+    scroll.setWidget(host)
+    dlg.body.addWidget(scroll)
+
+    def _select_by(server_filter):
+        for cb, item, already in checks:
+            if already:
+                continue
+            cb.setChecked(server_filter is None or item['server'] == server_filter)
+
+    btn_all.clicked.connect(lambda: _select_by(None))
+    btn_cn.clicked.connect(lambda: _select_by('国服'))
+    btn_gl.clicked.connect(lambda: _select_by('国际服'))
+    btn_none.clicked.connect(lambda: _select_by('__NONE__'))
+
+    task_combo = None
+    if available_tasks:
+        row = QHBoxLayout()
+        row.setSpacing(8)
+        row.addWidget(Label('默认执行任务：', 'strong', dlg.panel))
+        task_combo = ComboBox(dlg.panel)
+        task_combo.addItem('暂不指定任务', None)
+        routine_cls = _routine_task_class()
+        default_idx = 0
+        for t in available_tasks:
+            ref = task_reference(t)
+            task_combo.addItem(getattr(t, 'name', ref['class']), ref)
+            if isinstance(t, routine_cls) and default_idx == 0:
+                default_idx = task_combo.count() - 1
+        task_combo.setCurrentIndex(default_idx)
+        row.addWidget(task_combo, 1)
+        dlg.body.addLayout(row)
+
+    accepted = dlg.exec()
+    selected = [item for cb, item, already in checks if not already and cb.isChecked()]
+    task_ref = task_combo.currentData() if task_combo is not None else None
+    dlg.deleteLater()
+    if not accepted:
+        return None
+    return selected, task_ref
 
 
 class AccountStatusTable(QTableWidget):
@@ -335,10 +439,13 @@ class MultiAccountConfigTab(CustomTab):
         self.add_widget(self.accounts_widget)
         footer = QHBoxLayout()
         self.add_button = Button('新增账号', icon="plus")
+        self.import_button = Button('从启动器导入', icon="plus")
         self.save_button = Button('保存配置', icon="check", variant="primary")
         self.add_button.clicked.connect(lambda: self.add_account())
+        self.import_button.clicked.connect(lambda: self.import_from_launcher())
         self.save_button.clicked.connect(lambda: self.save_accounts())
         footer.addWidget(self.add_button)
+        footer.addWidget(self.import_button)
         footer.addStretch(1)
         footer.addWidget(self.save_button)
         self.addLayout(footer)
@@ -425,6 +532,34 @@ class MultiAccountConfigTab(CustomTab):
         card.hide()
         card.deleteLater()
 
+    def import_from_launcher(self):
+        if self.executor is None or (self.runner and self.runner.enabled):
+            return
+        existing_keys = [card.account_edit.text().strip() for card in self.cards if card.account_edit.text().strip()]
+        available = collect_available_tasks(self.executor)
+        result = open_launcher_import_dialog(self, existing_keys, available_tasks=available)
+        if not result:
+            return
+        selected, task_ref = result
+        if not selected:
+            show_toast(self, '未选中需要导入的新账号', tone='warning', duration=2500)
+            return
+        for item in selected:
+            self.add_account({
+                'account_key': item['account_key'],
+                'enabled': True,
+                'server': item['server'],
+                'task': deepcopy(task_ref) if task_ref is not None else None,
+                'config': {},
+            })
+        show_toast(
+            self,
+            f'已添加 {len(selected)} 个启动器账号到列表，请核对后点击「保存配置」。',
+            title=self.tr('Multi-account configuration'),
+            tone='success',
+            duration=4000,
+        )
+
     def show_error(self, error):
         show_toast(self, str(error), title=self.tr('Multi-account configuration'), tone='danger', duration=6000)
 
@@ -462,7 +597,7 @@ class MultiAccountConfigTab(CustomTab):
         ready = self.loaded and self.runner is not None
         self.start_button.setEnabled(ready and not busy)
         self.stop_button.setEnabled(busy)
-        for widget in (self.accounts_widget, self.add_button, self.save_button):
+        for widget in (self.accounts_widget, self.add_button, self.import_button, self.save_button):
             widget.setEnabled(ready and not busy)
         start_time = self.runner.start_time if self.runner else 0
         if not start_time or self.dismissed_run == start_time:

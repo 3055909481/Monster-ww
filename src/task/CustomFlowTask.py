@@ -27,7 +27,7 @@ from src.task.MouseResetTask import MouseResetTask
 from src.task.RoutineTask import RoutineTask, plan_options_for as routine_plan_options
 from src.task.WWOneTimeTask import WWOneTimeTask
 from src.task.account.MultiAccountConfigStore import (
-    MultiAccountConfigStore, account_key_from_ocr, display_account,
+    MultiAccountConfigStore, account_key_from_ocr, account_key_matches, display_account,
 )
 from src.task.account.RuntimeTaskConfig import account_task_config, isolated_task_configs
 from src.task.routine.AKStep import AK_START, AK_STOP, resolve_server, run_ak_step
@@ -219,6 +219,7 @@ class CustomFlowTask(WWOneTimeTask, BaseCombatTask):
                 break
         if not esc_found:
             self.wait_feature('esc_setting')
+        self.capture_esc_profile()
         self.click_relative(0.04, 0.96, after_sleep=1)
         self.click_confirm(timeout=10)
 
@@ -388,6 +389,8 @@ class CustomFlowTask(WWOneTimeTask, BaseCombatTask):
                        item_count=len(items))
             if any(account_key_from_ocr(text) == account_key for text in items):
                 return
+            if any(account_key_matches(account_key, text) for text in items):
+                return
             # 列表里只有别的账号（多半是上次登录的）-> 需要切回账号选择页
             switch = self.find_one(Labels.switch_account, vertical_variance=0.1, threshold=0.7)
             _flow_diag('account-list-switch-button', target=display_account(account_key),
@@ -409,7 +412,9 @@ class CustomFlowTask(WWOneTimeTask, BaseCombatTask):
                         if '*' in b.name or '@' in b.name]
         _flow_diag('account-list-ocr', target=display_account(account_key),
                    visible_accounts=[display_account(key) for key in visible_keys if key])
-        if account_key in visible_keys:
+        if account_key in visible_keys or any(
+                account_key_matches(account_key, b.name) for b in texts
+                if '*' in b.name or '@' in b.name):
             return
         switch = self.find_one(Labels.switch_account, vertical_variance=0.1, threshold=0.7)
         _flow_diag('account-list-switch-button', target=display_account(account_key),
@@ -430,7 +435,7 @@ class CustomFlowTask(WWOneTimeTask, BaseCombatTask):
         if self.check_update_restart_during_login():
             return False
         combo = self._login_combo()
-        if combo and any(account_key_from_ocr(t) == account_key for t in combo_items(combo)):
+        if combo and any(account_key_matches(account_key, t) for t in combo_items(combo)):
             return True
         try:
             texts = self.ocr()
@@ -439,7 +444,7 @@ class CustomFlowTask(WWOneTimeTask, BaseCombatTask):
                        target=display_account(account_key),
                        error='{}: {}'.format(type(error).__name__, error))
             return False
-        return any(account_key_from_ocr(b.name) == account_key for b in texts
+        return any(account_key_matches(account_key, b.name) for b in texts
                    if '*' in b.name or '@' in b.name)
 
     # -------------------------------------------------------- server / client

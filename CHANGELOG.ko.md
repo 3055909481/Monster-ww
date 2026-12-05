@@ -2,6 +2,12 @@
 
 버전 기록은 v3.0.0부터 시작합니다.
 
+## v1.1.46 (2026-12-05)
+
+- 일일 실행 통계 탭(`DailyReportTab`)을 `AccountProfileStore`(`configs/AccountProfiles.json`) 기반 반응형 멀티 계정 카드 대시보드로 개편했습니다. 계정·서버·상태, 인게임 닉네임 및 연각 레벨, UID(원클릭 복사), 실시간 플레이트 및 완충 카운트다운(6분당 1회복 자동 추산, CN 서버용 KuroBBS `token` 동기화 지원), 일일 활약도 수령 여부, 주간 보스 잔여 횟수(`X/3`), 주간 유원 완료 여부, 당일 비경 기록, 상세/30일 이력 드로어를 제공합니다.
+- 실행 중 스태미나 조회·소모, 일일 활약도 확인·수령, 주간 보스·유원 상태, 계정 전환 및 첫 필드 진입 시 ESC 프로필 수집(`capture_profile_if_incomplete`, 간체·번체·영문 UI 지원) 자동 스냅샷 훅을 연동했습니다.
+- 로컬 런처 캐시 읽기 전용 계정 자동 가져오기(`KR_G152`/`KR_G153` 지원, `oauthCode` 등 민감 인증 정보 미수집), 마스킹 로그인 매칭(`account_key_matches`), `MultiAccountConfigTab` 및 `DailyReportTab` 선택 가져오기 팝업을 추가했습니다.
+
 ## v1.1.45 (2026-12-05)
 
 - 토벌 강적·전가 중주의 보상 수령 및 실제 플레이트 소모 집계를 구현했습니다(`FarmEchoTask.farm_and_claim`의 단일 확인/2배 수령 팝업 처리, 스태미나 회복 대기 및 `CultivationTask` 프로브 보강 포함).

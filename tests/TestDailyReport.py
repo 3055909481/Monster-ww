@@ -170,22 +170,21 @@ class TestRegistration(unittest.TestCase):
         tab_source = (ROOT / 'src' / 'gui' / 'DailyReportTab.py').read_text(encoding='utf-8')
         self.assertIn('CustomTab', tab_source)
         self.assertIn('DailyReportStore', tab_source)
+        self.assertIn('build_account_cards_data', tab_source)
         self.assertIn('导出 CSV', tab_source)
-        # 详情必须放在表格下方的独立滚动面板，而不是塞进跨列单元格。
-        # 旧机制（QScrollArea 作为 cellWidget + 手动行高）三次测高失准，
-        # 详情标签压到下一账号行；独立面板与表格彻底解耦。
+        # 卡片网格与独立详情/历史面板各自拥有独立的 QScrollArea，彻底避免行高或面板互相遮挡。
         self.assertIn('QScrollArea', tab_source)
+        self.assertIn('self.cards_scroll', tab_source)
         self.assertIn('self.detail_scroll', tab_source)
+        self.assertIn('def _build_account_card(', tab_source)
         self.assertIn('def _build_detail_panel(', tab_source)
         self.assertIn('def _render_detail(', tab_source)
         detail_panel = tab_source[tab_source.index('def _build_detail_panel('):]
         self.assertNotIn('setSpan(', detail_panel)
         self.assertNotIn('setCellWidget(', detail_panel)
-        self.assertNotIn('self.table.setSpan(', tab_source)
         self.assertIn('DETAIL_MIN_HEIGHT', tab_source)
         self.assertIn('DETAIL_MAX_HEIGHT', tab_source)
         self.assertIn('setHorizontalScrollBarPolicy', tab_source)
-        self.assertIn('setRowHeight(target, self._fill_row', tab_source)
         # Never starts/stops tasks: read-only tab.
         self.assertNotIn('stop_current_task', tab_source)
 
