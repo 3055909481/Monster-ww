@@ -22,6 +22,10 @@ from src.task.routine import RoutineCatalog as catalog
 from src.task.routine.AKStep import (
     AK_SERVER_ANY, AK_SERVER_GLOBAL, AK_SERVER_OPTIONS, AK_SERVER_KEY,
 )
+from src.task.routine.RedeemCodes import (
+    REDEEM_CLAIM_MAIL_KEY, REDEEM_CODES_KEY, REDEEM_SKIP_KEY, REDEEM_TASK_NAME,
+    parse_redeem_codes,
+)
 
 DEFAULT_PLAN_NAME = '默认'
 PLAN_SELECTOR = 'Routine Plan'
@@ -121,7 +125,12 @@ def describe_params(entry, params):
     values = params if isinstance(params, dict) else {}
     for key, default in entry.default_config.items():
         value = values.get(key, default)
-        if isinstance(value, bool):
+        if key == REDEEM_CODES_KEY:
+            codes = parse_redeem_codes(value)
+            if not codes:
+                continue
+            text = f'{len(codes)} 个'
+        elif isinstance(value, bool):
             text = _TRUE_TEXT if value else _FALSE_TEXT
         elif value is None or value == '':
             continue
@@ -184,6 +193,16 @@ def _build_entries():
                      deepcopy(days_default), deepcopy(days_desc), deepcopy(days_type),
                      description='梦幻游园的周度游历奖励，只在设定的运行日执行。',
                      icon='calendar'),
+        RoutineEntry('redeem_code', REDEEM_TASK_NAME, '奖励',
+                     {REDEEM_CODES_KEY: '', REDEEM_SKIP_KEY: True, REDEEM_CLAIM_MAIL_KEY: True},
+                     {REDEEM_CODES_KEY: '支持填写多个兑换码（每行一个，或用逗号、分号、空格分隔）；留空时跳过。',
+                      REDEEM_SKIP_KEY: '同一账号已兑换成功或已失效/过期的兑换码自动跳过，避免每天重复操作。',
+                      REDEEM_CLAIM_MAIL_KEY: '成功兑换至少 1 个兑换码后，自动打开邮箱领取奖励。'},
+                     {REDEEM_CODES_KEY: {'type': 'text_edit'},
+                      REDEEM_SKIP_KEY: {},
+                      REDEEM_CLAIM_MAIL_KEY: {}},
+                     description='自动打开设置内的兑换码窗口依次填入多个兑换码并确认领取，不消耗体力。',
+                     icon='code'),
         RoutineEntry('simulation', '模拟领域', '清体力',
                      {'地区': catalog.simulation_regions()[0],
                       '材料': 'Shell Credit', **count_default},
@@ -301,6 +320,8 @@ def default_items():
          'params': deepcopy(ENTRIES_BY_ID['boss_challenge'].default_config)},
         {'id': 'farm_4c_echo', 'enabled': False,
          'params': deepcopy(ENTRIES_BY_ID['farm_4c_echo'].default_config)},
+        {'id': 'redeem_code', 'enabled': False,
+         'params': deepcopy(ENTRIES_BY_ID['redeem_code'].default_config)},
     ]
 
 

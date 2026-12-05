@@ -2,6 +2,11 @@
 
 El historial comienza en v3.0.0.
 
+## v1.1.48 (2026-12-05)
+
+- Se añade el canje automático de múltiples códigos (`DailyTask.redeem_codes` y `src/task/routine/RedeemCodes.py`): navega por ESC → Ajustes → Otros ajustes, localiza la fila de código de canje (CN/TW/EN), introduce cada código mediante portapapeles (restaurando el contenido previo) o teclado, registra por cuenta los códigos ya canjeados/caducados (`configs/RedeemCodesHistory.json`) y recoge automáticamente el correo tras un canje exitoso.
+- Se integra **`使用兑换码`** en la rutina diaria (`RoutinePlans`/`RoutineTask`) y en el flujo personalizado (`FlowSteps`/`CustomFlowTask`, tanto como paso independiente como dentro de «Ejecutar tarea»), con cuadro multilínea y registro en el reporte diario.
+
 ## v1.1.47 (2026-12-05)
 
 - Se corrige el error `TypeError: lambda1() takes no arguments (1 given)` en las compilaciones portátiles y sin conexión generadas con Cython (`binding=False`), donde las señales Qt (`clicked`, `currentIndexChanged`, `textChanged`, `refresh_requested`) pasaban argumentos a ranuras `lambda:` sin parámetros (se actualizan las 27 conexiones en `DailyReportTab`, `MultiAccountConfigTab`, `CustomFlowDialog`, `RoutinePlanDialog`, `TaskMonitorTab` y `CharacterCodeTab` a `lambda *_: ...` y se añade una comprobación AST anti-regresión).

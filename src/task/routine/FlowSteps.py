@@ -23,6 +23,10 @@ from pathlib import Path
 from src.task.routine.AKStep import (
     AK_SERVER_ANY, AK_SERVER_GLOBAL, AK_SERVER_KEY, AK_SERVER_OPTIONS,
 )
+from src.task.routine.RedeemCodes import (
+    REDEEM_CLAIM_MAIL_KEY, REDEEM_CODES_KEY, REDEEM_SKIP_KEY, REDEEM_TASK_NAME,
+    parse_redeem_codes,
+)
 from src.task.routine.RoutineCatalog import echo_4c_bosses
 
 DEFAULT_FLOW_NAME = '默认流程'
@@ -55,6 +59,7 @@ TASK_REFERENCES = {
     '刷4C声骸': ('src.task.FarmEchoTask', 'FarmEchoTask'),
     '刷取声骸': ('src.task.FarmEchoTask', 'FarmEchoTask'),
     '周度游历奖励': ('src.task.DailyTask', 'DailyTask'),
+    REDEEM_TASK_NAME: ('src.task.DailyTask', 'DailyTask'),
 }
 
 ROUTINE_TASK_NAME = '日常一条龙'
@@ -126,22 +131,44 @@ ENTRIES = [
         {'任务': ROUTINE_TASK_NAME,
          ROUTINE_PLAN_KEY: '',
          ECHO_4C_BOSS_KEY: echo_4c_bosses()[0],
-         ECHO_4C_COUNT_KEY: 1},
-        {'任务': '选择要执行的已有任务；日常一条龙可指定计划，「刷4C声骸」可选择 BOSS 与次数。',
+         ECHO_4C_COUNT_KEY: 1,
+         REDEEM_CODES_KEY: '',
+         REDEEM_SKIP_KEY: True,
+         REDEEM_CLAIM_MAIL_KEY: True},
+        {'任务': '选择要执行的已有任务；日常一条龙可指定计划，「刷4C声骸」可选择 BOSS 与次数，「使用兑换码」可填多个兑换码。',
          ROUTINE_PLAN_KEY: '仅对「日常一条龙」有效；留空使用该任务当前设定的计划。',
          ECHO_4C_BOSS_KEY: '仅对「刷4C声骸」有效；可选讨伐强敌或战歌重奏副本 BOSS（只刷声骸不领奖励）。',
-         ECHO_4C_COUNT_KEY: '仅对「刷4C声骸」有效；填 0 表示持续刷取（不限次数）。'},
+         ECHO_4C_COUNT_KEY: '仅对「刷4C声骸」有效；填 0 表示持续刷取（不限次数）。',
+         REDEEM_CODES_KEY: '仅对「使用兑换码」有效；每行或用逗号/空格分隔填写多个兑换码。',
+         REDEEM_SKIP_KEY: '仅对「使用兑换码」有效；自动跳过同一账号已兑换或已失效的兑换码。',
+         REDEEM_CLAIM_MAIL_KEY: '仅对「使用兑换码」有效；成功兑换后自动打开邮箱领奖。'},
         {'任务': {'type': 'drop_down',
                   'options': list(TASK_REFERENCES),
                   'sub_configs': {
                       ROUTINE_TASK_NAME: [ROUTINE_PLAN_KEY],
                       ECHO_4C_TASK_NAME: [ECHO_4C_BOSS_KEY, ECHO_4C_COUNT_KEY],
+                      REDEEM_TASK_NAME: [REDEEM_CODES_KEY, REDEEM_SKIP_KEY, REDEEM_CLAIM_MAIL_KEY],
                   }},
          ROUTINE_PLAN_KEY: {'type': 'line_edit'},
          ECHO_4C_BOSS_KEY: {'type': 'drop_down', 'options': echo_4c_bosses()},
-         ECHO_4C_COUNT_KEY: {'min': 0, 'max': 9999}},
+         ECHO_4C_COUNT_KEY: {'min': 0, 'max': 9999},
+         REDEEM_CODES_KEY: {'type': 'text_edit'},
+         REDEEM_SKIP_KEY: {},
+         REDEEM_CLAIM_MAIL_KEY: {}},
         description='在已登录账号上执行一次所选任务，失败会被隔离，后续步骤照常运行。',
         icon='tasks',
+    ),
+    FlowEntry(
+        'redeem_code', REDEEM_TASK_NAME,
+        {REDEEM_CODES_KEY: '', REDEEM_SKIP_KEY: True, REDEEM_CLAIM_MAIL_KEY: True},
+        {REDEEM_CODES_KEY: '支持填写多个兑换码（每行一个，或用逗号、分号、空格分隔）；留空时跳过。',
+         REDEEM_SKIP_KEY: '同一账号已兑换成功或已失效/过期的兑换码自动跳过，避免多号或每日重跑。',
+         REDEEM_CLAIM_MAIL_KEY: '成功兑换至少 1 个兑换码后，自动打开邮箱领取奖励。'},
+        {REDEEM_CODES_KEY: {'type': 'text_edit'},
+         REDEEM_SKIP_KEY: {},
+         REDEEM_CLAIM_MAIL_KEY: {}},
+        description='在当前已登录账号中打开设置-其他设置-兑换码，自动输入并兑换多个兑换码。',
+        icon='code',
     ),
     FlowEntry(
         'wait_stamina', '等待体力恢复',
@@ -197,6 +224,8 @@ def visible_param_keys(entry, params):
         keys.remove(ROUTINE_PLAN_KEY)
     if selected_task != ECHO_4C_TASK_NAME:
         keys = [k for k in keys if k not in (ECHO_4C_BOSS_KEY, ECHO_4C_COUNT_KEY)]
+    if selected_task != REDEEM_TASK_NAME:
+        keys = [k for k in keys if k not in (REDEEM_CODES_KEY, REDEEM_SKIP_KEY, REDEEM_CLAIM_MAIL_KEY)]
     return keys
 
 
@@ -207,6 +236,15 @@ def describe_params(entry, params):
     for key in visible_param_keys(entry, values):
         default = entry.default_config[key]
         value = values.get(key, default)
+        if key == REDEEM_CODES_KEY:
+            codes = parse_redeem_codes(value)
+            if not codes:
+                continue
+            pairs.append(f'{key} {len(codes)} 个')
+            continue
+        if isinstance(value, bool):
+            pairs.append(f"{key} {'已开启' if value else '未开启'}")
+            continue
         if value is None or value == '' or value == SERVER_FOLLOW:
             continue
         pairs.append(f'{key} {value}')

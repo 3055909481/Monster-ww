@@ -2,6 +2,11 @@
 
 Release history starts at v3.0.0.
 
+## v1.1.48 (2026-12-05)
+
+- Added automated multi-code gift redemption (`DailyTask.redeem_codes` + `src/task/routine/RedeemCodes.py`): navigates ESC Terminal → Settings Gear → Other Settings, scrolls to the Redemption Code row (CN/TW/EN OCR), fills each code via clipboard+paste button (preserving user clipboard and falling back to direct keyboard input), skips or records succeeded/used/expired codes per account (`configs/RedeemCodesHistory.json`), and optionally claims mailbox rewards afterwards.
+- Exposed **使用兑换码 (`redeem_code`)** with multi-line code list input (`text_edit`), skip-recorded toggle, and claim-mail toggle in both Daily Routine (`RoutinePlans`/`RoutineTask`) and Custom Task Flow (`FlowSteps`/`CustomFlowTask`, both as a standalone step and under `run_task`), plus Daily Report integration (`daily_report.py`/`DailyReportTab`).
+
 ## v1.1.47 (2026-12-05)
 
 - Fixed `TypeError: lambdaN() takes no arguments (1 given)` uncaught exceptions in Cython-compiled Portable/Offline builds when Qt signals (`clicked`, `currentIndexChanged`, `textChanged`, `refresh_requested`) emitted arguments into zero-arg `lambda:` slots across all 6 GUI modules (`DailyReportTab`, `MultiAccountConfigTab`, `CustomFlowDialog`, `RoutinePlanDialog`, `TaskMonitorTab`, `CharacterCodeTab`; 27 signal connections updated to `lambda *_: ...`), and added an AST test guard to prevent regressions.

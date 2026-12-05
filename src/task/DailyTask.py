@@ -27,6 +27,33 @@ USE_ECHO_BOX_FOR_DAILY = 'Use Echo Box for Daily Echo'
 CULTIVATION_TARGET = 'Cultivation Target'
 
 
+_SETTINGS_SCREEN_RE = re.compile(
+    r'其他[设設]置|声\s*音|聲\s*音|图\s*像|圖\s*像|Other\s*Settings|Audio|Graphics',
+    re.IGNORECASE,
+)
+_OTHER_SETTINGS_RE = re.compile(
+    r'其他[设設]置|Other\s*Settings|账\s*[户戶]|Account',
+    re.IGNORECASE,
+)
+_REDEEM_ROW_RE = re.compile(r'兑[换換][码碼]|Redemption\s*Code', re.IGNORECASE)
+_REDEEM_BTN_RE = re.compile(r'^(?:兑[换換]|Redeem)$', re.IGNORECASE)
+_REDEEM_DIALOG_HINT_RE = re.compile(
+    r'兑[换換][码碼]|Redemption\s*Code|请[输輸]入|Enter|确[认認]|Confirm|取\s*消|Cancel',
+    re.IGNORECASE,
+)
+_REDEEM_PLACEHOLDER_RE = re.compile(r'请[输輸]入|Enter', re.IGNORECASE)
+_REDEEM_CONFIRM_RE = re.compile(r'^(?:确[认認]|Confirm|Redeem|OK)$', re.IGNORECASE)
+_REDEEM_NOTICE_DISMISS_RE = re.compile(r'^(?:确[认認]|确定|確定|Confirm|OK|取\s*消|Cancel)$', re.IGNORECASE)
+_REDEEM_SUCCESS_RE = re.compile(
+    r'兑[换換]成功|请前往[邮郵]箱|前往[邮郵]件|reward.*sent|redemption\s*succeed|redeem.*success|claimed\s*via\s*mail',
+    re.IGNORECASE,
+)
+_REDEEM_TERMINAL_ERR_RE = re.compile(
+    r'已使用|已兑[换換]|已[过過]期|无\s*效|無\s*效|不存在|上限|失效|格式[错錯][误誤]|already|expired|invalid|limit|claimed|cannot\s*be\s*used|incorrect',
+    re.IGNORECASE,
+)
+
+
 class DailyTask(EchoBoxMixin, WWOneTimeTask, BaseCombatTask):
 
     def __init__(self, *args, **kwargs):
@@ -460,6 +487,324 @@ class DailyTask(EchoBoxMixin, WWOneTimeTask, BaseCombatTask):
         self.click(0.14, 0.9, after_sleep=1)
         self.ensure_main(time_out=10)
         self.report_reward('claim_daily')
+
+    def redeem_codes(self, raw_codes, skip_recorded=True, claim_mail=True):
+        """Redeem one or more gift codes via ESC -> Settings -> Other Settings."""
+        from src.task.routine.RedeemCodes import RedeemHistoryStore, parse_redeem_codes
+
+        codes = parse_redeem_codes(raw_codes)
+        if not codes:
+            self.log_info(self.tr('未配置兑换码，跳过使用兑换码步骤。'))
+            return {'total': 0, 'redeemed': [], 'already_done': [], 'skipped': [], 'failed': []}
+
+        account, _, folder = self._daily_report_context()
+        store = RedeemHistoryStore(folder)
+        if skip_recorded:
+            pending, skipped = store.filter_pending(codes, account=account)
+        else:
+            pending, skipped = list(codes), []
+
+        if not pending:
+            self.log_info(self.tr('所配 {n} 个兑换码均已在该账号记录，跳过兑换。').format(n=len(codes)))
+            return {'total': len(codes), 'redeemed': [], 'already_done': [], 'skipped': skipped, 'failed': []}
+
+        self.info_set('current task', 'redeem codes')
+        self.ensure_main(time_out=180)
+
+        redeemed, already_done, failed = [], [], []
+        redeem_btn_y = None
+        try:
+            redeem_btn_y = self._open_other_settings_for_redeem()
+            if redeem_btn_y is None:
+                raise RuntimeError(self.tr('未在设置「其他设置」页面找到「兑换码」入口'))
+            for idx, code in enumerate(pending, 1):
+                self.log_info(self.tr('正在兑换第 {i}/{n} 个兑换码…').format(i=idx, n=len(pending)))
+                redeem_btn_y = self._ensure_fresh_redeem_dialog(redeem_btn_y)
+                if redeem_btn_y is None:
+                    raise RuntimeError(self.tr('无法打开兑换码输入弹窗'))
+                self._enter_redeem_code(code)
+                self._click_redeem_confirm()
+                outcome = self._consume_redeem_feedback()
+                if outcome == 'success':
+                    redeemed.append(code)
+                    store.record(code, 'success', account=account)
+                    self.log_info(self.tr('兑换码兑换成功：{code}').format(code=code))
+                elif outcome == 'used_or_invalid':
+                    already_done.append(code)
+                    store.record(code, 'used_or_invalid', account=account)
+                    self.log_warning(self.tr('兑换码已使用或无效/已过期，已跳过：{code}').format(code=code))
+                else:
+                    failed.append(code)
+                    self.log_warning(self.tr('兑换码未能确认结果，留待下次重试：{code}').format(code=code))
+        finally:
+            try:
+                self.ensure_main(time_out=30)
+            except TaskDisabledException:
+                raise
+            except Exception:
+                pass
+
+        if claim_mail and redeemed:
+            try:
+                self.claim_mail()
+            except TaskDisabledException:
+                raise
+            except Exception as err:
+                self.log_warning(self.tr('兑换后自动领取邮件失败：{err}').format(err=err))
+        if redeemed:
+            self.report_reward('redeem_code')
+
+        self.log_info(self.tr(
+            '兑换码处理完成：成功 {ok} 个 · 已失效/已用 {done} 个 · 已记录跳过 {skip} 个 · 未确认 {fail} 个。'
+        ).format(ok=len(redeemed), done=len(already_done), skip=len(skipped), fail=len(failed)))
+        return {
+            'total': len(codes),
+            'redeemed': redeemed,
+            'already_done': already_done,
+            'skipped': skipped,
+            'failed': failed,
+        }
+
+    def _open_other_settings_for_redeem(self):
+        """Open ESC terminal -> Settings gear -> Other Settings -> scroll to 兑换码."""
+        esc_found = False
+        for _ in range(3):
+            self.send_key('esc', after_sleep=1.2)
+            if self.wait_feature('esc_setting', time_out=4, raise_if_not_found=False):
+                esc_found = True
+                break
+        if not esc_found:
+            self.wait_feature('esc_setting')
+
+        entered_settings = False
+        for _ in range(2):
+            setting_btn = self.find_one('esc_setting')
+            if setting_btn:
+                self.click(setting_btn, after_sleep=1.2)
+            else:
+                self.click(0.918, 0.953, after_sleep=1.2)
+            texts = self.ocr(0.05, 0.02, 0.55, 0.45) or []
+            if self.find_boxes(texts, match=_SETTINGS_SCREEN_RE):
+                entered_settings = True
+                break
+        if not entered_settings:
+            return None
+
+        # Wrench tab ("其他设置") sits at the 6th slot on the left icon rail.
+        self.click(0.041, 0.796, after_sleep=1.0)
+        head = self.ocr(0.06, 0.02, 0.45, 0.90) or []
+        if not self.find_boxes(head, match=_OTHER_SETTINGS_RE):
+            self.click(0.041, 0.796, after_sleep=1.0)
+
+        for _ in range(8):
+            y = self._find_redeem_button_y()
+            if y is not None:
+                return y
+            self.scroll_relative(0.55, 0.55, -5)
+            self.sleep(0.6)
+        return self._find_redeem_button_y()
+
+    def _find_redeem_button_y(self):
+        """Return normalized y coordinate of the 兑换 button row, or None."""
+        panel = self.ocr(0.10, 0.12, 0.88, 0.90) or []
+        rows = self.find_boxes(panel, match=_REDEEM_ROW_RE)
+        if not rows:
+            return None
+        row = rows[0]
+        h = max(1, getattr(self, 'height', 0) or 1080)
+        w = max(1, getattr(self, 'width', 0) or 1920)
+        row_y = (row.y + row.height / 2) / h if row.y > 2 else float(row.y)
+        btns = [
+            b for b in self.find_boxes(panel, match=_REDEEM_BTN_RE)
+            if ((b.x / w) if b.x > 2 else b.x) > 0.45
+        ]
+        for b in btns:
+            by = (b.y + b.height / 2) / h if b.y > 2 else float(b.y)
+            if abs(by - row_y) <= 0.09:
+                return by
+        return row_y
+
+    def _is_redeem_dialog_open(self):
+        box = self.ocr(0.18, 0.27, 0.82, 0.73) or []
+        has_title = bool(self.find_boxes(box, match=_REDEEM_ROW_RE))
+        has_ctrl = bool(self.find_boxes(box, match=_REDEEM_DIALOG_HINT_RE))
+        return has_title and has_ctrl
+
+    def _ensure_fresh_redeem_dialog(self, redeem_btn_y):
+        """Ensure an empty/clean 兑换码 input dialog is open before entering a code."""
+        if self._is_redeem_dialog_open():
+            cancel = self.find_boxes(
+                self.ocr(0.20, 0.54, 0.50, 0.72) or [],
+                match=re.compile(r'取\s*消|Cancel', re.IGNORECASE),
+            )
+            if cancel:
+                self.click(cancel[0], after_sleep=0.6)
+            else:
+                self.click(0.335, 0.627, after_sleep=0.6)
+
+        y = self._find_redeem_button_y() or redeem_btn_y
+        if y is None:
+            return None
+        for _ in range(3):
+            self.click(0.735, y, after_sleep=0.8)
+            if self._is_redeem_dialog_open():
+                return y
+            self.sleep(0.5)
+        return y if self._is_redeem_dialog_open() else None
+
+    def _enter_redeem_code(self, code):
+        """Fill ``code`` via clipboard+paste button first, then keyboard fallback."""
+        previous_clip = None
+        clip_written = False
+        try:
+            previous_clip, clip_written = self._set_clipboard_text(code)
+            if clip_written:
+                # Built-in paste icon at the right edge of the input field works even in background mode.
+                self.click(0.734, 0.471, after_sleep=0.45)
+        finally:
+            if clip_written:
+                self._restore_clipboard_text(previous_clip)
+
+        if self._input_box_populated(code):
+            return
+
+        # Fallback: focus input field, clear any text, and type characters directly.
+        self.click(0.46, 0.471, after_sleep=0.25)
+        self._clear_input_field()
+        interaction = getattr(getattr(self, 'executor', None), 'interaction', None)
+        is_pm = interaction is not None and type(interaction).__name__ in (
+            'PostMessageInteraction', 'ForegroundPostMessageInteraction', 'BrowserInteraction',
+        )
+        if is_pm and hasattr(self, 'input_text'):
+            self.input_text(code)
+        else:
+            for ch in code:
+                self.send_key(ch, down_time=0.015, after_sleep=0.025)
+        self.sleep(0.35)
+
+    def _input_box_populated(self, code):
+        texts = self.ocr(0.22, 0.42, 0.72, 0.52) or []
+        if any(_REDEEM_PLACEHOLDER_RE.search(str(getattr(b, 'name', '') or '')) for b in texts):
+            return False
+        joined = ''.join(str(getattr(b, 'name', '') or '').strip() for b in texts)
+        if not joined:
+            return False
+        return len(joined) >= min(4, len(code))
+
+    def _clear_input_field(self):
+        try:
+            self.send_key_down('lctrl')
+            self.send_key('a', down_time=0.02, after_sleep=0.05)
+        finally:
+            try:
+                self.send_key_up('lctrl')
+            except Exception:
+                pass
+        self.send_key('backspace', down_time=0.02, after_sleep=0.1)
+
+    def _set_clipboard_text(self, text):
+        try:
+            import win32clipboard
+            import win32con
+        except Exception:
+            return None, False
+        prev = None
+        for _ in range(3):
+            try:
+                win32clipboard.OpenClipboard()
+                try:
+                    if win32clipboard.IsClipboardFormatAvailable(win32con.CF_UNICODETEXT):
+                        prev = win32clipboard.GetClipboardData(win32con.CF_UNICODETEXT)
+                    win32clipboard.EmptyClipboard()
+                    win32clipboard.SetClipboardData(win32con.CF_UNICODETEXT, str(text))
+                    return prev, True
+                finally:
+                    win32clipboard.CloseClipboard()
+            except Exception:
+                self.sleep(0.05)
+        return None, False
+
+    def _restore_clipboard_text(self, prev):
+        if prev is None:
+            return
+        try:
+            import win32clipboard
+            import win32con
+        except Exception:
+            return
+        for _ in range(2):
+            try:
+                win32clipboard.OpenClipboard()
+                try:
+                    win32clipboard.EmptyClipboard()
+                    win32clipboard.SetClipboardData(win32con.CF_UNICODETEXT, str(prev))
+                    return
+                finally:
+                    win32clipboard.CloseClipboard()
+            except Exception:
+                self.sleep(0.05)
+
+    def _click_redeem_confirm(self):
+        btns = self.find_boxes(
+            self.ocr(0.48, 0.54, 0.84, 0.72) or [],
+            match=_REDEEM_CONFIRM_RE,
+        )
+        if btns:
+            self.click(btns[0], after_sleep=1.2)
+        else:
+            self.click(0.656, 0.627, after_sleep=1.2)
+
+    def _consume_redeem_feedback(self):
+        """Read success/error toast or popup after clicking Confirm and dismiss it."""
+        outcome = 'unknown'
+        for _ in range(4):
+            texts = self.ocr(0.15, 0.15, 0.85, 0.82) or []
+            if self.find_boxes(texts, match=_REDEEM_SUCCESS_RE):
+                outcome = 'success'
+                break
+            if self.find_boxes(texts, match=_REDEEM_TERMINAL_ERR_RE):
+                outcome = 'used_or_invalid'
+                break
+            # If the redeem dialog closed cleanly on its own without an error banner, treat as success.
+            if self._find_redeem_button_y() is not None and not self._is_redeem_dialog_open():
+                outcome = 'success'
+                break
+            self.sleep(0.6)
+
+        # Dismiss any feedback popup if still present on screen.
+        for _ in range(2):
+            if self._find_redeem_button_y() is not None and not self._is_redeem_dialog_open():
+                break
+            texts = self.ocr(0.18, 0.22, 0.82, 0.85) or []
+            has_feedback = bool(
+                self.find_boxes(texts, match=_REDEEM_SUCCESS_RE)
+                or self.find_boxes(texts, match=_REDEEM_TERMINAL_ERR_RE)
+            )
+            ok_btns = self.find_boxes(
+                texts,
+                match=re.compile(r'^(?:确定|確定|OK)$', re.IGNORECASE),
+            )
+            if ok_btns:
+                self.click(ok_btns[0], after_sleep=0.6)
+                continue
+            if has_feedback:
+                confirm_btns = self.find_boxes(
+                    texts,
+                    match=re.compile(r'^(?:确[认認]|Confirm)$', re.IGNORECASE),
+                )
+                if confirm_btns:
+                    self.click(confirm_btns[0], after_sleep=0.6)
+                    continue
+            if self._is_redeem_dialog_open() and outcome != 'unknown':
+                cancel = self.find_boxes(
+                    texts,
+                    match=re.compile(r'^(?:取\s*消|Cancel)$', re.IGNORECASE),
+                )
+                if cancel:
+                    self.click(cancel[0], after_sleep=0.6)
+                    continue
+            self.click(0.50, 0.88, after_sleep=0.5)
+        return outcome
 
 
 from Mon import run_task

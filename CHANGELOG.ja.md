@@ -2,6 +2,11 @@
 
 履歴はv3.0.0から掲載しています。
 
+## v1.1.48 (2026-12-05)
+
+- 複数交換コードの自動引き換え機能（`DailyTask.redeem_codes` / `src/task/routine/RedeemCodes.py`）を追加しました。ESCメニュー → 設定 → その他設定から交換コード欄を検出し、クリップボード貼付け（元の内容を復元）またはキー入力フォールバックで複数コードを順番に入力、アカウント別に使用済み／期限切れを履歴管理（`configs/RedeemCodesHistory.json`）し、受取後にメール報酬を自動回収します。
+- **デイリールーチン**および**カスタムタスクフロー**（単独ステップ・`実行タスク` 両方）に **`使用兑换码`** を追加し、複数行テキスト入力と日次統計記録に対応しました。
+
 ## v1.1.47 (2026-12-05)
 
 - Cython コンパイル済み（`binding=False`）のポータブル／オフライン版において、Qt シグナル（`clicked`・`currentIndexChanged`・`textChanged`・`refresh_requested`）が引数付きで発火した際に 0 引数 `lambda:` スロットが `TypeError: lambda1() takes no arguments (1 given)` を送出していた不具合を修正しました（`DailyReportTab`・`MultiAccountConfigTab`・`CustomFlowDialog`・`RoutinePlanDialog`・`TaskMonitorTab`・`CharacterCodeTab` の全 27 箇所を `lambda *_: ...` に統一し、再発防止の AST ガードテストを追加）。

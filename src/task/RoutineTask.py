@@ -726,6 +726,15 @@ class RoutineTask(WWOneTimeTask, BaseCombatTask):
             self.get_task_by_class(DailyTask).claim_battle_pass()
         elif entry_id == 'weekly_garden':
             self.get_task_by_class(DailyTask).check_weekly_garden(raise_on_error=True)
+        elif entry_id == 'redeem_code':
+            from src.task.routine.RedeemCodes import (
+                REDEEM_CLAIM_MAIL_KEY, REDEEM_CODES_KEY, REDEEM_SKIP_KEY,
+            )
+            self.get_task_by_class(DailyTask).redeem_codes(
+                params.get(REDEEM_CODES_KEY, ''),
+                skip_recorded=bool(params.get(REDEEM_SKIP_KEY, True)),
+                claim_mail=bool(params.get(REDEEM_CLAIM_MAIL_KEY, True)),
+            )
         elif entry_id == 'simulation':
             task = self.get_task_by_class(SimulationTask)
             max_runs = int(params.get('次数', 0) or 0)

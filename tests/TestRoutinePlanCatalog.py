@@ -188,6 +188,30 @@ class Farm4CEchoStepTest(unittest.TestCase):
         self.assertEqual(weekly_cfg['Repeat Farm Count'], 10000)
 
 
+class RedeemCodeStepTest(unittest.TestCase):
+
+    def test_redeem_code_step_metadata_and_summary(self):
+        from src.task.routine.RedeemCodes import (
+            REDEEM_CLAIM_MAIL_KEY, REDEEM_CODES_KEY, REDEEM_SKIP_KEY, REDEEM_TASK_NAME,
+        )
+        entry = ENTRIES_BY_ID['redeem_code']
+        self.assertEqual(entry.name, REDEEM_TASK_NAME)
+        self.assertEqual(entry.stamina, 0)
+        self.assertEqual(entry.icon, 'code')
+        self.assertEqual(entry.config_type[REDEEM_CODES_KEY]['type'], 'text_edit')
+        defaults = [item for item in default_items() if item['id'] == 'redeem_code']
+        self.assertEqual(len(defaults), 1)
+        self.assertFalse(defaults[0]['enabled'])
+        self.assertEqual(
+            describe_params(entry, {
+                REDEEM_CODES_KEY: 'WUTHERINGGIFT\nWW2026',
+                REDEEM_SKIP_KEY: True,
+                REDEEM_CLAIM_MAIL_KEY: False,
+            }),
+            ['兑换码列表 2 个', '跳过已记录兑换码 已开启', '兑换后领取邮件 未开启'],
+        )
+
+
 class TestPlanOptionsForFolder(unittest.TestCase):
 
     def test_reads_plans_from_given_config_folder(self):

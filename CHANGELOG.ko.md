@@ -2,6 +2,11 @@
 
 버전 기록은 v3.0.0부터 시작합니다.
 
+## v1.1.48 (2026-12-05)
+
+- 다중 리딤 코드 자동 수령 기능(`DailyTask.redeem_codes`, `src/task/routine/RedeemCodes.py`)을 추가했습니다. ESC 메뉴 → 설정 → 기타 설정에서 교환 코드 항목을 찾아 클립보드 붙여넣기(기존 클립보드 복원) 또는 키 입력 폴백으로 여러 코드를 순차 입력하고, 계정별 성공·만료·사용 완료 내역(`configs/RedeemCodesHistory.json`)을 관리해 중복 시도를 건너뛰며 우편 보상도 자동 수령합니다.
+- **일일 루틴**과 **사용자 정의 흐름**(단독 단계 및 `작업 실행` 하위 선택 모두)에 **`使用兑换码`**을 추가해 다중 코드 입력과 일일 통계 연동을 지원합니다.
+
 ## v1.1.47 (2026-12-05)
 
 - Cython 컴파일(`binding=False`) 빌드에서 Qt 시그널(`clicked`, `currentIndexChanged`, `textChanged`, `refresh_requested`)이 인자를 전달할 때 0인자 `lambda:` 슬롯이 `TypeError: lambda1() takes no arguments (1 given)`를 발생시켜 UI 동작이 무응답이 되던 문제를 수정했습니다(`DailyReportTab`, `MultiAccountConfigTab`, `CustomFlowDialog`, `RoutinePlanDialog`, `TaskMonitorTab`, `CharacterCodeTab`의 27곳을 `lambda *_: ...`로 수정하고 회귀 방지 AST 가드 테스트 추가).

@@ -34,6 +34,7 @@ from src.task.routine.AKStep import AK_START, AK_STOP, resolve_server, run_ak_st
 from src.task.routine.FlowSteps import (
     DEFAULT_FLOW_NAME, ECHO_4C_BOSS_KEY, ECHO_4C_COUNT_KEY, ECHO_4C_TASK_NAME,
     EDIT_FLOWS, ENTRIES_BY_ID, FLOW_SELECTOR,
+    REDEEM_CLAIM_MAIL_KEY, REDEEM_CODES_KEY, REDEEM_SKIP_KEY, REDEEM_TASK_NAME,
     ROUTINE_PLAN_KEY, ROUTINE_TASK_NAME, SERVER_CN, SERVER_FOLLOW, SERVER_GLOBAL,
     FlowStepStore, describe_params, entry_config_type, normalize_items,
     resolve_flow_account, task_reference,
@@ -739,7 +740,7 @@ class CustomFlowTask(WWOneTimeTask, BaseCombatTask):
     def _run_step(self, step_id, params):
         # 每步开始时用特征码反查当前账号（若已关联），写进 info 供监控页显示。
         # 不每次都 OCR：只有登录/切号类步骤后账号才会变，且 OCR 有开销。
-        if step_id in ('login', 'switch_account', 'run_task'):
+        if step_id in ('login', 'switch_account', 'run_task', 'redeem_code'):
             account = self.current_account_by_feature()
             if account:
                 self.info_set('当前账号', display_account(account))
@@ -750,6 +751,8 @@ class CustomFlowTask(WWOneTimeTask, BaseCombatTask):
             self._login_step(params, from_game=step_id == 'switch_account')
         elif step_id == 'run_task':
             self._run_task_step(params)
+        elif step_id == 'redeem_code':
+            self._redeem_code_step(params)
         elif step_id == 'wait_stamina':
             self._wait_stamina_step(params)
         elif step_id in (AK_START, AK_STOP):
@@ -1110,6 +1113,26 @@ class CustomFlowTask(WWOneTimeTask, BaseCombatTask):
         # 保证重启后能把「有框直接选 / 无框走切换账号」整套流程重走一遍。
         self._login_target_account(account_key)
 
+    def _redeem_code_step(self, params):
+        target = getattr(self, '_flow_account_key', None)
+        if target:
+            current = self.current_account_by_feature()
+            if current and current != target:
+                raise WaitFailedException(self.tr(
+                    'Refusing to run task: current account {current} does not match target {target}'
+                ).format(current=display_account(current), target=display_account(target)))
+        from src.task.DailyTask import DailyTask
+        task = self.executor.get_task_by_class(DailyTask)
+        if task is None:
+            raise ValueError(self.tr('任务未启用或未注册：{task}').format(task=REDEEM_TASK_NAME))
+        with _no_scheduled_account(), isolated_task_configs(self.executor.get_all_tasks()):
+            task.redeem_codes(
+                params.get(REDEEM_CODES_KEY, ''),
+                skip_recorded=bool(params.get(REDEEM_SKIP_KEY, True)),
+                claim_mail=bool(params.get(REDEEM_CLAIM_MAIL_KEY, True)),
+            )
+        self.ensure_main(time_out=180)
+
     def _run_task_step(self, params):
         target = getattr(self, '_flow_account_key', None)
         if target:
@@ -1154,6 +1177,12 @@ class CustomFlowTask(WWOneTimeTask, BaseCombatTask):
             elif task_name == '周度游历奖励' and class_name == 'DailyTask':
                 task.ensure_main(time_out=180)
                 task.check_weekly_garden()
+            elif task_name == REDEEM_TASK_NAME and class_name == 'DailyTask':
+                task.redeem_codes(
+                    params.get(REDEEM_CODES_KEY, ''),
+                    skip_recorded=bool(params.get(REDEEM_SKIP_KEY, True)),
+                    claim_mail=bool(params.get(REDEEM_CLAIM_MAIL_KEY, True)),
+                )
             else:
                 self.run_task_by_class(task_class)
         self.ensure_main(time_out=180)

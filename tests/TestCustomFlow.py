@@ -24,7 +24,7 @@ class TestFlowCatalog(unittest.TestCase):
     def test_expected_steps_exist(self):
         self.assertEqual(
             [entry.task_id for entry in ENTRIES],
-            ['start_game', 'login', 'switch_account', 'run_task',
+            ['start_game', 'login', 'switch_account', 'run_task', 'redeem_code',
              'wait_stamina', 'ak_start', 'ak_stop', 'exit_game', 'exit_app'],
         )
         self.assertEqual(set(ENTRIES_BY_ID), {entry.task_id for entry in ENTRIES})
@@ -137,6 +137,32 @@ class TestAccountAndTaskResolution(unittest.TestCase):
             ECHO_4C_COUNT_KEY: 4,
         })
         self.assertEqual(echo_pairs, ['任务 刷4C声骸', 'BOSS 战歌重奏 · 赫卡忒', '次数 4'])
+
+    def test_redeem_code_step_and_run_task_sub_configs(self):
+        from src.task.routine.RedeemCodes import (
+            REDEEM_CLAIM_MAIL_KEY, REDEEM_CODES_KEY, REDEEM_SKIP_KEY, REDEEM_TASK_NAME,
+        )
+        self.assertEqual(task_reference(REDEEM_TASK_NAME),
+                         ('src.task.DailyTask', 'DailyTask'))
+        run_entry = ENTRIES_BY_ID['run_task']
+        self.assertEqual(
+            run_entry.config_type['任务']['sub_configs'][REDEEM_TASK_NAME],
+            [REDEEM_CODES_KEY, REDEEM_SKIP_KEY, REDEEM_CLAIM_MAIL_KEY],
+        )
+        pairs = describe_params(run_entry, {
+            '任务': REDEEM_TASK_NAME,
+            REDEEM_CODES_KEY: 'CODE1\nCODE2',
+            REDEEM_SKIP_KEY: True,
+            REDEEM_CLAIM_MAIL_KEY: False,
+        })
+        self.assertEqual(pairs, ['任务 使用兑换码', '兑换码列表 2 个', '跳过已记录兑换码 已开启', '兑换后领取邮件 未开启'])
+
+        step_entry = ENTRIES_BY_ID['redeem_code']
+        self.assertEqual(step_entry.config_type[REDEEM_CODES_KEY]['type'], 'text_edit')
+        self.assertEqual(
+            describe_params(step_entry, {REDEEM_CODES_KEY: 'A, B, C'}),
+            ['兑换码列表 3 个', '跳过已记录兑换码 已开启', '兑换后领取邮件 已开启'],
+        )
 
 
 class TestDynamicConfigType(unittest.TestCase):

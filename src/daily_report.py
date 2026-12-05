@@ -45,6 +45,7 @@ HISTORY_DAYS = 30
 # entry_id -> (display name, default stamina per run, reward categories)
 ENTRY_META = {
     'claim_daily': ('领取活跃度奖励 / 邮件', 0, ('星声', '贝币')),
+    'redeem_code': ('使用兑换码', 0, ('星声', '贝币')),
     'battle_pass': ('领取先约电台经验与等级奖励', 0, ('电台经验',)),
     'weekly_garden': ('周度游历奖励（梦幻游园）', 0, ('活动币',)),
     'simulation': ('模拟领域', 40, ('共鸣者经验', '武器经验', '贝币')),
@@ -140,6 +141,10 @@ def step_label(entry_id, params=None, name=None):
     meta = ENTRY_META.get(entry_id)
     base = name or (meta[0] if meta else entry_id)
     pairs = params if isinstance(params, dict) else {}
+    if entry_id == 'redeem_code':
+        from src.task.routine.RedeemCodes import REDEEM_CODES_KEY, parse_redeem_codes
+        codes = parse_redeem_codes(pairs.get(REDEEM_CODES_KEY))
+        return base, (f'{len(codes)} 个兑换码' if codes else '')
     detail = []
     for key in ('地区', '武器类型', '无音区', 'BOSS', '周本', '材料', '目标角色'):
         value = pairs.get(key)
@@ -472,7 +477,7 @@ def record_stamina_spend(used, task_name, account='', server='',
         return None
 
 
-REWARD_KEYS = ('claim_daily', 'battle_pass', 'weekly_garden')
+REWARD_KEYS = ('claim_daily', 'battle_pass', 'weekly_garden', 'redeem_code')
 
 
 def record_reward(key, account='', server='', config_folder='configs'):
