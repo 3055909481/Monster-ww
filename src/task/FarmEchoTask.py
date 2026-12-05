@@ -9,6 +9,7 @@ from src.task.BaseCombatTask import (
     BaseCombatTask, CharDeadException, CharRevivedException, ClaimRewardException,
     white_color,
 )
+from src.task.DomainTask import AUTO_LATEST_DOMAIN_KEY, DomainNotFoundException
 from src.task.WWOneTimeTask import WWOneTimeTask
 from Mon import find_boxes_by_name
 from src.task.task_icons import task_icon
@@ -25,6 +26,7 @@ _WEEKLY_CLAIMS_RE = re.compile(
 _DOUBLE_CLAIM_RE = re.compile(r'双倍|雙倍|Double|\b120\b|2x', re.IGNORECASE)
 _BOSS_LEVEL_CHOICE_RE = re.compile(r'\b(?:40|50|60|70|80|90|100)\b')
 _SOLO_CHALLENGE_BTN_RE = re.compile(r'单人挑[战戰]|單人挑[戰]|Solo\s*Challenge', re.IGNORECASE)
+_RESULT_REMAINING_RE = re.compile(r'(?:剩[余餘]|Remaining)\s*[:：]?\s*(\d+)', re.IGNORECASE)
 _BOSS_CLAIM_COST = 60
 
 
@@ -46,6 +48,9 @@ class FarmEchoTask(WWOneTimeTask, BaseCombatTask):
         self.icon = task_icon('boss')
         self.group_name = 'Daily Activities'
         self.group_icon = task_icon('category-daily')
+        from src.task.routine import RoutineCatalog as catalog
+        weekly_names = catalog.weekly_display_names()
+        weekly_options = [catalog.BY_SERIAL_OPTION, catalog.AUTO_LATEST_OPTION, *weekly_names]
         self.default_config.update({
             'Teleport to Boss': 'No',
             'Boss Level': "80",
@@ -55,7 +60,9 @@ class FarmEchoTask(WWOneTimeTask, BaseCombatTask):
             'Echo Pickup Method': 'Walk',
             'Use Liberation': True,
             'Switch to Healer before and after Combat': True,
+            'Weekly Boss Selection': catalog.BY_SERIAL_OPTION,
             'Which Weekly Boss to Teleport': 1,
+            'Auto Select Latest Weekly Boss': False,
             'Which Boss Challenge to Teleport': 1,
             'Which Special Nightmare to Teleport': 1,
         })
@@ -66,7 +73,9 @@ class FarmEchoTask(WWOneTimeTask, BaseCombatTask):
             'Combat Wait Time': 'Wait time before each combat (seconds), overrides Boss profile if set',
             'Use Liberation': 'Do not use Liberation to Save Time',
             'Switch to Healer before and after Combat': 'Better Chance to Keep Character Alive',
+            'Weekly Boss Selection': '按编号 / 自动 / 指定战歌重奏 BOSS；选「自动」将选择最新可直接挑战的周本。',
             'Which Weekly Boss to Teleport': 'From Top to Bottom, Starting with 1',
+            'Auto Select Latest Weekly Boss': '即使未将战歌重奏设为「自动」，开启后也会从上往下选择最新可直接挑战的战歌重奏副本（跳过未开图区域），适配多账号开图差异。',
             'Which Boss Challenge to Teleport': 'From Top to Bottom, Starting with 1',
             'Which Special Nightmare to Teleport': 'From Top to Bottom, Starting with 1',
         })
@@ -75,12 +84,24 @@ class FarmEchoTask(WWOneTimeTask, BaseCombatTask):
                                                 'options': ['No', 'Weekly Challenge',
                                                             'Boss Challenge', 'Special Nightmare'],
                                                 'sub_configs': {
-                                                    'Weekly Challenge': ['Which Weekly Boss to Teleport', 'Boss Level'],
+                                                    'Weekly Challenge': [
+                                                        'Weekly Boss Selection',
+                                                        'Auto Select Latest Weekly Boss',
+                                                        'Boss Level',
+                                                    ],
                                                     'Boss Challenge': ['Which Boss Challenge to Teleport',
                                                                        'Boss Level'],
                                                     'Special Nightmare': ['Which Special Nightmare to Teleport',
                                                                           'Boss Level'],
                                                 }}
+        self.config_type['Weekly Boss Selection'] = {
+            'type': 'drop_down',
+            'options': weekly_options,
+            'sub_configs': {
+                catalog.BY_SERIAL_OPTION: ['Which Weekly Boss to Teleport'],
+                **{opt: [] for opt in (catalog.AUTO_LATEST_OPTION, *weekly_names)},
+            },
+        }
         self.config_type['Boss Level'] = {'type': "drop_down", 'options': ['50', '60', '70', '80', '90'], }
         self.config_type['Echo Pickup Method'] = {'type': "drop_down", 'options': self.find_echo_method}
         self.boss_list = ['Other', 'Hyvatia', 'Fallacy of No Return', 'Sentry Construct', 'Lorelei', 'Lioness of Glory',
@@ -231,23 +252,7 @@ class FarmEchoTask(WWOneTimeTask, BaseCombatTask):
 
                 self.combat_once(wait_combat_time=5, raise_if_not_found=False)
 
-                if self.pick_echo():
-                    logger.info(f'farm echo on the face')
-                    dropped = True
-                else:
-                    self.middle_click(after_sleep=0.2)
-                    if self.config.get('Echo Pickup Method', "Yolo") == "Yolo":
-                        dropped = \
-                            self.yolo_find_echo(turn=self._in_realm, use_color=False, time_out=self.yolo_time_out,
-                                                threshold=self.yolo_threshold)[0]
-                        logger.info(f'farm echo yolo find {dropped}')
-                    elif self.config.get('Echo Pickup Method', "Yolo") == "Run in Circle":
-                        dropped = self.run_in_circle_to_find_echo(circle_count=2)
-                        logger.info(f'farm echo walk_circle_find_echo {dropped}')
-                    else:
-                        dropped = self.walk_find_echo()
-                        logger.info(f'farm echo walk_find_echo {dropped}')
-                self.incr_drop(dropped)
+                dropped = self._pickup_boss_echo(default_method='Yolo')
                 if not self.bypass_end_wait:
                     if dropped and not self._has_treasure:
                         self.wait_until(self.in_combat, raise_if_not_found=False, time_out=5)
@@ -283,6 +288,33 @@ class FarmEchoTask(WWOneTimeTask, BaseCombatTask):
                     continue
                 raise
 
+    def _pickup_boss_echo(self, default_method='Walk'):
+        """战后先尝试寻找并吸收掉落声骸（刷 4C 与领奖模式共用）。"""
+        dropped = False
+        if self.pick_echo():
+            logger.info('farm echo on the face')
+            dropped = True
+        elif (
+            getattr(getattr(self, 'executor', None), 'method', None) is not None
+            or 'middle_click' in getattr(self, '__dict__', {})
+        ):
+            self.middle_click(after_sleep=0.2)
+            method = self.config.get('Echo Pickup Method', default_method)
+            if method == 'Yolo':
+                dropped = self.yolo_find_echo(
+                    turn=self._in_realm, use_color=False,
+                    time_out=self.yolo_time_out, threshold=self.yolo_threshold,
+                )[0]
+                logger.info(f'farm echo yolo find {dropped}')
+            elif method == 'Run in Circle':
+                dropped = self.run_in_circle_to_find_echo(circle_count=2)
+                logger.info(f'farm echo walk_circle_find_echo {dropped}')
+            else:
+                dropped = self.walk_find_echo()
+                logger.info(f'farm echo walk_find_echo {dropped}')
+        self.incr_drop(dropped)
+        return dropped
+
     def execute_treasure_hunt(self):
         if not self.in_combat() and self.find_treasure_icon() and self.walk_to_treasure_and_restart():
             self.handle_boss_restart_after_treasure()
@@ -309,7 +341,7 @@ class FarmEchoTask(WWOneTimeTask, BaseCombatTask):
                 self._just_entered_boss_realm = True
             else:
                 walk_result = self.walk_after_boss_teleport()
-        except TaskDisabledException:
+        except (TaskDisabledException, _WeeklyClaimsExhausted, _NoClaimableReward, DomainNotFoundException):
             raise
         except Exception as e:
             raise RuntimeError(self.tr('Teleport to boss failed')) from e
@@ -328,12 +360,27 @@ class FarmEchoTask(WWOneTimeTask, BaseCombatTask):
         self.log_info(self.tr('teleport_to_boss prepared as {walk_result}').format(walk_result=walk_result))
 
     def teleport_to_configured_boss(self):
+        from src.task.routine import RoutineCatalog as catalog
+
         teleport_to_boss = self.config.get('Teleport to Boss', 'No')
         self.ensure_main(time_out=180)
         structure = None
+        target_name = ''
+        auto_latest_weekly = False
         if teleport_to_boss == 'Weekly Challenge':
             feature = 'zhange'
-            serial_number = self.config.get('Which Weekly Boss to Teleport', 1)
+            weekly_sel = self.config.get('Weekly Boss Selection', catalog.BY_SERIAL_OPTION)
+            auto_latest_weekly = (
+                catalog.is_auto_latest(weekly_sel)
+                or bool(self.config.get('Auto Select Latest Weekly Boss', False))
+                or bool(self.config.get(AUTO_LATEST_DOMAIN_KEY, False))
+                or bool(self.config.get('自动选择最新副本', False))
+            )
+            if weekly_sel not in (catalog.BY_SERIAL_OPTION, catalog.AUTO_LATEST_OPTION, '', None):
+                serial_number = catalog.weekly_serial(weekly_sel)
+                target_name = catalog.weekly_dungeon(weekly_sel)
+            else:
+                serial_number = self.config.get('Which Weekly Boss to Teleport', 1)
             total_number = self.total_weekly_number
         elif teleport_to_boss == 'Boss Challenge':
             feature = 'qiangdi'
@@ -359,11 +406,19 @@ class FarmEchoTask(WWOneTimeTask, BaseCombatTask):
                 raise _WeeklyClaimsExhausted(f'Weekly challenge claims exhausted (0/{parsed[1]})')
         # special nightmares are listed after the nightmare nests
         book_serial = serial_number + sum(structure[:-1]) if structure else serial_number
-        if teleport_to_boss in ('Weekly Challenge', 'Boss Challenge'):
+        if teleport_to_boss == 'Weekly Challenge' and auto_latest_weekly:
+            self.click_latest_direct_challenge_in_book(
+                feature,
+                region_names=catalog.weekly_region_groups(),
+            )
+            is_team = True
+        elif teleport_to_boss in ('Weekly Challenge', 'Boss Challenge'):
             # 按「从上往下第 N 个有按钮的行」找, 不再写死列表总数去点滚动条:
             # 游戏新增 Boss 后旧写死值会整体错位(讨伐写死 20 实际 23、周本写死 9 实际 11)。
-            self.click_book_target_by_name(feature, target='', serial=book_serial)
+            self.click_book_target_by_name(feature, target=target_name, serial=book_serial)
             is_team = self.wait_after_book_click()
+            if teleport_to_boss == 'Weekly Challenge' and not is_team:
+                raise DomainNotFoundException(self.tr('Weekly challenge is not directly challengeable'))
         else:
             is_team = self.click_on_book_target(book_serial, total_number, structure)
         if is_team and self._has_feature_safe('find_one') and any(
@@ -972,6 +1027,20 @@ class FarmEchoTask(WWOneTimeTask, BaseCombatTask):
         if not self.wait_until(self._has_any_claim_dialog, time_out=4, raise_if_not_found=False):
             raise ClaimRewardException(self.tr('Boss claim dialog did not open'))
 
+    def _read_result_screen_remaining_stamina(self):
+        """挑战成功结算页底部（「重新挑战」下方「剩余164」）直读剩余结晶波片，避免误等右上角体力条超时。"""
+        if not self._has_feature_safe('ocr'):
+            return -1
+        boxes = self.ocr(0.50, 0.86, 0.74, 0.96) or []
+        for box in boxes:
+            m = _RESULT_REMAINING_RE.search(getattr(box, 'name', '') or '')
+            if m:
+                try:
+                    return int(m.group(1))
+                except (TypeError, ValueError):
+                    pass
+        return -1
+
     def _confirm_boss_claim_dialog(self, force_single=False, weekly=False):
         """Confirm boss/weekly reward claim and report actual Waveplates spent.
 
@@ -1020,7 +1089,14 @@ class FarmEchoTask(WWOneTimeTask, BaseCombatTask):
         else:
             self.wait_in_team_and_world(time_out=8, raise_if_not_found=False)
 
-        after_stamina = self._read_stamina_reliable()[0]
+        if '_read_stamina_reliable' in getattr(self, '__dict__', {}):
+            after_stamina = self._read_stamina_reliable()[0]
+        elif self._in_realm and self._boss_result_buttons():
+            after_stamina = self._read_result_screen_remaining_stamina()
+        elif self.in_team_and_world():
+            after_stamina = self._read_stamina_reliable()[0]
+        else:
+            after_stamina = -1
         if before_stamina >= expected_cost and after_stamina >= 0:
             if after_stamina > before_stamina - expected_cost + 2:
                 raise ClaimRewardException(self.tr('Remaining Waveplates did not decrease after boss claim'))
@@ -1145,7 +1221,7 @@ class FarmEchoTask(WWOneTimeTask, BaseCombatTask):
                         self.sleep(getattr(self, 'combat_wait_time', 0))
                         self.check_boss_name()
                         self.combat_once(wait_combat_time=5, raise_if_not_found=False)
-                        self.incr_drop(self.pick_echo())
+                        self._pickup_boss_echo(default_method='Walk')
 
                         self._open_boss_claim_dialog()
                         remaining_runs = (effective_cap - runs) if effective_cap > 0 else 0

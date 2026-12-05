@@ -28,11 +28,13 @@ from src.task.routine.RedeemCodes import (
     parse_redeem_codes,
 )
 from src.task.routine.RoutineCatalog import (
-    boss_challenges, echo_4c_bosses, forgery_region_names, forgery_weapon_types,
-    simulation_options, simulation_regions, tacet_zones, weekly_display_names,
+    AUTO_LATEST_OPTION, boss_challenges, echo_4c_bosses, forgery_region_names,
+    forgery_weapon_types, simulation_options, simulation_regions, tacet_zones,
+    weekly_display_names,
 )
 from src.task.routine.RoutinePlans import (
-    NIGHTMARE_MODE_ALL, NIGHTMARE_MODES, NIGHTMARE_TARGETS, USE_ECHO_BOX_KEY,
+    AUTO_LATEST_STEP_KEY, NIGHTMARE_MODE_ALL, NIGHTMARE_MODES,
+    NIGHTMARE_TARGETS, USE_ECHO_BOX_KEY,
 )
 
 DEFAULT_FLOW_NAME = '默认流程'
@@ -179,6 +181,7 @@ ENTRIES = [
          DOMAIN_REGION_KEY: forgery_region_names()[0],
          FORGERY_WEAPON_KEY: forgery_weapon_types()[0],
          SIMULATION_MATERIAL_KEY: 'Shell Credit',
+         AUTO_LATEST_STEP_KEY: False,
          STAMINA_COUNT_KEY: 0,
          GUIDE_ROLE_PARAM: '',
          GUIDE_BUDGET_PARAM: 240,
@@ -206,10 +209,11 @@ ENTRIES = [
          USE_ECHO_BOX_KEY: '领取活跃度奖励时若活跃度不足，用一个声骸箱完成活跃度任务后重新尝试领取。',
          NIGHTMARE_MODE_KEY: '全部刷取所有可用巢穴；仅补日常声骸则拿到 1 个声骸即停。',
          NIGHTMARE_TARGETS_KEY: '梦魇拔除 / 残象探寻；可多选，至少保留一项。',
-         TACET_ZONE_KEY: '从 F2 手册从上往下选择无音区；一次 60 体力。',
-         DOMAIN_REGION_KEY: '按地区选择副本（凝素/模拟领域各一次 40 体力）。',
+         TACET_ZONE_KEY: '自动 / 从 F2 手册从上往下选择无音区；一次 60 体力。',
+         DOMAIN_REGION_KEY: '自动 / 按地区选择副本（凝素/模拟领域各一次 40 体力）。',
          FORGERY_WEAPON_KEY: '长刃 / 迅刃 / 佩枪 / 臂铠 / 音感仪。',
          SIMULATION_MATERIAL_KEY: '共鸣者经验 / 武器经验 / 贝币；一次 40 体力。',
+         AUTO_LATEST_STEP_KEY: '即使未设为「自动」，开启后也会自动选择最新可直接挑战的副本（跳过未开图区域），适配不同账号开图差异。',
          STAMINA_COUNT_KEY: '刷取次数；0 表示刷到体力耗尽。',
          GUIDE_ROLE_PARAM: '角色中文名（如 西格莉卡）；留空沿用游戏当前培养目标。',
          GUIDE_BUDGET_PARAM: '本次运行总预算；0 表示不限。凝素 40 / 讨伐·战歌 60。',
@@ -239,16 +243,16 @@ ENTRIES = [
                       CLAIM_DAILY_TASK_NAME: [USE_ECHO_BOX_KEY],
                       NIGHTMARE_TASK_NAME: [NIGHTMARE_MODE_KEY, NIGHTMARE_TARGETS_KEY],
                       '梦幻游园（周常乐园）': [],
-                      TACET_TASK_NAME: [TACET_ZONE_KEY, STAMINA_COUNT_KEY],
-                      FORGERY_TASK_NAME: [DOMAIN_REGION_KEY, FORGERY_WEAPON_KEY, STAMINA_COUNT_KEY],
-                      SIMULATION_TASK_NAME: [DOMAIN_REGION_KEY, SIMULATION_MATERIAL_KEY, STAMINA_COUNT_KEY],
+                      TACET_TASK_NAME: [TACET_ZONE_KEY, AUTO_LATEST_STEP_KEY, STAMINA_COUNT_KEY],
+                      FORGERY_TASK_NAME: [DOMAIN_REGION_KEY, FORGERY_WEAPON_KEY, AUTO_LATEST_STEP_KEY, STAMINA_COUNT_KEY],
+                      SIMULATION_TASK_NAME: [DOMAIN_REGION_KEY, SIMULATION_MATERIAL_KEY, AUTO_LATEST_STEP_KEY, STAMINA_COUNT_KEY],
                       TRAINING_GUIDE_TASK_NAME: [
                           GUIDE_ROLE_PARAM, GUIDE_BUDGET_PARAM,
                           GUIDE_FORGERY_PARAM, GUIDE_BOSS_PARAM, GUIDE_WEEKLY_PARAM,
                       ],
                       ECHO_4C_TASK_NAME: [ECHO_4C_BOSS_KEY, ECHO_4C_COUNT_KEY],
                       BOSS_CHALLENGE_TASK_NAME: [BOSS_CHALLENGE_NAME_KEY, BOSS_CHALLENGE_COUNT_KEY],
-                      WEEKLY_BOSS_TASK_NAME: [WEEKLY_BOSS_NAME_KEY, WEEKLY_BOSS_COUNT_KEY],
+                      WEEKLY_BOSS_TASK_NAME: [WEEKLY_BOSS_NAME_KEY, AUTO_LATEST_STEP_KEY, WEEKLY_BOSS_COUNT_KEY],
                       FARM_ECHO_TASK_NAME: [
                           FARM_ECHO_TELEPORT_KEY, FARM_ECHO_SERIAL_KEY, FARM_ECHO_LEVEL_KEY,
                           FARM_ECHO_PICKUP_KEY, FARM_ECHO_REPEAT_KEY,
@@ -261,10 +265,11 @@ ENTRIES = [
          USE_ECHO_BOX_KEY: {},
          NIGHTMARE_MODE_KEY: {'type': 'drop_down', 'options': list(NIGHTMARE_MODES)},
          NIGHTMARE_TARGETS_KEY: {'type': 'multi_selection', 'options': list(NIGHTMARE_TARGETS)},
-         TACET_ZONE_KEY: {'type': 'drop_down', 'options': tacet_zones()},
-         DOMAIN_REGION_KEY: {'type': 'drop_down', 'options': forgery_region_names()},
+         TACET_ZONE_KEY: {'type': 'drop_down', 'options': [AUTO_LATEST_OPTION, *tacet_zones()]},
+         DOMAIN_REGION_KEY: {'type': 'drop_down', 'options': [AUTO_LATEST_OPTION, *forgery_region_names()]},
          FORGERY_WEAPON_KEY: {'type': 'drop_down', 'options': forgery_weapon_types()},
          SIMULATION_MATERIAL_KEY: {'type': 'drop_down', 'options': simulation_options()},
+         AUTO_LATEST_STEP_KEY: {},
          STAMINA_COUNT_KEY: {'min': 0, 'max': 99},
          GUIDE_ROLE_PARAM: {'type': 'line_edit'},
          GUIDE_BUDGET_PARAM: {'min': 0, 'max': 100000},
@@ -275,7 +280,7 @@ ENTRIES = [
          ECHO_4C_COUNT_KEY: {'min': 0, 'max': 9999},
          BOSS_CHALLENGE_NAME_KEY: {'type': 'drop_down', 'options': boss_challenges()},
          BOSS_CHALLENGE_COUNT_KEY: {'min': 0, 'max': 99},
-         WEEKLY_BOSS_NAME_KEY: {'type': 'drop_down', 'options': weekly_display_names()},
+         WEEKLY_BOSS_NAME_KEY: {'type': 'drop_down', 'options': [AUTO_LATEST_OPTION, *weekly_display_names()]},
          WEEKLY_BOSS_COUNT_KEY: {'min': 0, 'max': 3},
          FARM_ECHO_TELEPORT_KEY: {
              'type': 'drop_down',

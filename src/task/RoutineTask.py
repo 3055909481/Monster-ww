@@ -44,7 +44,8 @@ from src.task.account.RuntimeTaskConfig import account_task_config
 from src.task.routine import RoutineCatalog as catalog
 from src.task.routine.AKStep import AK_START, AK_STOP, resolve_server, run_ak_step
 from src.task.routine.RoutinePlans import (
-    DEFAULT_PLAN_NAME, EDIT_PLANS, ENTRIES_BY_ID, NIGHTMARE_MODE_ALL, PLAN_SELECTOR,
+    AUTO_LATEST_STEP_KEY, DEFAULT_PLAN_NAME, EDIT_PLANS, ENTRIES_BY_ID,
+    NIGHTMARE_MODE_ALL, PLAN_SELECTOR,
     USE_ECHO_BOX_KEY, RoutinePlanAccountStore, RoutinePlanStore, describe_params,
     is_scheduled_today, nightmare_nest_runtime_config, normalize_items,
 )
@@ -740,10 +741,12 @@ class RoutineTask(WWOneTimeTask, BaseCombatTask):
             max_runs = int(params.get('次数', 0) or 0)
             prev_wait = self._configure_stamina_wait(task, max_runs)
             try:
-                with account_task_config(task, {
-                        'Region Selection': params.get('地区', catalog.simulation_regions()[0]),
-                        'Material Selection': params.get('材料', 'Shell Credit'),
-                }):
+                cfg = catalog.simulation_runtime_config(
+                    params.get('地区'),
+                    params.get('材料', 'Shell Credit'),
+                    auto_latest=bool(params.get(AUTO_LATEST_STEP_KEY, False)),
+                )
+                with account_task_config(task, cfg):
                     task.farm_simulation(max_runs=max_runs)
             finally:
                 self._restore_stamina_wait(task, prev_wait)
@@ -752,9 +755,12 @@ class RoutineTask(WWOneTimeTask, BaseCombatTask):
             max_runs = int(params.get('次数', 0) or 0)
             prev_wait = self._configure_stamina_wait(task, max_runs)
             try:
-                serial = catalog.forgery_serial(params.get('地区', catalog.forgery_region_names()[0]),
-                                                params.get('武器类型', catalog.forgery_weapon_types()[0]))
-                with account_task_config(task, {'Which Forgery Challenge to Farm': serial}):
+                cfg = catalog.forgery_runtime_config(
+                    params.get('地区'),
+                    params.get('武器类型'),
+                    auto_latest=bool(params.get(AUTO_LATEST_STEP_KEY, False)),
+                )
+                with account_task_config(task, cfg):
                     task.farm_forgery(max_runs=max_runs)
             finally:
                 self._restore_stamina_wait(task, prev_wait)
@@ -763,8 +769,11 @@ class RoutineTask(WWOneTimeTask, BaseCombatTask):
             max_runs = int(params.get('次数', 0) or 0)
             prev_wait = self._configure_stamina_wait(task, max_runs)
             try:
-                serial = catalog.tacet_serial(params.get('无音区', catalog.tacet_zones()[0]))
-                with account_task_config(task, {'Which Tacet Suppression to Farm': serial}):
+                cfg = catalog.tacet_runtime_config(
+                    params.get('无音区'),
+                    auto_latest=bool(params.get(AUTO_LATEST_STEP_KEY, False)),
+                )
+                with account_task_config(task, cfg):
                     task.farm_tacet(max_runs=max_runs)
             finally:
                 self._restore_stamina_wait(task, prev_wait)
@@ -795,17 +804,16 @@ class RoutineTask(WWOneTimeTask, BaseCombatTask):
             finally:
                 self._restore_stamina_wait(task, prev_wait)
         elif entry_id == 'weekly_boss':
-            boss = params.get('周本', catalog.weekly_display_names()[0])
             raw_runs = int(params.get('次数', 3) or 0)
             max_runs = min(3, raw_runs) if raw_runs > 0 else 0
             task = self.get_task_by_class(FarmEchoTask)
             prev_wait = self._configure_stamina_wait(task, max_runs)
             try:
-                with account_task_config(task, {
-                    'Teleport to Boss': 'Weekly Challenge',
-                    'Which Weekly Boss to Teleport': catalog.weekly_serial(boss),
-                    'Boss': catalog.weekly_profile(boss),
-                }):
+                cfg = catalog.weekly_runtime_config(
+                    params.get('周本'),
+                    auto_latest=bool(params.get(AUTO_LATEST_STEP_KEY, False)),
+                )
+                with account_task_config(task, cfg):
                     task.farm_and_claim(max_runs=max_runs, weekly=True)
             finally:
                 self._restore_stamina_wait(task, prev_wait)

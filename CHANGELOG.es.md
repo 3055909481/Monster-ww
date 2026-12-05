@@ -2,6 +2,12 @@
 
 El historial comienza en v3.0.0.
 
+## v1.1.53 (2026-12-05)
+
+- Se añade la opción **Automático (`自动`)** e interruptores independientes de **Selección automática del último dominio desbloqueado** para **Simulación (`模拟领域`)**, **Falsificación (`凝素领域`)**, **Campos Tácitos (`无音清剿`)** y **Desafío Semanal (`战歌重奏`)** en tareas individuales, diarias, rutinas (`RoutinePlans`) y flujos personalizados (`FlowSteps`), desplegando regiones colapsadas y omitiendo entradas bloqueadas (`前往`) en cuentas con distinta exploración.
+- Se corrige `FarmEchoTask.farm_and_claim` para buscar y absorber ecos caídos (`_pickup_boss_echo`) antes de abrir el diálogo de recompensa en **Desafío Semanal** y **Jefe (`Boss Challenge`)** incluso fuera del modo exclusivo 4C.
+- Se corrige la espera de ~33 segundos antes de salir del dominio tras reclamar la recompensa en `FarmEchoTask._confirm_boss_claim_dialog`: en la pantalla `挑战成功` se lee directamente `剩余XXX` bajo `重新挑战` sin esperar 3 timeouts de 10s en el HUD superior derecho.
+
 ## v1.1.52 (2026-12-05)
 
 - Se corrige la lectura errónea del anillo de concierto lleno (`0.89`/`0.92`/`0.94`) en `1600×900` y `1280×720` (`BaseCombatTask.measure_con_arc`): `CON_MIN_PIXELS_PER_BIN=3` estaba fijado para `1080p` (`63px`) sin escalar con la altura del cuadro, lo que impedía cambiar desde Mornye en la rotación de taller `Aemeath_Lynae_Mornye` hasta morir todo el equipo.

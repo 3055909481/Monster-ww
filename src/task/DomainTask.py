@@ -12,6 +12,7 @@ from src.task.WWOneTimeTask import WWOneTimeTask
 logger = Logger.get_logger(__name__)
 
 DOMAIN_FALLBACK_KEY = 'Fallback Domain Region If Not Found'
+AUTO_LATEST_DOMAIN_KEY = 'Auto Select Latest Domain'
 
 
 class DomainNotFoundException(Exception):
@@ -30,6 +31,7 @@ class DomainTask(WWOneTimeTask, BaseCombatTask):
     DOMAIN_NOT_FOUND_MARKERS = (
         "can't find boss_proceed", "找不到前往挑战按钮",
         "challenge: not in world after", "Index out of range", "索引超出范围",
+        "not directly challengeable", "不可直接挑战", "地图未解锁",
     )
 
     @classmethod
@@ -39,7 +41,16 @@ class DomainTask(WWOneTimeTask, BaseCombatTask):
         text = str(error)
         return any(marker in text for marker in cls.DOMAIN_NOT_FOUND_MARKERS)
 
-    def teleport_into_domain_with_fallback(self, candidates, label):
+    def _is_auto_latest_enabled(self, config=None, extra_keys=()):
+        cfg = config if config is not None else getattr(self, 'config', None)
+        if not cfg:
+            return False
+        for key in (AUTO_LATEST_DOMAIN_KEY, '自动选择最新副本', *extra_keys):
+            if cfg.get(key, False):
+                return True
+        return False
+
+    def teleport_into_domain_with_fallback(self, candidates, label, force_fallback=False):
         """依次尝试候选副本；开关关闭时只尝试第一个，保持原有行为。
 
         candidates: [(地区/副本名, callable)]，callable 负责传送进该副本。
@@ -47,7 +58,7 @@ class DomainTask(WWOneTimeTask, BaseCombatTask):
         让上层流水线按“跳过”处理并继续下一步。
         """
         config = getattr(self, 'config', None)
-        enabled = bool(config.get(DOMAIN_FALLBACK_KEY, False)) if config else False
+        enabled = bool(force_fallback) or (bool(config.get(DOMAIN_FALLBACK_KEY, False)) if config else False)
         if not enabled:
             try:
                 from Mon import og

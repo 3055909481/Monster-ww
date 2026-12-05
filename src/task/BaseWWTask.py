@@ -2530,11 +2530,16 @@ class BaseWWTask(BaseTask):
 
     # 素材获取列表：名字列（含地区标题）和每行右侧「直接挑战/前往」按钮所在的竖条
     BOOK_NAME_BOX = (0.44, 0.19, 0.70, 0.90)
+    BOOK_HEADER_AND_NAME_BOX = (0.36, 0.19, 0.70, 0.90)
     BOOK_BUTTON_BOX = (0.9113, 0.229, 0.9613, 0.861)
+    BOOK_RIGHT_BUTTON_BOX = (0.86, 0.19, 0.98, 0.90)
     # 名字框顶 → 同一行按钮顶，2K 实测 0.023~0.026；地区标题到下一行按钮 ≥0.09
     BOOK_ROW_BUTTON_DY = (0.0, 0.06)
+    BOOK_ACTION_DY = (-0.015, 0.065)
     # 滚轮 1 格约 0.0244 屏高，一行 Boss 约 0.142；10 格 ≈1.7 行，一屏 4~5 行，翻页不会漏行
     BOOK_SCROLL_TICKS = 10
+    _DIRECT_CHALLENGE_BTN_RE = re.compile(r'直接挑[战戰]|Direct\s*Challenge', re.IGNORECASE)
+    _PROCEED_ONLY_BTN_RE = re.compile(r'^\s*(?:前往|Proceed|追[踪蹤]|Track)\s*$', re.IGNORECASE)
 
     def _read_book_rows(self):
         """当前画面列表里的行，从上往下 [(OCR 名字, 名字 y 占比, 同一行按钮或 None, 是否梦魇聚落)] 和全部按钮。"""
@@ -2552,6 +2557,236 @@ class BaseWWTask(BaseTask):
             nest = '聚落' in t.name or any(0.03 <= py - ty <= 0.10 for py in progress)
             rows.append((t.name, ty, btn, nest))
         return rows, btns
+
+    @staticmethod
+    def _match_region_header(name, region_names):
+        if not name or not region_names:
+            return None
+        norm_name = BossBook.norm(name)
+        if not norm_name:
+            return None
+        for region in region_names:
+            norm_region = BossBook.norm(region)
+            if not norm_region:
+                continue
+            if norm_name == norm_region or norm_region in norm_name or norm_name in norm_region:
+                return region
+        return None
+
+    def _scan_book_rows_with_actions(self, region_names=()):
+        """读取当前 F2 素材获取页的行、右侧「直接挑战/前往」状态与地区折叠标题。"""
+        texts = sorted(
+            self.ocr(*self.BOOK_HEADER_AND_NAME_BOX, name='boss_book_names') or [],
+            key=lambda b: b.y,
+        )
+        btns = []
+        if self._can_probe_attr('find_feature'):
+            btns = self.find_feature('boss_proceed', box=self.box_of_screen(*self.BOOK_BUTTON_BOX), threshold=0.8) or []
+        action_boxes = self.ocr(*self.BOOK_RIGHT_BUTTON_BOX, name='boss_book_actions') or []
+        cjk_only = getattr(self, 'game_lang', 'zh_CN') == 'zh_CN'
+        btn_lo, btn_hi = self.BOOK_ROW_BUTTON_DY
+        act_lo, act_hi = self.BOOK_ACTION_DY
+        progress = [t.y / self.height for t in texts if BossBook.is_progress_text(t.name)]
+        rows = []
+        for t in texts:
+            if not BossBook.is_candidate_text(t.name, cjk_only):
+                continue
+            ty = t.y / self.height
+            btn = next((b for b in btns if btn_lo <= b.y / self.height - ty <= btn_hi), None)
+            act = next((a for a in action_boxes if act_lo <= a.y / self.height - ty <= act_hi), None)
+            act_text = str(getattr(act, 'name', '') or '').strip()
+            if act is not None:
+                if self._DIRECT_CHALLENGE_BTN_RE.search(act_text):
+                    direct = True
+                    if btn is None:
+                        btn = act
+                elif self._PROCEED_ONLY_BTN_RE.search(act_text):
+                    direct = False
+                else:
+                    direct = None
+            else:
+                direct = None
+            nest = '聚落' in t.name or any(0.03 <= py - ty <= 0.10 for py in progress)
+            matched_region = self._match_region_header(t.name, region_names) if btn is None and direct is None else None
+            rows.append({
+                'name': t.name,
+                'box': t,
+                'y': ty,
+                'btn': btn,
+                'action_text': act_text,
+                'direct': direct,
+                'nest': nest,
+                'region': matched_region,
+            })
+        return rows, btns, action_boxes
+
+    @staticmethod
+    def _row_matches_any_target(row_name, target_names):
+        if not target_names:
+            return True
+        norm_row = BossBook.norm(row_name)
+        for target in target_names:
+            if BossBook.same_name(row_name, target):
+                return True
+            norm_target = BossBook.norm(target)
+            if norm_target and (norm_target in norm_row or norm_row in norm_target):
+                return True
+        return False
+
+    def _reopen_book_category_after_map(self, category):
+        try:
+            self.ensure_main()
+        except Exception:
+            try:
+                self.send_key('esc', after_sleep=0.8)
+            except Exception:
+                pass
+        self.openF2Book('gray_book_boss')
+        self.open_boss_book(category)
+
+    def click_latest_direct_challenge_in_book(self, category, target_names=(), region_names=(),
+                                              max_pages=30, excluded_names=None):
+        """从上往下寻找最新且可直接挑战（非仅「前往」/未开图）的副本并点击。"""
+        from src.task.DomainTask import DomainNotFoundException
+        self.sleep(0.5)
+        excluded = set(excluded_names or ())
+        clicked_headers = set()
+        last_sig = None
+        for page in range(max_pages):
+            self.next_frame()
+            rows, btns, action_boxes = self._scan_book_rows_with_actions(region_names=region_names)
+            for row in rows:
+                if row['region'] or row['nest']:
+                    continue
+                norm_name = BossBook.norm(row['name'])
+                if norm_name in excluded:
+                    continue
+                if row['direct'] is False:
+                    continue
+                if row['btn'] is None:
+                    continue
+                if not self._row_matches_any_target(row['name'], target_names):
+                    continue
+                self.log_info(self.tr('boss book: direct challenge {name}').format(name=row['name']))
+                self.draw_boxes(boxes=row['btn'], color='red')
+                self.click(row['btn'], after_sleep=1)
+                is_team = self.wait_after_book_click()
+                if is_team:
+                    return row['name']
+                excluded.add(norm_name)
+                self.log_warning(self.tr('boss book: {name} is not directly challengeable, checking older options').format(
+                    name=row['name']))
+                self._reopen_book_category_after_map(category)
+                last_sig = None
+                break
+            else:
+                # 当前页没有可直接挑战的目标时，若有未展开的折叠地区标题（下方紧邻下一个地区标题或无子行）则先点击展开
+                collapsed_header = None
+                for idx, row in enumerate(rows):
+                    if not row['region'] or row['region'] in clicked_headers:
+                        continue
+                    has_child = False
+                    for nxt in rows[idx + 1:]:
+                        if nxt['region']:
+                            break
+                        if nxt['btn'] is not None or nxt['direct'] is not None:
+                            has_child = True
+                            break
+                    if not has_child:
+                        collapsed_header = row
+                        break
+                if collapsed_header is not None:
+                    clicked_headers.add(collapsed_header['region'])
+                    self.log_info(self.tr('boss book: expanding region {region}').format(
+                        region=collapsed_header['region']))
+                    self.click_box(collapsed_header['box'], after_sleep=0.6)
+                    continue
+                sig = (
+                    tuple((BossBook.norm(r['name']), round(r['y'], 2), r['direct']) for r in rows),
+                    tuple(round(b.y / self.height, 2) for b in btns),
+                    len(action_boxes),
+                )
+                if page > 0 and sig == last_sig:
+                    break
+                last_sig = sig
+                self.scroll_relative(0.65, 0.6, -self.BOOK_SCROLL_TICKS)
+                self.sleep(0.6)
+        raise DomainNotFoundException(
+            self.tr('No directly challengeable domain found in {category}').format(category=category))
+
+    def click_region_domain_in_book(self, category, region, serial_number, total_number, structure,
+                                    child_offset=0, target_names=(), region_names=(), max_pages=10):
+        """在 F2 素材获取页定位指定地区/副本行并确认可「直接挑战」。
+
+        优先通过 OCR 识别地区折叠栏与「直接挑战/前往」状态；未开图（显示「前往」
+        或打开地图而非队伍页）时抛出 DomainNotFoundException 触发地区回退。
+        未挂载 OCR（如轻量单元测试）时回退到 click_on_book_target 并校验 is_team。
+        """
+        from src.task.DomainTask import DomainNotFoundException
+        if self._can_probe_attr('ocr') and self._can_probe_attr('scroll_relative'):
+            self.sleep(0.5)
+            clicked_headers = set()
+            last_sig = None
+            for page in range(max_pages):
+                self.next_frame()
+                rows, btns, action_boxes = self._scan_book_rows_with_actions(region_names=region_names)
+                if not rows and not btns and not action_boxes:
+                    break
+                target_row = None
+                if target_names:
+                    for row in rows:
+                        if row['region'] or row['nest']:
+                            continue
+                        if self._row_matches_any_target(row['name'], target_names):
+                            target_row = row
+                            break
+                if target_row is None and region:
+                    for idx, row in enumerate(rows):
+                        if row['region'] != region:
+                            continue
+                        children = []
+                        for nxt in rows[idx + 1:]:
+                            if nxt['region']:
+                                break
+                            if nxt['btn'] is not None or nxt['direct'] is not None:
+                                children.append(nxt)
+                        if not children and region not in clicked_headers:
+                            clicked_headers.add(region)
+                            self.log_info(self.tr('boss book: expanding region {region}').format(region=region))
+                            self.click_box(row['box'], after_sleep=0.6)
+                            target_row = 'retry'
+                            break
+                        if 0 <= child_offset < len(children):
+                            target_row = children[child_offset]
+                            break
+                if target_row == 'retry':
+                    continue
+                if target_row is not None:
+                    if target_row['direct'] is False or target_row['btn'] is None:
+                        raise DomainNotFoundException(
+                            f'{region} / {target_row["name"]}: not directly challengeable')
+                    self.draw_boxes(boxes=target_row['btn'], color='red')
+                    self.click(target_row['btn'], after_sleep=1)
+                    is_team = self.wait_after_book_click()
+                    if not is_team:
+                        raise DomainNotFoundException(
+                            f'{region} / {target_row["name"]}: not directly challengeable')
+                    return True
+                # 若当前页顶部有尚未展开的其他折叠地区，先跳过；只向下滚动寻找目标地区
+                sig = (
+                    tuple((BossBook.norm(r['name']), round(r['y'], 2), r['direct']) for r in rows),
+                    tuple(round(b.y / self.height, 2) for b in btns),
+                    len(action_boxes),
+                )
+                if page > 0 and sig == last_sig:
+                    break
+                last_sig = sig
+                self.scroll_relative(0.65, 0.6, -self.BOOK_SCROLL_TICKS)
+                self.sleep(0.6)
+        is_team = self.click_on_book_target(serial_number, total_number, structure)
+        if not is_team:
+            raise DomainNotFoundException(f'{region}: not directly challengeable')
+        return True
 
     @staticmethod
     def _pick_book_row(rows, category, target, serial, seen, nests):

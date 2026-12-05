@@ -2,6 +2,12 @@
 
 Release history starts at v3.0.0.
 
+## v1.1.53 (2026-12-05)
+
+- Added **Auto (`自动`)** unlocked latest-domain selection and independent **Auto Select Latest (`自动选择最新副本`)** fallback toggles for **Simulation Challenge (`模拟领域`)**, **Forgery Challenge (`凝素领域`)**, **Tacet Suppression (`无音清剿`)**, and **Weekly Challenge (`战歌重奏`)** across standalone tasks, Daily Task (`每日任务`), Routine Plans (`日常一条龙`), and Custom Task Flows (`自定义任务流`): automatically expands collapsed F2 region headers, skips map-locked (`前往`) entries, and selects the newest directly challengeable (`直接挑战`) domain matching your selected material/weapon for multi-account compatibility.
+- Fixed **Weekly Challenge (`战歌重奏`)** and **Boss Challenge (`讨伐强敌`)** reward-claiming flow (`FarmEchoTask.farm_and_claim`) to detect and absorb dropped echoes (`_pickup_boss_echo`) before opening the reward claim dialog, even when not in 4C-echo-only mode.
+- Fixed a ~33-second post-claim stall before clicking `退出副本` in `FarmEchoTask._confirm_boss_claim_dialog`: on the `挑战成功` settlement screen (where no top-right Waveplate HUD is visible), remaining Waveplates (`剩余XXX`) are now read directly from below the `重新挑战` button instead of triggering three 10-second `wait_ocr` timeouts and false `stamina_error_original.png` captures.
+
 ## v1.1.52 (2026-12-05)
 
 - Fixed full concerto-ring detection misreading `0.89`/`0.92`/`0.94` at `1600×900` and `1280×720` (`BaseCombatTask.measure_con_arc`): `CON_MIN_PIXELS_PER_BIN` (=3) was calibrated for `1080p` (`63px` box height) without scaling to smaller capture resolutions (`53px` / `42px`), which kept characters like Mornye in the `Aemeath_Lynae_Mornye` workshop rotation stuck on-field unable to trigger concerto-full switches until team wipe.

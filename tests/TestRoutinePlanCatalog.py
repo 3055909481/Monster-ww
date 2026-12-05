@@ -70,7 +70,7 @@ class DescribeParamsTest(unittest.TestCase):
     def test_lists_key_and_value_in_config_order(self):
         entry = ENTRIES_BY_ID['forgery']
         pairs = describe_params(entry, {'地区': '测试区', '武器类型': '长刃', '次数': 0})
-        self.assertEqual(pairs, ['地区 测试区', '武器类型 长刃', '次数 0'])
+        self.assertEqual(pairs, ['地区 测试区', '武器类型 长刃', '自动选择最新副本 未开启', '次数 0'])
 
     def test_booleans_read_as_enabled_state(self):
         entry = ENTRIES_BY_ID['training_guide']

@@ -10,6 +10,12 @@ from functools import lru_cache
 from pathlib import Path
 
 CATALOG_PATH = Path(__file__).resolve().parents[3] / 'assets' / 'data' / 'domain_catalog.json'
+AUTO_LATEST_OPTION = '自动'
+BY_SERIAL_OPTION = '按编号'
+
+
+def is_auto_latest(value):
+    return str(value or '').strip().lower() in (AUTO_LATEST_OPTION, 'auto')
 
 
 @lru_cache(maxsize=1)
@@ -87,6 +93,10 @@ def tacet_zones():
     return list(load_catalog()['tacet']['zones'])
 
 
+def tacet_region_groups():
+    return list(load_catalog()['tacet'].get('region_groups', []))
+
+
 def tacet_serial(zone_name):
     zones = tacet_zones()
     return zones.index(zone_name) + 1 if zone_name in zones else 1
@@ -118,6 +128,10 @@ def boss_challenge_serial(boss_name):
 
 def weekly_entries():
     return load_catalog()['weekly']['entries']
+
+
+def weekly_region_groups():
+    return list(load_catalog()['weekly'].get('region_groups', []))
 
 
 def weekly_display_names():
@@ -187,4 +201,56 @@ def echo_4c_runtime_config(boss_selection, repeat_count=1):
         serial_key: serial,
         'Boss': profile,
         'Repeat Farm Count': 10000 if count <= 0 else count,
+    }
+
+
+def simulation_runtime_config(region=None, material='Shell Credit', auto_latest=False):
+    """Build SimulationTask config dict for routine plans and custom flows."""
+    selected_region = region or simulation_regions()[0]
+    auto = is_auto_latest(selected_region) or bool(auto_latest)
+    return {
+        'Region Selection': selected_region,
+        'Material Selection': material or 'Shell Credit',
+        'Auto Select Latest Domain': auto,
+    }
+
+
+def forgery_runtime_config(region=None, weapon=None, auto_latest=False):
+    """Build ForgeryTask config dict for routine plans and custom flows."""
+    selected_region = region or forgery_region_names()[0]
+    selected_weapon = weapon or forgery_weapon_types()[0]
+    auto = is_auto_latest(selected_region) or bool(auto_latest)
+    serial_region = forgery_region_names()[0] if is_auto_latest(selected_region) else selected_region
+    return {
+        'Region Selection': selected_region,
+        'Weapon Type': selected_weapon,
+        'Which Forgery Challenge to Farm': forgery_serial(serial_region, selected_weapon),
+        'Auto Select Latest Domain': auto,
+    }
+
+
+def tacet_runtime_config(zone=None, auto_latest=False):
+    """Build TacetTask config dict for routine plans and custom flows."""
+    selected_zone = zone or tacet_zones()[0]
+    auto = is_auto_latest(selected_zone) or bool(auto_latest)
+    serial = 1 if is_auto_latest(selected_zone) else tacet_serial(selected_zone)
+    return {
+        'Tacet Suppression Selection': selected_zone,
+        'Which Tacet Suppression to Farm': serial,
+        'Auto Select Latest Domain': auto,
+    }
+
+
+def weekly_runtime_config(boss=None, auto_latest=False):
+    """Build FarmEchoTask weekly challenge config dict for routine plans and custom flows."""
+    selected_boss = boss or weekly_display_names()[0]
+    auto = is_auto_latest(selected_boss) or bool(auto_latest)
+    serial = 1 if is_auto_latest(selected_boss) else weekly_serial(selected_boss)
+    return {
+        'Teleport to Boss': 'Weekly Challenge',
+        'Weekly Boss Selection': selected_boss,
+        'Auto Select Latest Weekly Boss': bool(auto_latest),
+        'Auto Select Latest Domain': auto,
+        'Which Weekly Boss to Teleport': serial,
+        'Boss': 'Other' if auto else weekly_profile(selected_boss),
     }

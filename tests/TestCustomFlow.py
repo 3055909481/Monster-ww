@@ -602,7 +602,7 @@ class TestRunTaskPerTaskConfig(unittest.TestCase):
             tacet_rows = [
                 k for k, w in dlg._form.config_widget_by_key.items() if not w.isHidden()
             ]
-            self.assertEqual(tacet_rows, ['任务', '无音区', '刷取次数'])
+            self.assertEqual(tacet_rows, ['任务', '无音区', '自动选择最新副本', '刷取次数'])
             dlg.deleteLater()
             parent.deleteLater()
             app.processEvents()

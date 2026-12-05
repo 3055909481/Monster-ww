@@ -4,6 +4,7 @@ from Mon import Logger
 from src.task.BaseCombatTask import (
     BaseCombatTask, CharDeadException, CharRevivedException, ClaimRewardException,
 )
+from src.task.DomainTask import AUTO_LATEST_DOMAIN_KEY, DomainNotFoundException
 from src.task.WWOneTimeTask import WWOneTimeTask
 from src.task.task_icons import task_icon
 
@@ -21,15 +22,30 @@ class TacetTask(WWOneTimeTask, BaseCombatTask):
         self.group_name = 'Daily Activities'
         self.group_icon = task_icon('category-daily')
         self.support_schedule_task = True
+        from src.task.routine import RoutineCatalog as catalog
+        zones = catalog.tacet_zones()
+        selection_options = [catalog.BY_SERIAL_OPTION, catalog.AUTO_LATEST_OPTION, *zones]
         default_config = {
+            'Tacet Suppression Selection': catalog.BY_SERIAL_OPTION,
             'Which Tacet Suppression to Farm': 1,  # starts with 1
+            AUTO_LATEST_DOMAIN_KEY: False,
         }
         self.structure = [4, 5, 5, 7]
         self.total_number = sum(self.structure)
         self.target_enemy_time_out = 10
         default_config.update(self.default_config)
+        self.config_type['Tacet Suppression Selection'] = {
+            'type': 'drop_down',
+            'options': selection_options,
+            'sub_configs': {
+                catalog.BY_SERIAL_OPTION: ['Which Tacet Suppression to Farm'],
+                **{opt: [] for opt in (catalog.AUTO_LATEST_OPTION, *zones)},
+            },
+        }
         self.config_description = {
+            'Tacet Suppression Selection': '按编号 / 自动 / 指定无音区；选「自动」将选择最新可直接挑战的无音区。',
             'Which Tacet Suppression to Farm': 'The Tacet Suppression number in the F2 list.',
+            AUTO_LATEST_DOMAIN_KEY: '即使未将无音区设为「自动」，开启后也会从上往下选择最新可直接挑战的无音区（跳过未开图区域），适配多账号开图差异。',
         }
         self.default_config = default_config
         self.door_walk_method = {  # starts with 0
@@ -109,8 +125,23 @@ class TacetTask(WWOneTimeTask, BaseCombatTask):
 
             if enter_tacet is None:
                 self.open_boss_book('wuyin')
-                index = config.get('Which Tacet Suppression to Farm', 1) - 1
-                self.teleport_to_tacet(index)
+                from src.task.routine import RoutineCatalog as catalog
+                selection = config.get('Tacet Suppression Selection', catalog.BY_SERIAL_OPTION)
+                auto_latest = (
+                    catalog.is_auto_latest(selection)
+                    or bool(config.get(AUTO_LATEST_DOMAIN_KEY, False))
+                    or bool(config.get('Auto Select Latest Tacet', False))
+                    or bool(config.get('自动选择最新副本', False))
+                )
+                if auto_latest:
+                    chosen = self.click_latest_direct_challenge_in_book(
+                        'wuyin', region_names=catalog.tacet_region_groups())
+                    self.info_set('Teleport to Tacet Suppression', chosen)
+                elif selection != catalog.BY_SERIAL_OPTION and selection in catalog.tacet_zones():
+                    self.teleport_to_tacet(catalog.tacet_serial(selection) - 1)
+                else:
+                    index = config.get('Which Tacet Suppression to Farm', 1) - 1
+                    self.teleport_to_tacet(index)
             else:
                 enter_tacet()
             self.click_team_challenge()
@@ -264,4 +295,8 @@ class TacetTask(WWOneTimeTask, BaseCombatTask):
         self.info_set('Teleport to Tacet Suppression', index)
         if index >= self.total_number:
             raise IndexError(self.tr('Index out of range, max is {total_number}').format(total_number=self.total_number))
-        return self.click_on_book_target(index + 1, self.total_number, self.structure)
+        is_team = self.click_on_book_target(index + 1, self.total_number, self.structure)
+        if not is_team:
+            raise DomainNotFoundException(
+                self.tr('Tacet Suppression #{serial}: not directly challengeable').format(serial=index + 1))
+        return True

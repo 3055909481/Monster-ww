@@ -65,18 +65,40 @@ class DailyTask(EchoBoxMixin, WWOneTimeTask, BaseCombatTask):
         self.group_icon = task_icon('category-daily')
         self.support_schedule_task = True
         self.support_tasks = ["Tacet Suppression", "Forgery Challenge", "Simulation Challenge", CULTIVATION_TARGET]
+        from src.task.routine import RoutineCatalog as catalog
+        tacet_zones = catalog.tacet_zones()
+        tacet_options = [catalog.BY_SERIAL_OPTION, catalog.AUTO_LATEST_OPTION, *tacet_zones]
+        forgery_regions = catalog.forgery_region_names()
+        forgery_options = [catalog.BY_SERIAL_OPTION, catalog.AUTO_LATEST_OPTION, *forgery_regions]
+        weapons = catalog.forgery_weapon_types()
+        sim_regions = catalog.simulation_regions()
+        sim_options = [catalog.AUTO_LATEST_OPTION, *sim_regions]
         self.default_config = {
             'Which to Farm': self.support_tasks[0],
+            'Tacet Suppression Selection': catalog.BY_SERIAL_OPTION,
             'Which Tacet Suppression to Farm': 1,  # starts with 1
+            'Auto Select Latest Tacet': False,
+            'Forgery Region': catalog.BY_SERIAL_OPTION,
             'Which Forgery Challenge to Farm': 1,  # starts with 1
+            'Weapon Type': weapons[0],
+            'Auto Select Latest Forgery': False,
+            'Region Selection': sim_regions[0],
             'Material Selection': 'Shell Credit',
+            'Auto Select Latest Simulation': False,
             'Farm Nightmare Nest for Daily Echo': True,
             USE_ECHO_BOX_FOR_DAILY: False,
             ADDITIONAL_TASKS: [CHECK_WEEKLY_GARDEN],
         }
         self.config_description = {
+            'Tacet Suppression Selection': '按编号 / 自动 / 指定无音区；选「自动」将选择最新可直接挑战的无音区。',
             'Which Tacet Suppression to Farm': 'The Tacet Suppression number in the F2 list.',
+            'Auto Select Latest Tacet': '即使未将无音区设为「自动」，开启后也会自动选择最新可直接挑战的无音区（跳过未开图区域），适配多账号开图差异。',
+            'Forgery Region': '按编号 / 自动 / 指定地区；选「自动」将选择对应武器最新可直接挑战的副本。',
             'Which Forgery Challenge to Farm': 'The Forgery Challenge number in the F2 list.',
+            'Weapon Type': '长刃 / 迅刃 / 佩枪 / 臂铠 / 音感仪。',
+            'Auto Select Latest Forgery': '即使未将凝素地区设为「自动」，开启后也会自动选择最新可直接挑战的副本（跳过未开图区域），适配多账号开图差异。',
+            'Region Selection': '自动 / 瑾珑·梦州 / 索拉里斯之极·拉海洛 / 黎那汐塔 / 瑾珑·今州',
+            'Auto Select Latest Simulation': '即使未将模拟领域设为「自动」，开启后也会自动选择最新可直接挑战的副本（跳过未开图区域），适配多账号开图差异。',
             'Which to Farm': 'Cultivation Target follows the Guidebook cultivation target and the '
                              'Cultivation Resource Farm task settings (Simplified Chinese, 16:9).',
             'Material Selection': 'Resonator EXP / Weapon EXP / Shell Credit',
@@ -86,17 +108,50 @@ class DailyTask(EchoBoxMixin, WWOneTimeTask, BaseCombatTask):
                               'daily rewards are claimed before Nightmare Nest.',
         }
         material_option_list = ['Resonator EXP', 'Weapon EXP', 'Shell Credit']
+        forgery_sub = {catalog.BY_SERIAL_OPTION: ['Which Forgery Challenge to Farm']}
+        for opt in (catalog.AUTO_LATEST_OPTION, *forgery_regions):
+            forgery_sub[opt] = ['Weapon Type']
         self.config_type = {
             'Which to Farm': {
                 'type': "drop_down",
                 'options': self.support_tasks,
                 'sub_configs': {
-                    'Tacet Suppression': ['Which Tacet Suppression to Farm'],
-                    'Forgery Challenge': ['Which Forgery Challenge to Farm'],
+                    'Tacet Suppression': [
+                        'Tacet Suppression Selection',
+                        'Auto Select Latest Tacet',
+                    ],
+                    'Forgery Challenge': [
+                        'Forgery Region',
+                        'Auto Select Latest Forgery',
+                    ],
                     'Simulation Challenge': [
-                        'Material Selection'],
+                        'Region Selection',
+                        'Material Selection',
+                        'Auto Select Latest Simulation',
+                    ],
                     CULTIVATION_TARGET: [],
                 }
+            },
+            'Tacet Suppression Selection': {
+                'type': 'drop_down',
+                'options': tacet_options,
+                'sub_configs': {
+                    catalog.BY_SERIAL_OPTION: ['Which Tacet Suppression to Farm'],
+                    **{opt: [] for opt in (catalog.AUTO_LATEST_OPTION, *tacet_zones)},
+                },
+            },
+            'Forgery Region': {
+                'type': 'drop_down',
+                'options': forgery_options,
+                'sub_configs': forgery_sub,
+            },
+            'Weapon Type': {
+                'type': 'drop_down',
+                'options': weapons,
+            },
+            'Region Selection': {
+                'type': 'drop_down',
+                'options': sim_options,
             },
             'Material Selection': {
                 'type': 'drop_down',

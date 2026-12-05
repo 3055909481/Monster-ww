@@ -52,7 +52,8 @@ from src.task.routine.FlowSteps import (
     resolve_flow_account, task_reference,
 )
 from src.task.routine.RoutinePlans import (
-    NIGHTMARE_MODE_ALL, USE_ECHO_BOX_KEY, nightmare_nest_runtime_config,
+    AUTO_LATEST_STEP_KEY, NIGHTMARE_MODE_ALL, USE_ECHO_BOX_KEY,
+    nightmare_nest_runtime_config,
 )
 from src.task.task_icons import task_icon
 
@@ -1220,9 +1221,12 @@ class CustomFlowTask(WWOneTimeTask, BaseCombatTask):
                         self._run_with_shared_info(task, task.run_capture_mode)
             elif task_name == TACET_TASK_NAME and class_name == 'TacetTask':
                 from src.task.routine import RoutineCatalog as catalog
-                zone = params.get(TACET_ZONE_KEY) or catalog.tacet_zones()[0]
                 max_runs = int(params.get(STAMINA_COUNT_KEY, 0) or 0)
-                with account_task_config(task, {'Which Tacet Suppression to Farm': catalog.tacet_serial(zone)}):
+                cfg = catalog.tacet_runtime_config(
+                    params.get(TACET_ZONE_KEY),
+                    auto_latest=bool(params.get(AUTO_LATEST_STEP_KEY, False)),
+                )
+                with account_task_config(task, cfg):
                     self._run_with_shared_info(task, lambda: (
                         task.ensure_main(time_out=180),
                         task.wait_in_team_and_world(esc=True),
@@ -1230,24 +1234,26 @@ class CustomFlowTask(WWOneTimeTask, BaseCombatTask):
                     ))
             elif task_name == FORGERY_TASK_NAME and class_name == 'ForgeryTask':
                 from src.task.routine import RoutineCatalog as catalog
-                region = params.get(DOMAIN_REGION_KEY) or catalog.forgery_region_names()[0]
-                weapon = params.get(FORGERY_WEAPON_KEY) or catalog.forgery_weapon_types()[0]
                 max_runs = int(params.get(STAMINA_COUNT_KEY, 0) or 0)
-                serial = catalog.forgery_serial(region, weapon)
-                with account_task_config(task, {'Which Forgery Challenge to Farm': serial}):
+                cfg = catalog.forgery_runtime_config(
+                    params.get(DOMAIN_REGION_KEY),
+                    params.get(FORGERY_WEAPON_KEY),
+                    auto_latest=bool(params.get(AUTO_LATEST_STEP_KEY, False)),
+                )
+                with account_task_config(task, cfg):
                     self._run_with_shared_info(task, lambda: (
                         task.make_sure_in_world(),
                         task.farm_forgery(max_runs=max_runs),
                     ))
             elif task_name == SIMULATION_TASK_NAME and class_name == 'SimulationTask':
                 from src.task.routine import RoutineCatalog as catalog
-                region = params.get(DOMAIN_REGION_KEY) or catalog.simulation_regions()[0]
-                material = params.get(SIMULATION_MATERIAL_KEY) or 'Shell Credit'
                 max_runs = int(params.get(STAMINA_COUNT_KEY, 0) or 0)
-                with account_task_config(task, {
-                    'Region Selection': region,
-                    'Material Selection': material,
-                }):
+                cfg = catalog.simulation_runtime_config(
+                    params.get(DOMAIN_REGION_KEY),
+                    params.get(SIMULATION_MATERIAL_KEY),
+                    auto_latest=bool(params.get(AUTO_LATEST_STEP_KEY, False)),
+                )
+                with account_task_config(task, cfg):
                     self._run_with_shared_info(task, lambda: (
                         task.make_sure_in_world(),
                         task.farm_simulation(max_runs=max_runs),
@@ -1286,14 +1292,13 @@ class CustomFlowTask(WWOneTimeTask, BaseCombatTask):
                     self._run_with_shared_info(task, lambda: task.farm_and_claim(max_runs=max_runs, weekly=False))
             elif task_name == WEEKLY_BOSS_TASK_NAME and class_name == 'FarmEchoTask':
                 from src.task.routine import RoutineCatalog as catalog
-                boss = params.get(WEEKLY_BOSS_NAME_KEY) or catalog.weekly_display_names()[0]
                 raw_runs = int(params.get(WEEKLY_BOSS_COUNT_KEY, 3) or 0)
                 max_runs = min(3, raw_runs) if raw_runs > 0 else 0
-                with account_task_config(task, {
-                    'Teleport to Boss': 'Weekly Challenge',
-                    'Which Weekly Boss to Teleport': catalog.weekly_serial(boss),
-                    'Boss': catalog.weekly_profile(boss),
-                }):
+                cfg = catalog.weekly_runtime_config(
+                    params.get(WEEKLY_BOSS_NAME_KEY),
+                    auto_latest=bool(params.get(AUTO_LATEST_STEP_KEY, False)),
+                )
+                with account_task_config(task, cfg):
                     self._run_with_shared_info(task, lambda: task.farm_and_claim(max_runs=max_runs, weekly=True))
             elif task_name == FARM_ECHO_TASK_NAME and class_name == 'FarmEchoTask':
                 teleport_map = {

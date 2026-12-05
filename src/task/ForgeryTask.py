@@ -1,7 +1,7 @@
 import cv2
 
 from Mon import Logger, find_color_rectangles
-from src.task.DomainTask import DomainTask
+from src.task.DomainTask import AUTO_LATEST_DOMAIN_KEY, DomainTask
 from src.task.task_icons import task_icon
 
 logger = Logger.get_logger(__name__)
@@ -17,11 +17,30 @@ class ForgeryTask(DomainTask):
         self.group_icon = task_icon('category-daily')
         self.description = 'Farms the selected Forgery Challenge. Must be able to teleport (F2).'
         self.support_schedule_task = True
+        from src.task.routine import RoutineCatalog as catalog
+        regions = catalog.forgery_region_names()
+        weapons = catalog.forgery_weapon_types()
+        region_options = [catalog.BY_SERIAL_OPTION, catalog.AUTO_LATEST_OPTION, *regions]
         self.default_config = {
+            'Region Selection': catalog.BY_SERIAL_OPTION,
             'Which Forgery Challenge to Farm': 1,  # starts with 1
+            'Weapon Type': weapons[0],
+            AUTO_LATEST_DOMAIN_KEY: False,
         }
+        sub_configs = {catalog.BY_SERIAL_OPTION: ['Which Forgery Challenge to Farm']}
+        for opt in (catalog.AUTO_LATEST_OPTION, *regions):
+            sub_configs[opt] = ['Weapon Type']
+        self.config_type['Region Selection'] = {
+            'type': 'drop_down',
+            'options': region_options,
+            'sub_configs': sub_configs,
+        }
+        self.config_type['Weapon Type'] = {'type': 'drop_down', 'options': weapons}
         self.config_description = {
+            'Region Selection': '按编号 / 自动 / 指定地区；选「自动」将选择对应武器最新可直接挑战的副本。',
             'Which Forgery Challenge to Farm': 'The Forgery Challenge number in the F2 list.',
+            'Weapon Type': '长刃 / 迅刃 / 佩枪 / 臂铠 / 音感仪。',
+            AUTO_LATEST_DOMAIN_KEY: '即使未将地区设为「自动」，开启后也会自动选择对应武器类型最新可直接挑战的副本（跳过未开图区域），适配多账号开图差异。',
         }
         self.stamina_once = 40
         self.structure = [5, 5, 5, 5]
@@ -33,6 +52,16 @@ class ForgeryTask(DomainTask):
         self.make_sure_in_world()
         self.farm_forgery()
 
+    def _resolve_serial_info(self, serial, regions):
+        per_region = self.total_number // len(regions) if regions else 0
+        primary_index = (serial - 1) // per_region if per_region else 0
+        weapon_order = regions[primary_index].get('weapon_order', []) if (
+            0 <= primary_index < len(regions)) else []
+        weapon_index = (serial - 1) % per_region if per_region else 0
+        weapon = weapon_order[weapon_index] if 0 <= weapon_index < len(weapon_order) else ''
+        region_name = regions[primary_index]['name'] if 0 <= primary_index < len(regions) else ''
+        return region_name, weapon
+
     def farm_forgery(self, daily=False, used_stamina=0, config=None, max_runs=0):
         if daily:
             must_use = 180 - used_stamina
@@ -40,35 +69,48 @@ class ForgeryTask(DomainTask):
             must_use = 0
         if config is None:
             config = self.config
-        serial = config.get('Which Forgery Challenge to Farm', 1)
+        from src.task.routine import RoutineCatalog as catalog
+
+        regions = catalog.forgery_regions()
+        region_names = [region['name'] for region in regions]
+        region_sel = config.get('Forgery Region') or config.get('Region Selection', catalog.BY_SERIAL_OPTION)
+        auto_latest = catalog.is_auto_latest(region_sel) or self._is_auto_latest_enabled(
+            config, extra_keys=('Auto Select Latest Forgery',))
+
+        if region_sel == catalog.BY_SERIAL_OPTION or (not catalog.is_auto_latest(region_sel) and region_sel not in region_names):
+            serial = config.get('Which Forgery Challenge to Farm', 1)
+            primary_region, weapon = self._resolve_serial_info(serial, regions)
+        else:
+            weapon = config.get('Weapon Type') or catalog.forgery_weapon_types()[0]
+            primary_region = region_names[0] if catalog.is_auto_latest(region_sel) else region_sel
+            serial = catalog.forgery_serial(primary_region, weapon)
 
         def teleport_once():
-            # 凝素领域按 F2 序号配置：序号 = 地区 * 5 + 武器类型。
-            # 回退时保持武器类型不变、只换地区。候选第一项必须原样使用配置
-            # 序号，保证开关关闭时行为与原来完全一致。
-            from src.task.routine import RoutineCatalog as catalog
-            regions = catalog.forgery_regions()
-            region_names = [region['name'] for region in regions]
-            per_region = self.total_number // len(regions) if regions else 0
-            primary_index = (serial - 1) // per_region if per_region else 0
-            weapon_order = regions[primary_index].get('weapon_order', []) if \
-                0 <= primary_index < len(regions) else []
-            weapon_index = (serial - 1) % per_region if per_region else 0
-            weapon = weapon_order[weapon_index] if 0 <= weapon_index < len(weapon_order) else ''
-            candidates = [(f'#{serial} {weapon}'.strip(),
-                           lambda: self.teleport_into_domain(serial, daily))]
-            # 其它地区按目录里的武器顺序取同类型副本。
-            for name in region_names:
-                if 0 <= primary_index < len(region_names) and name == region_names[primary_index]:
-                    continue
-                candidate_serial = catalog.forgery_serial(name, weapon) if weapon else None
-                if candidate_serial:
+            if auto_latest:
+                candidates = []
+                for name in region_names:
+                    candidate_serial = catalog.forgery_serial(name, weapon) if weapon else serial
                     candidates.append((
-                        f'{name} · {weapon}',
+                        f'{name} · {weapon}'.strip(),
                         lambda number=candidate_serial: self.teleport_into_domain(number, daily),
                     ))
+                primary_label = f'{catalog.AUTO_LATEST_OPTION} · {weapon}'.strip()
+            else:
+                candidates = [(f'#{serial} {weapon}'.strip(),
+                               lambda: self.teleport_into_domain(serial, daily))]
+                # 其它地区按目录里的武器顺序取同类型副本。
+                for name in region_names:
+                    if name == primary_region:
+                        continue
+                    candidate_serial = catalog.forgery_serial(name, weapon) if weapon else None
+                    if candidate_serial:
+                        candidates.append((
+                            f'{name} · {weapon}',
+                            lambda number=candidate_serial: self.teleport_into_domain(number, daily),
+                        ))
+                primary_label = f'#{serial} {weapon}'.strip()
             self.teleport_into_domain_with_fallback(
-                candidates, f'#{serial} {weapon}'.strip())
+                candidates, primary_label, force_fallback=auto_latest)
 
         self.farm_domain_with_recovery_loop(must_use, teleport_once, max_runs=max_runs)
 
@@ -87,11 +129,22 @@ class ForgeryTask(DomainTask):
         self.ensure_main()
 
     def teleport_into_domain(self, serial_number, daily=False):
+        from src.task.routine import RoutineCatalog as catalog
+
         self.open_boss_book('ningsu')
         self.info_set('Teleport to Forgery Challenge', serial_number - 1)
         if serial_number > self.total_number:
             raise IndexError(self.tr('Index out of range, max is {total_number}').format(total_number=self.total_number))
-        self.click_on_book_target(serial_number, self.total_number, self.structure)
+        regions = catalog.forgery_regions()
+        region_name, weapon = self._resolve_serial_info(serial_number, regions)
+        dungeon_name = catalog.forgery_dungeon_name(region_name, weapon) if region_name and weapon else ''
+        target_names = (dungeon_name,) if dungeon_name else ()
+        self.click_region_domain_in_book(
+            'ningsu', region_name, serial_number, self.total_number, self.structure,
+            child_offset=(serial_number - 1) % 5,
+            target_names=target_names,
+            region_names=[region['name'] for region in regions],
+        )
         self.click(0.891, 0.910, after_sleep=1)
         self.click_team_challenge()
         self.wait_in_team_and_world(time_out=self.teleport_timeout)
