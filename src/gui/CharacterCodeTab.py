@@ -1894,7 +1894,7 @@ class CharacterCodeTab(CustomTab):
             return
         dialog = WorkshopDialog(codes, parent=self.window())
         dialog.import_requested.connect(lambda code: self._import_workshop_code(code, dialog))
-        dialog.refresh_requested.connect(lambda: self._refresh_workshop(dialog))
+        dialog.refresh_requested.connect(lambda *_: self._refresh_workshop(dialog))
         dialog.exec()
 
     def _load_workshop_codes(self):

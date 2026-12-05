@@ -2,6 +2,10 @@
 
 Release history starts at v3.0.0.
 
+## v1.1.47 (2026-12-05)
+
+- Fixed `TypeError: lambdaN() takes no arguments (1 given)` uncaught exceptions in Cython-compiled Portable/Offline builds when Qt signals (`clicked`, `currentIndexChanged`, `textChanged`, `refresh_requested`) emitted arguments into zero-arg `lambda:` slots across all 6 GUI modules (`DailyReportTab`, `MultiAccountConfigTab`, `CustomFlowDialog`, `RoutinePlanDialog`, `TaskMonitorTab`, `CharacterCodeTab`; 27 signal connections updated to `lambda *_: ...`), and added an AST test guard to prevent regressions.
+
 ## v1.1.46 (2026-12-05)
 
 - Refactored the Daily Execution Statistics page (`DailyReportTab`) into a responsive multi-account card dashboard backed by `AccountProfileStore` (`configs/AccountProfiles.json`), showing server/status badges, in-game nickname, Union Level, copyable Feature Code (UID), real-time Waveplates & full-recovery countdown (estimated at 1/6 min up to 240, with optional CN KuroBBS `token` sync including Battle Pass & weekly garden status), daily activity claim status, Weekly Challenge remaining attempts (`X/3`), weekly garden completion, today's dungeon/task records, and an independent detail & 30-day history drawer.

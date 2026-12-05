@@ -346,20 +346,20 @@ class DailyReportTab(CustomTab):
         self.search = QLineEdit(body)
         self.search.setPlaceholderText(self.tr('搜索账号 / 昵称 / 特征码…'))
         self.search.setMinimumWidth(220)
-        self.search.textChanged.connect(lambda: self._refresh())
+        self.search.textChanged.connect(lambda *_: self._refresh())
         toolbar.addWidget(self.search, 1)
         self.server_filter = QComboBox(body)
         self.server_filter.setMinimumWidth(110)
         self.server_filter.addItems([
             self.tr('全部区服'), self.tr('国服'), self.tr('国际服')])
-        self.server_filter.currentIndexChanged.connect(lambda: self._refresh())
+        self.server_filter.currentIndexChanged.connect(lambda *_: self._refresh())
         toolbar.addWidget(self.server_filter)
         self.status_filter = QComboBox(body)
         self.status_filter.setMinimumWidth(120)
         self.status_filter.addItems([
             self.tr('全部状态'), self.tr('成功'), self.tr('失败'),
             self.tr('部分完成'), self.tr('未执行')])
-        self.status_filter.currentIndexChanged.connect(lambda: self._refresh())
+        self.status_filter.currentIndexChanged.connect(lambda *_: self._refresh())
         toolbar.addWidget(self.status_filter)
         layout.addLayout(toolbar)
 
@@ -796,16 +796,16 @@ class DailyReportTab(CustomTab):
             self.tr('当日执行明细'),
             variant='primary' if self._detail_mode == 'detail' else 'subtle',
             size='small', parent=panel)
-        d_btn.clicked.connect(lambda: self._switch_drawer_mode('detail'))
+        d_btn.clicked.connect(lambda *_: self._switch_drawer_mode('detail'))
         bar.addWidget(d_btn)
         h_btn = Button(
             self.tr('历史记录 ({n} 天)').format(n=len(card_data['history'])),
             variant='primary' if self._detail_mode == 'history' else 'subtle',
             size='small', parent=panel)
-        h_btn.clicked.connect(lambda: self._switch_drawer_mode('history'))
+        h_btn.clicked.connect(lambda *_: self._switch_drawer_mode('history'))
         bar.addWidget(h_btn)
         close_btn = Button(self.tr('关闭'), variant='subtle', size='small', parent=panel)
-        close_btn.clicked.connect(lambda: self._toggle_drawer(card_data['account_key'], self._detail_mode))
+        close_btn.clicked.connect(lambda *_: self._toggle_drawer(card_data['account_key'], self._detail_mode))
         bar.addWidget(close_btn)
         outer.addLayout(bar)
 

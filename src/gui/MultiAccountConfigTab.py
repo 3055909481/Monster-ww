@@ -103,10 +103,10 @@ def open_launcher_import_dialog(parent, existing_keys, available_tasks=None, roa
                 continue
             cb.setChecked(server_filter is None or item['server'] == server_filter)
 
-    btn_all.clicked.connect(lambda: _select_by(None))
-    btn_cn.clicked.connect(lambda: _select_by('国服'))
-    btn_gl.clicked.connect(lambda: _select_by('国际服'))
-    btn_none.clicked.connect(lambda: _select_by('__NONE__'))
+    btn_all.clicked.connect(lambda *_: _select_by(None))
+    btn_cn.clicked.connect(lambda *_: _select_by('国服'))
+    btn_gl.clicked.connect(lambda *_: _select_by('国际服'))
+    btn_none.clicked.connect(lambda *_: _select_by('__NONE__'))
 
     task_combo = None
     if available_tasks:
@@ -212,7 +212,7 @@ class AccountTaskCard(Card):
         labels.addWidget(self.description_label)
         self.header_layout.addLayout(labels, 1)
         self.expand_button = Button(icon="chevron-down", variant="subtle")
-        self.expand_button.clicked.connect(lambda: self.set_expanded(not self.expanded))
+        self.expand_button.clicked.connect(lambda *_: self.set_expanded(not self.expanded))
         self.details = QWidget(self)
         self.viewLayout = QVBoxLayout(self.details)
         self.details.hide()
@@ -282,7 +282,7 @@ class AccountTaskCard(Card):
         self.config_layout.setContentsMargins(0, 0, 0, 0)
         self.viewLayout.addWidget(self.config_container)
         self.delete_button = Button('删除账号', icon="trash")
-        self.delete_button.clicked.connect(lambda: remove(self))
+        self.delete_button.clicked.connect(lambda *_: remove(self))
         footer = QHBoxLayout()
         footer.addStretch(1)
         footer.addWidget(self.delete_button)
@@ -441,9 +441,9 @@ class MultiAccountConfigTab(CustomTab):
         self.add_button = Button('新增账号', icon="plus")
         self.import_button = Button('从启动器导入', icon="plus")
         self.save_button = Button('保存配置', icon="check", variant="primary")
-        self.add_button.clicked.connect(lambda: self.add_account())
-        self.import_button.clicked.connect(lambda: self.import_from_launcher())
-        self.save_button.clicked.connect(lambda: self.save_accounts())
+        self.add_button.clicked.connect(lambda *_: self.add_account())
+        self.import_button.clicked.connect(lambda *_: self.import_from_launcher())
+        self.save_button.clicked.connect(lambda *_: self.save_accounts())
         footer.addWidget(self.add_button)
         footer.addWidget(self.import_button)
         footer.addStretch(1)
@@ -519,7 +519,7 @@ class MultiAccountConfigTab(CustomTab):
     def add_account(self, account=None):
         account = account or {'account_key': '', 'task': None, 'config': {}}
         card = AccountTaskCard(account, collect_available_tasks(self.executor), self.remove_account)
-        card.account_edit.textChanged.connect(lambda: self.update_card_result(card))
+        card.account_edit.textChanged.connect(lambda *_: self.update_card_result(card))
         self.cards.append(card)
         self.update_card_result(card)
         self.accounts_layout.addWidget(card)

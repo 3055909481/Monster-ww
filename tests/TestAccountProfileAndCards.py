@@ -314,6 +314,24 @@ class TestDailyReportTabQtCards(unittest.TestCase):
             tab.deleteLater()
             app.processEvents()
 
+    def test_no_zero_arg_lambda_connected_to_qt_signals(self):
+        """Cython binding=False compiles `lambda: ...` as METH_NOARGS, raising TypeError on Qt signal emissions."""
+        import ast
+        offenders = []
+        for py_path in sorted((ROOT / 'src').rglob('*.py')):
+            tree = ast.parse(py_path.read_text(encoding='utf-8'), filename=str(py_path))
+            for node in ast.walk(tree):
+                if (isinstance(node, ast.Call)
+                        and isinstance(node.func, ast.Attribute)
+                        and node.func.attr == 'connect'
+                        and node.args
+                        and isinstance(node.args[0], ast.Lambda)):
+                    fn = node.args[0]
+                    args = fn.args
+                    if not (args.posonlyargs or args.args or args.vararg or args.kwonlyargs or args.kwarg):
+                        offenders.append(f'{py_path.relative_to(ROOT)}:{node.lineno}')
+        self.assertEqual(offenders, [])
+
 
 if __name__ == '__main__':
     unittest.main()

@@ -2,6 +2,10 @@
 
 版本歷史從v3.0.0開始。
 
+## v1.1.47 (2026-12-05)
+
+- 修復可攜版／離線版在 Cython 編譯（`binding=False`）下，GUI 模組中零參數 `lambda:` 連接帶參數 Qt 訊號（`clicked`、`currentIndexChanged`、`textChanged`、`refresh_requested`）引發 `TypeError: lambda1() takes no arguments (1 given)` 導致按鈕／篩選無回應的問題（統一修正 `DailyReportTab`、`MultiAccountConfigTab`、`CustomFlowDialog`、`RoutinePlanDialog`、`TaskMonitorTab`、`CharacterCodeTab` 共 27 處訊號綁定為 `lambda *_: ...`），並新增全量 AST 靜態檢查測試。
+
 ## v1.1.46 (2026-12-05)
 
 - 重構「每日執行統計」頁面（`DailyReportTab`）為響應式多帳號卡片看板並新增持久化檔案庫 `AccountProfileStore`（`configs/AccountProfiles.json`）：每張卡片呈現帳號區服與執行狀態、遊戲內暱稱與聯覺等級、特徵碼（一鍵複製）、即時結晶波片與回滿倒數（依執行採集按 6 分鐘/點即時推算，國服另可選填庫街區 `token` 線上同步含電台進度與遊園狀態）、每日活躍獎勵領取狀態、戰歌重奏剩餘次數（`X/3`）、週度遊園狀態、當日副本刷取紀錄，以及可展開的「當日明細 / 30 天歷史」抽屜面板。
