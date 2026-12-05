@@ -2,6 +2,12 @@
 
 Release history starts at v3.0.0.
 
+## v1.1.55 (2026-12-05)
+
+- Fixed the Qt UI falling back to English by default: bundled valid `.qm` Qt catalogs (`zh_CN`, `zh_TW`, `ja_JP`, `ko_KR`, `es_ES`) under `i18n/qt/`, added `src/ui_i18n_patch.py` to default unconfigured UI language to `zh_CN` and load disk `.qm` catalogs instead of broken `:/i18n` resource offsets, defaulted `config['locale'] = 'zh_CN'`, routed `CharacterCodeTab.tr` through `translate_ui()`, and synced & compiled missing UI translations across all five `ok.po`/`ok.mo` catalogs (covering `Basic Options`, domain auto-latest switches, Routine/Flow configs, and `MultiAccountConfigTab`).
+- Fixed `FarmEchoTask.farm_and_claim` exiting with `Boss claim dialog did not open` after transient out-of-combat breaks (e.g. `千傀重楼` phase transitions): `walk_find_echo` now skips phantom `F` presses when combat resumes, and `_open_boss_claim_dialog()` detects active combat before claim and resumes `combat_once()` cleanly instead of waiting 21s and leaving the domain.
+- Guarded `BaseChar.click_liberation()` and `BaseCombatTask.combat_once()` against unbounded retry loops in imported custom character scripts (such as legacy `Aemeath` workshop rotations spinning `while not send_lib2: self.click_liberation()`): runs `check_combat()` after `1.5s` of consecutive failures and aborts the stuck turn (`StuckCharTurnException`) to switch characters after `8.0s`.
+
 ## v1.1.54 (2026-12-05)
 
 - Hardened Weekly/Boss reward claiming (`FarmEchoTask._open_boss_claim_dialog`) after log review revealed repeated `Boss claim dialog did not open` retries: extended post-combat treasure wait (`8s`), added safe camera re-centering when `treasure_icon` is off-view, separated strict `find_f_with_claim_text` stopping from overlapped-echo `find_f_with_text` fallback, and added a second walk-and-press-F recovery attempt before exiting the domain.

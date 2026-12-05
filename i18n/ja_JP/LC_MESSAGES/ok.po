@@ -21,9 +21,7 @@ msgstr "ホットキーエラー！ホットキーの設定が正しいか確認
 msgid "Can not switch to levitator please ensure you have equipped echos!"
 msgstr "レビテートツールに切り替えられません。音骸を装備していることを確認してください！"
 
-msgid ""
-"(1-6) Important, Choose which level to farm, lower levels might not produce "
-"a echo"
+msgid "(1-6) Important, Choose which level to farm, lower levels might not produce a echo"
 msgstr "(1-6) 重要、周回するレベルを選択してください。低レベルでは音骸がドロップしない場合があります。"
 
 msgid "Boss1"
@@ -68,9 +66,7 @@ msgstr "共鳴解放キー (デフォルトr)"
 msgid "Auto Target"
 msgstr "自動ターゲット"
 
-msgid ""
-"Turn off to enable auto combat only when manually target enemy using middle "
-"click"
+msgid "Turn off to enable auto combat only when manually target enemy using middle click"
 msgstr "オフにすると、マウスの中ボタンで手動で敵をターゲットした時のみ自動戦闘が有効になります"
 
 msgid "Repeat Farm Count"
@@ -199,12 +195,10 @@ msgstr "月パス設定"
 msgid "Monthly Card Time"
 msgstr "月パス時間"
 
-msgid ""
-"Your computer's local time when the monthly card will popup, hour in (1-24)"
+msgid "Your computer's local time when the monthly card will popup, hour in (1-24)"
 msgstr "月パスのポップアップが表示されるPCのローカル時間 (1-24時)"
 
-msgid ""
-"must be in game world and in teams, please check you game resolution is 16:9"
+msgid "must be in game world and in teams, please check you game resolution is 16:9"
 msgstr "フィールドのチーム内にいる必要があります。ゲーム解像度が16:9であることを確認してください。"
 
 msgid "Capture Frame Count"
@@ -249,9 +243,7 @@ msgstr "いいえ"
 msgid "True"
 msgstr "はい"
 
-msgid ""
-"Can't load game hotkey, please equip echos for all characters and use A-Z as"
-" hotkeys for skills, detected key:{}"
+msgid "Can't load game hotkey, please equip echos for all characters and use A-Z as hotkeys for skills, detected key:{}"
 msgstr "ゲームのホットキーを読み込めません。全キャラクターに音骸を装備し、スキルにA-Zのキーを割り当ててください。検出されたキー：{}"
 
 msgid "Tool Key"
@@ -323,9 +315,7 @@ msgstr "ローレライ"
 msgid "click f2 to open the book"
 msgstr "F2でガイドブックを開く"
 
-msgid ""
-"Check configs to keep, click start in game world, must be in a 16:9 screen "
-"ratio"
+msgid "Check configs to keep, click start in game world, must be in a 16:9 screen ratio"
 msgstr "保持する設定にチェックを入れ、フィールドで開始してください。16:9の画面比率である必要があります。"
 
 msgid "Boss"
@@ -448,18 +438,11 @@ msgstr "音骸データドック自動合成"
 msgid "Data Merge Completed!"
 msgstr "データドック合成完了！"
 
-msgid ""
-"Auto combat error: Make sure you're equipping echos and turn off effect that"
-" changes the game color, (Game Gammar/Nvidia AMD Game Filter), turn off "
-"Motion Blur in game video options"
-msgstr ""
-"自動戦闘エラー：音骸を装備し、モーションブラーをオフ、ゲームをデフォルトの明るさ設定にし、ゲームの色を変更する設定（ナイトモード、グラフィックカードのフィルター等）を全てオフにしてください。"
+msgid "Auto combat error: Make sure you're equipping echos and turn off effect that changes the game color, (Game Gammar/Nvidia AMD Game Filter), turn off Motion Blur in game video options"
+msgstr "自動戦闘エラー：音骸を装備し、モーションブラーをオフ、ゲームをデフォルトの明るさ設定にし、ゲームの色を変更する設定（ナイトモード、グラフィックカードのフィルター等）を全てオフにしてください。"
 
-msgid ""
-"Auto combat error: Make sure to turn off effect that changes the game color,"
-" (Game Gammar/Nvidia AMD Game Filter/HDR)"
-msgstr ""
-"自動戦闘エラー：ゲームをデフォルトの明るさ設定にし、ゲームの色を変更する設定（ナイトモード、グラフィックカードのフィルター、HDR等）を全てオフにしてください。"
+msgid "Auto combat error: Make sure to turn off effect that changes the game color, (Game Gammar/Nvidia AMD Game Filter/HDR)"
+msgstr "自動戦闘エラー：ゲームをデフォルトの明るさ設定にし、ゲームの色を変更する設定（ナイトモード、グラフィックカードのフィルター、HDR等）を全てオフにしてください。"
 
 msgid "Auto Login"
 msgstr "自動ログイン"
@@ -491,9 +474,7 @@ msgstr "デイリータスク"
 msgid "Dreamless"
 msgstr "無妄者"
 
-msgid ""
-"Farms the selected Tacet Suppression, until no stamina. Must be able to "
-"teleport (F2)."
+msgid "Farms the selected Tacet Suppression, until no stamina. Must be able to teleport (F2)."
 msgstr "選択した無音区を結晶波長板がなくなるまで周回します。テレポート(F2)可能である必要があります。"
 
 msgid "Login, claim monthly card, farm echo, and claim daily reward"
@@ -541,9 +522,7 @@ msgstr "戦闘後に音骸を自動収集"
 msgid "Farm Map with Star Path"
 msgstr "スターパスでマップを周回"
 
-msgid ""
-"Farm world map with a marked path of stars (diamond as the starting point), "
-"start in the map screen"
+msgid "Farm world map with a marked path of stars (diamond as the starting point), start in the map screen"
 msgstr "星マークでマークされたルートを周回します（菱形が開始地点）。マップ画面から開始してください。"
 
 msgid "Stars"
@@ -567,8 +546,7 @@ msgstr "戦闘待機時間(秒)"
 msgid "Simulation Challenge"
 msgstr "シミュレーション挑戦"
 
-msgid ""
-"Farms the selected Simulation Challenge. Must be able to teleport (F2)."
+msgid "Farms the selected Simulation Challenge. Must be able to teleport (F2)."
 msgstr "選択したシミュレーション挑戦を周回します。「黎明の塔-剣闘士の肖像」にテレポート可能である必要があります。"
 
 msgid "Material Selection"
@@ -601,8 +579,7 @@ msgstr "F2リスト内の凝素領域の番号"
 msgid "not enough stamina"
 msgstr "結晶波長板が不足しています"
 
-msgid ""
-"Click skill failed, check if the keybinding is correct in Monster-ww settings!"
+msgid "Click skill failed, check if the keybinding is correct in Monster-ww settings!"
 msgstr "スキル発動に失敗しました。Monster-wwの設定でキー割り当てが正しいか確認してください！"
 
 msgid "Change Time to Night"
@@ -767,9 +744,7 @@ msgstr "選択アカウントを確認しました: {account}"
 msgid "Account display does not match, retrying ({attempt}/{max_retries})"
 msgstr "表示中のアカウントが一致しません。再試行中 ({attempt}/{max_retries})"
 
-msgid ""
-"Account selection failed after {max_retries} retries; {account} is still not"
-" displayed. Continuing login attempt"
+msgid "Account selection failed after {max_retries} retries; {account} is still not displayed. Continuing login attempt"
 msgstr "アカウント選択に {max_retries} 回失敗しました。{account} がまだ表示されていません。ログインを続行します"
 
 msgid "Failed to switch account"
@@ -893,14 +868,10 @@ msgstr "カスタムコードをリセット"
 msgid "Reset this character to built in code and remove the custom code?"
 msgstr "このキャラクターを内蔵コードに戻し、カスタムコードを削除しますか？"
 
-msgid ""
-"Custom code matches built in code. Removed custom code and switched to built"
-" in."
+msgid "Custom code matches built in code. Removed custom code and switched to built in."
 msgstr "カスタムコードは内蔵コードと同じです。カスタムコードを削除し、内蔵に切り替えました。"
 
-msgid ""
-"Custom code matches built in code. Removed custom code, switched to built "
-"in, and reloaded loaded characters."
+msgid "Custom code matches built in code. Removed custom code, switched to built in, and reloaded loaded characters."
 msgstr "カスタムコードは内蔵コードと同じです。削除し、内蔵に切り替え、読み込み済みキャラクターを再読み込みしました。"
 
 msgid "Custom code reset to built in code."
@@ -918,20 +889,14 @@ msgstr "実装したい内容:"
 msgid "Please modify the full {class_name} character automation code above."
 msgstr "上記の {class_name} キャラクター自動化コード全体を修正してください。"
 
-msgid ""
-"Return only the complete modified Python code for the whole file, not a "
-"patch and not an explanation."
+msgid "Return only the complete modified Python code for the whole file, not a patch and not an explanation."
 msgstr "パッチや説明ではなく、ファイル全体の完全な修正済み Python コードのみを返してください。"
 
-msgid ""
-"Keep the class name as {class_name}. Preserve imports that are still needed."
+msgid "Keep the class name as {class_name}. Preserve imports that are still needed."
 msgstr "クラス名は {class_name} のままにしてください。必要な import は残してください。"
 
-msgid ""
-"Use this BaseChar reference while reasoning about helper methods, task APIs,"
-" state, switching, cooldowns, and combat flow:"
-msgstr ""
-"ヘルパーメソッド、タスク API、状態、切り替え、クールダウン、戦闘フローを検討する際は、この BaseChar リファレンスを使用してください:"
+msgid "Use this BaseChar reference while reasoning about helper methods, task APIs, state, switching, cooldowns, and combat flow:"
+msgstr "ヘルパーメソッド、タスク API、状態、切り替え、クールダウン、戦闘フローを検討する際は、この BaseChar リファレンスを使用してください:"
 
 msgid "Rover: Spectro"
 msgstr "漂泊者・回折"
@@ -1104,9 +1069,7 @@ msgstr "タスクが停止するまでガーデン操作を検出してクリッ
 msgid "Check Weekly Garden"
 msgstr "ウィークリーガーデンを確認"
 
-msgid ""
-"After claiming daily rewards, check weekly Garden progress and run Garden "
-"Task if 6000 points has not been reached."
+msgid "After claiming daily rewards, check weekly Garden progress and run Garden Task if 6000 points has not been reached."
 msgstr "デイリー報酬の受取後、ウィークリーガーデンの進捗を確認し、6000ポイント未達ならガーデンタスクを実行します。"
 
 msgid "Guidebook Key"
@@ -1121,9 +1084,7 @@ msgstr "秧秧・玄翎"
 msgid "Merge Discarded Echoes"
 msgstr "破棄済み音骸を融合"
 
-msgid ""
-"Must have 1000 discarded Echo to Run, Merge discarded Echoes in full "
-"batches of 100."
+msgid "Must have 1000 discarded Echo to Run, Merge discarded Echoes in full batches of 100."
 msgstr "実行には破棄済み音骸が1000個必要です。破棄済み音骸を100個単位で融合します。"
 
 msgid "Bag Key"
@@ -1408,19 +1369,14 @@ msgstr "特異悪夢"
 msgid "Which Special Nightmare to Teleport"
 msgstr "テレポートする特異悪夢"
 
-
 msgid "Failed to read game assets quality config. Starting with HD assets."
 msgstr "ゲームアセットの品質設定を読み取れませんでした。HDアセットで起動します。"
 
 msgid "Tacet Elimination"
 msgstr "無音消去"
 
-msgid ""
-"Start on the current event screen. Complete prerequisite stages, then play "
-"Final Elimination for the highest possible score until turns run out."
-msgstr ""
-"現在のイベント画面から開始します。前提ステージをクリアした後、終局消去に1回挑戦し、残りターンがなくなるまで最高得点を目指します。ゲームを最前面にしてください。"
-
+msgid "Start on the current event screen. Complete prerequisite stages, then play Final Elimination for the highest possible score until turns run out."
+msgstr "現在のイベント画面から開始します。前提ステージをクリアした後、終局消去に1回挑戦し、残りターンがなくなるまで最高得点を目指します。ゲームを最前面にしてください。"
 
 msgid "Roccia C6"
 msgstr "ロココ 6凸（メインアタッカー）"
@@ -1428,10 +1384,8 @@ msgstr "ロココ 6凸（メインアタッカー）"
 msgid "Export Selected"
 msgstr "選択したチームをエクスポート"
 
-
 msgid "Export Current"
 msgstr "現在のチームをエクスポート"
-
 
 msgid "No current team detected."
 msgstr "現在のチームを検出できませんでした。"
@@ -1587,8 +1541,7 @@ msgid "Start after filtering Echoes on the bag's Echo screen!"
 msgstr "バッグの音骸画面で絞り込んでから開始してください！"
 
 #, python-brace-format
-msgid ""
-"No more Echoes to modify. Finished! Enhanced: {total}, matching: {matching}"
+msgid "No more Echoes to modify. Finished! Enhanced: {total}, matching: {matching}"
 msgstr "変更できる音骸がありません。完了！強化: {total}、条件一致: {matching}"
 
 msgid "Cannot find the current main stat!"
@@ -1654,9 +1607,7 @@ msgid "\"self.stamina_once\" must be override"
 msgstr "self.stamina_once をオーバーライドする必要があります"
 
 #, python-brace-format
-msgid ""
-"farm_domain: exceeded recovery retries ({max_recovery_retries}), stop "
-"farming"
+msgid "farm_domain: exceeded recovery retries ({max_recovery_retries}), stop farming"
 msgstr "素材周回: 復帰の再試行上限（{max_recovery_retries}）を超えたため、停止します"
 
 msgid "farm_in_domain: death recovered, exiting domain"
@@ -1684,8 +1635,7 @@ msgid "Matching Echo found; task paused"
 msgstr "条件に合う音骸が見つかったため、タスクを一時停止しました"
 
 #, python-brace-format
-msgid ""
-"No more Echoes to enhance. Finished! Enhanced: {total}, matching: {matching}"
+msgid "No more Echoes to enhance. Finished! Enhanced: {total}, matching: {matching}"
 msgstr "強化できる音骸がありません。完了！強化: {total}、条件一致: {matching}"
 
 #, python-brace-format
@@ -1693,9 +1643,7 @@ msgid "ocr values: {texts}"
 msgstr "OCR 認識結果: {texts}"
 
 #, python-brace-format
-msgid ""
-"Cannot obtain both CRIT stats ({missing_crit} missing, {remaining_slots} "
-"slots left); discarding"
+msgid "Cannot obtain both CRIT stats ({missing_crit} missing, {remaining_slots} slots left); discarding"
 msgstr "クリティカル2種を揃えられません（不足: {missing_crit}、残り枠: {remaining_slots}）。破棄します"
 
 #, python-brace-format
@@ -1802,8 +1750,7 @@ msgid "Unknown Teleport to Boss config: {teleport_to_boss}"
 msgstr "不明なボス転送設定: {teleport_to_boss}"
 
 #, python-brace-format
-msgid ""
-"farm 4c: exceeded recovery retries ({max_recovery_retries}), stop farming"
+msgid "farm 4c: exceeded recovery retries ({max_recovery_retries}), stop farming"
 msgstr "コスト4音骸周回: 復帰の再試行上限（{max_recovery_retries}）を超えたため、停止します"
 
 msgid "Farm failed after walking into boss combat, teleporting again"
@@ -2027,12 +1974,10 @@ msgstr "ゲームウィンドウをアクティブにできないため、盤面
 msgid "No unlocked Final Elimination stage found"
 msgstr "解放済みの最終消去ステージが見つかりません"
 
-msgid ""
-"Some stages are still locked; cannot confirm all prerequisites are complete"
+msgid "Some stages are still locked; cannot confirm all prerequisites are complete"
 msgstr "未解放のステージがあるため、前提ステージの完了を確認できません"
 
-msgid ""
-"Stage list did not reach Final Elimination; check dragging or recognition"
+msgid "Stage list did not reach Final Elimination; check dragging or recognition"
 msgstr "最終消去まで一覧を移動できませんでした。ドラッグや認識を確認してください"
 
 msgid "Result screen exit button not found"
@@ -2041,16 +1986,13 @@ msgstr "リザルト画面の退出ボタンが見つかりません"
 msgid "Stage retry limit exceeded"
 msgstr "ステージの再試行回数上限を超えました"
 
-msgid ""
-"Final Elimination finished naturally; restart the task to continue scoring"
+msgid "Final Elimination finished naturally; restart the task to continue scoring"
 msgstr "最終消去が終了しました。スコア更新を続けるにはタスクを再実行してください"
 
 msgid "Cannot confirm stage completion status"
 msgstr "ステージの完了状態を確認できません"
 
-msgid ""
-"Prerequisite scan complete; starting Final Elimination for score, even with "
-"an existing record"
+msgid "Prerequisite scan complete; starting Final Elimination for score, even with an existing record"
 msgstr "前提ステージの確認完了。記録があっても最終消去でスコア更新に挑戦します"
 
 msgid "Game window lost focus; dragging stopped"
@@ -2069,8 +2011,7 @@ msgid "farm_tacet: death recovered, re-enter from F2 book"
 msgstr "無音区周回: 復活したため、F2 のガイドブックから入り直します"
 
 #, python-brace-format
-msgid ""
-"farm_tacet: exceeded recovery retries ({max_recovery_retries}), stop farming"
+msgid "farm_tacet: exceeded recovery retries ({max_recovery_retries}), stop farming"
 msgstr "無音区周回: 復帰の再試行上限（{max_recovery_retries}）を超えたため、停止します"
 
 #, python-brace-format
@@ -2087,9 +2028,7 @@ msgstr "accounts はアカウントのリストである必要があります。
 msgid "Account configuration must be an object."
 msgstr "アカウント設定はオブジェクトである必要があります。"
 
-msgid ""
-"Use the login list text with all * removed as the account ID; it must not be"
-" empty or have leading or trailing spaces."
+msgid "Use the login list text with all * removed as the account ID; it must not be empty or have leading or trailing spaces."
 msgstr "ログイン一覧の文字列から * をすべて除いたものをIDにしてください。空欄や前後の空白は使用できません。"
 
 #, python-brace-format
@@ -2107,9 +2046,7 @@ msgstr "アカウント {account} のタスク欄がありません。タスク�
 msgid "Task reference must contain module and class."
 msgstr "タスク参照には module と class が必要です。"
 
-msgid ""
-"Multi-account configuration cannot select itself or the legacy multi-account"
-" task."
+msgid "Multi-account configuration cannot select itself or the legacy multi-account task."
 msgstr "複数アカウント設定では、自身や旧複数アカウントタスクを選択できません。"
 
 #, python-brace-format
@@ -2138,8 +2075,7 @@ msgstr "実行するアカウントがないため、複数アカウントのデ
 msgid "Wuthering Waves"
 msgstr "鳴潮"
 
-#: src/task/MergeEchoTask.py src/task/EnhanceEchoTask.py
-#: src/task/ChangeEchoTask.py
+#: src/task/MergeEchoTask.py src/task/EnhanceEchoTask.py src/task/ChangeEchoTask.py
 msgid "Echo Management"
 msgstr "音骸管理"
 
@@ -2147,10 +2083,7 @@ msgstr "音骸管理"
 msgid "Multi-account"
 msgstr "複数アカウント"
 
-#: src/task/DailyTask.py src/task/FarmEchoTask.py src/task/ForgeryTask.py
-#: src/task/GardenTask.py src/task/NightmareNestTask.py
-#: src/task/SimulationTask.py src/task/TacetEliminationTask.py
-#: src/task/TacetTask.py
+#: src/task/DailyTask.py src/task/FarmEchoTask.py src/task/ForgeryTask.py src/task/GardenTask.py src/task/NightmareNestTask.py src/task/SimulationTask.py src/task/TacetEliminationTask.py src/task/TacetTask.py
 msgid "Daily Activities"
 msgstr "デイリー・イベント"
 
@@ -2166,9 +2099,7 @@ msgstr "アカウントを設定"
 msgid "Save and Close"
 msgstr "保存して閉じる"
 
-msgid ""
-"Configure tasks separately for each account. When disabled, run the original"
-" multi-account daily task."
+msgid "Configure tasks separately for each account. When disabled, run the original multi-account daily task."
 msgstr "アカウントごとにタスクを設定します。無効の場合は従来の複数アカウントデイリータスクを実行します。"
 
 msgid "Edit account order, enabled accounts, tasks and task settings."
@@ -2177,3 +2108,150 @@ msgstr "アカウントの順序、有効状態、実行タスクとタスク設
 #: src/task/DailyTask.py
 msgid "Cultivation Target requires Simplified Chinese; farming Tacet Suppression instead."
 msgstr "育成目標は簡体字中国語のみ対応しています。代わりに無音区を周回します。"
+
+msgid "Enable Click Jitter"
+msgstr "クリック座標の微揺れを有効化"
+
+msgid "Click Jitter Radius (px)"
+msgstr "クリック揺れ半径（ピクセル）"
+
+msgid "Enable Humanized Timing"
+msgstr "人間らしい入力タイミングを有効化"
+
+msgid "Exit Realm on Death"
+msgstr "秘境内で戦闘不能時は先に退出"
+
+msgid "Fallback Domain Region If Not Found"
+msgstr "対象地域の秘境が見つからない場合は自動フォールバック"
+
+msgid "Game Server"
+msgstr "ゲームサーバー"
+
+msgid "CN Client Path"
+msgstr "中国版クライアントパス"
+
+msgid "Global Client Path"
+msgstr "グローバル版クライアントパス"
+
+msgid "Close Extra Wuthering Waves Clients"
+msgstr "起動前に余分な鳴潮クライアントを閉じる"
+
+msgid "Auto Accelerate Global Server with AK"
+msgstr "グローバル版で AK 自動加速を使用"
+
+msgid "AK Accelerator Path"
+msgstr "AK アクセラレーターパス"
+
+msgid "Tacet Suppression Selection"
+msgstr "無音区選択"
+
+msgid "Auto Select Latest Tacet"
+msgstr "最新の無音区を自動選択"
+
+msgid "Forgery Region"
+msgstr "凝素領域の地域"
+
+msgid "Weapon Type"
+msgstr "武器素材タイプ"
+
+msgid "Auto Select Latest Forgery"
+msgstr "最新の凝素領域を自動選択"
+
+msgid "Region Selection"
+msgstr "地域選択"
+
+msgid "Auto Select Latest Simulation"
+msgstr "最新の仮想訓練を自動選択"
+
+msgid "Use Echo Box for Daily Echo"
+msgstr "音骸ボックスでデイリー音骸を達成"
+
+msgid "When needed, use an Echo box from the Bag to obtain an Echo and complete daily activities."
+msgstr "必要時にバッグから音骸ボックスを開き、音骸を1つ獲得してデイリー活躍度を補います。"
+
+msgid "BOSS"
+msgstr "討伐対象"
+
+msgid "Weekly Boss Selection"
+msgstr "戦歌の重奏選択"
+
+msgid "Auto Select Latest Weekly Boss"
+msgstr "最新の戦歌の重奏を自動選択"
+
+msgid "Auto Select Latest Domain"
+msgstr "最新の秘境を自動選択"
+
+msgid "Routine Plan"
+msgstr "ルーティン計画"
+
+msgid "Configure Routine Plans"
+msgstr "ルーティン計画を設定"
+
+msgid "Custom Flow"
+msgstr "カスタムフロー"
+
+msgid "Configure Custom Flows"
+msgstr "カスタムフローを設定"
+
+msgid "Diagnostics"
+msgstr "診断ツール"
+
+msgid "Info"
+msgstr "情報"
+
+msgid "Value"
+msgstr "値"
+
+msgid "Running"
+msgstr "実行中"
+
+msgid "Time Elapsed"
+msgstr "経過時間"
+
+msgid "Scene"
+msgstr "シーン"
+
+msgid "Difficulty"
+msgstr "難易度"
+
+msgid "Refresh"
+msgstr "更新"
+
+msgid "Delete"
+msgstr "削除"
+
+msgid "Saved"
+msgstr "保存済み"
+
+msgid "All Characters"
+msgstr "すべてのキャラクター"
+
+msgid "Character:"
+msgstr "キャラクター:"
+
+msgid "Fetch Team Codes"
+msgstr "チームコードを取得"
+
+msgid "Delete Saved Variants"
+msgstr "保存済みバリアントを削除"
+
+msgid "Delete Checked"
+msgstr "選択項目を削除"
+
+msgid "Search by team, character, author or description..."
+msgstr "チーム、キャラクター、作成者、説明で検索..."
+
+msgid "Fetch the newest shared codes from the upstream workshop"
+msgstr "上流ワークショップから最新の共有コードを取得"
+
+msgid "No shared code matches the search criteria."
+msgstr "検索条件に一致する共有コードがありません。"
+
+msgid "Saved code variants for this team; pick one to switch instantly"
+msgstr "このチームの保存済みコード一覧。選択すると即座に切り替わります"
+
+msgid "Delete unused saved variants of this team"
+msgstr "このチームの未使用の保存済みバリアントを削除"
+
+msgid "Pull this team's builds from the offline workshop into saved variants"
+msgstr "オフラインワークショップからこのチームの構成を保存済みバリアントへ取得"

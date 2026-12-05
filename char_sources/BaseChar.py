@@ -10,6 +10,13 @@ from src import text_white_color  # noqa
 
 SKILL_TIME_OUT = 15
 RESONANCE_STILL_READY_TIME_OUT = 2  # stop pressing E once it has stayed ready this long after the first press
+LIBERATION_FAIL_COMBAT_CHECK_AFTER = 1.5
+LIBERATION_FAIL_ABORT_TIMEOUT = 8.0
+
+
+class StuckCharTurnException(Exception):
+    """角色在单回合内陷入无进展循环，需要强制结束当前回合。"""
+    pass
 
 
 class CharType(StrEnum):
@@ -93,6 +100,8 @@ class BaseChar:
         self._liberation_available = False
         self._resonance_available = False
         self._echo_available = False
+        self._lib_fail_streak_start = 0.0
+        self._lib_fail_last = 0.0
         self.full_ring_area = 0
         self.last_perform = 0
         self.current_con = 0
@@ -226,6 +235,8 @@ class BaseChar:
         intact so timing/logging behavior remains consistent.
         """
         self.last_perform = time.time()
+        self._lib_fail_streak_start = 0.0
+        self._lib_fail_last = 0.0
         self.do_perform()
         self.logger.debug(f'set current char false {self.index}')
 
@@ -600,6 +611,25 @@ class BaseChar:
         self._liberation_available = False
         self._echo_available = False
         self._resonance_available = False
+        self._lib_fail_streak_start = 0.0
+        self._lib_fail_last = 0.0
+
+    def _reset_liberation_fail_streak(self):
+        self._lib_fail_streak_start = 0.0
+        self._lib_fail_last = 0.0
+
+    def _record_liberation_failure(self):
+        now = time.monotonic()
+        if self._lib_fail_streak_start <= 0 or (now - self._lib_fail_last) > 0.6:
+            self._lib_fail_streak_start = now
+        self._lib_fail_last = now
+        elapsed = now - self._lib_fail_streak_start
+        if elapsed >= LIBERATION_FAIL_COMBAT_CHECK_AFTER and hasattr(self.task, 'check_combat'):
+            self.check_combat()
+        if elapsed >= LIBERATION_FAIL_ABORT_TIMEOUT:
+            self._reset_liberation_fail_streak()
+            self.logger.warning(f'{self.__class__.__name__}: click_liberation stuck retry loop for {elapsed:.1f}s, aborting turn')
+            raise StuckCharTurnException('click_liberation stuck retry loop')
 
     def click_liberation(self, con_less_than=-1, send_click=False, wait_if_cd_ready=0.1,
                          animation_min_duration=0, click_f=True):
@@ -647,6 +677,7 @@ class BaseChar:
                 else:
                     self.task.in_liberation = False
                     self.logger.error(f'clicked liberation but no effect')
+                    self._record_liberation_failure()
                     return False
             else:
                 start = time.time()
@@ -656,6 +687,7 @@ class BaseChar:
                         self.task.in_liberation = True
                         self.logger.debug(f'not in_team successfully casted liberation')
                 if not self.task.in_liberation:
+                    self._record_liberation_failure()
                     return False
         start = time.time()
         last_f_click = 0
@@ -680,6 +712,7 @@ class BaseChar:
         self.task.in_liberation = False
         self._liberation_available = False
         if clicked:
+            self._reset_liberation_fail_streak()
             self.logger.info(f'click_liberation end {duration}')
         return clicked
 

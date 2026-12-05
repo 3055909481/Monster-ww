@@ -2,6 +2,12 @@
 
 버전 기록은 v3.0.0부터 시작합니다.
 
+## v1.1.55 (2026-12-05)
+
+- UI가 기본 영어로 표시되던 문제와 미번역 문자열을 수정했습니다: `i18n/qt/`에 정상 Qt `.qm` 카탈로그를 내장하고 `src/ui_i18n_patch.py`로 미설정 기본 언어를 `zh_CN`으로 지정하며 손상된 `:/i18n` 리소스 대신 디스크 `.qm`을 로드하도록 개선했습니다. 또한 `CharacterCodeTab.tr()`을 `translate_ui()`로 연결하고 5개 언어 `ok.po`/`ok.mo`를 보완·컴파일했습니다.
+- 보스 페이즈 전환 등 일시적 비전투 판정 후 `FarmEchoTask.farm_and_claim`이 21초 대기 끝에 `Boss claim dialog did not open`으로 퇴장하던 문제를 수정했습니다: 전투 재개 시 `walk_find_echo`가 헛 F 키를 누르지 않도록 하고 `_open_boss_claim_dialog()`가 전투 중임을 감지하면 즉시 `combat_once()`로 복귀합니다.
+- 기존에 가져온 구형 워크숍 캐릭터 스크립트의 무제한 `click_liberation()` 루프를 방지하기 위해 `BaseChar.click_liberation()`과 `BaseCombatTask.combat_once()`에 보호 장치를 추가했습니다(`1.5s` 연속 실패 시 `check_combat()`, `8.0s` 초과 시 `StuckCharTurnException`으로 턴 중단 및 캐릭터 교체).
+
 ## v1.1.54 (2026-12-05)
 
 - 전가의 중주 및 강적 토벌 보상 창 열기 로직(`FarmEchoTask._open_boss_claim_dialog`)을 보강해 `Boss claim dialog did not open` 반복 실패를 줄였습니다: 전투 후 보물 아이콘 대기를 8초로 늘리고 미탐지 시 카메라 중앙 재탐색, 수령 텍스트 우선 정지 조건, 재접근 후 F 키 재시도를 추가했습니다.

@@ -21,9 +21,7 @@ msgstr "단축키 오류! 단축키 설정이 올바른지 확인해주세요!"
 msgid "Can not switch to levitator please ensure you have equipped echos!"
 msgstr "레비테이터로 전환할 수 없습니다. 에코를 장착했는지 확인하세요!"
 
-msgid ""
-"(1-6) Important, Choose which level to farm, lower levels might not produce "
-"a echo"
+msgid "(1-6) Important, Choose which level to farm, lower levels might not produce a echo"
 msgstr "(1-6) 중요: 파밍할 레벨을 선택하세요. 낮은 레벨에서는 에코가 나오지 않을 수 있습니다."
 
 msgid "Boss1"
@@ -68,9 +66,7 @@ msgstr "공명 해방 키 (기본 r)"
 msgid "Auto Target"
 msgstr "자동 타겟팅"
 
-msgid ""
-"Turn off to enable auto combat only when manually target enemy using middle "
-"click"
+msgid "Turn off to enable auto combat only when manually target enemy using middle click"
 msgstr "끄면 마우스 휠 클릭으로 적을 수동 지정했을 때에만 자동 전투가 작동합니다"
 
 msgid "Repeat Farm Count"
@@ -199,12 +195,10 @@ msgstr "월정액 카드 설정"
 msgid "Monthly Card Time"
 msgstr "월정액 시간"
 
-msgid ""
-"Your computer's local time when the monthly card will popup, hour in (1-24)"
+msgid "Your computer's local time when the monthly card will popup, hour in (1-24)"
 msgstr "월정액 팝업이 표시될 현지 시간 (1~24시)"
 
-msgid ""
-"must be in game world and in teams, please check you game resolution is 16:9"
+msgid "must be in game world and in teams, please check you game resolution is 16:9"
 msgstr "게임 월드의 팀 상태여야 합니다. 게임 해상도가 16:9인지 확인하세요"
 
 msgid "Capture Frame Count"
@@ -249,9 +243,7 @@ msgstr "아니요"
 msgid "True"
 msgstr "예"
 
-msgid ""
-"Can't load game hotkey, please equip echos for all characters and use A-Z as"
-" hotkeys for skills, detected key:{}"
+msgid "Can't load game hotkey, please equip echos for all characters and use A-Z as hotkeys for skills, detected key:{}"
 msgstr "게임 단축키를 불러올 수 없습니다. 모든 캐릭터에 에코를 장착하고 스킬 단축키를 A-Z로 설정하세요. 감지된 키: {}"
 
 msgid "Tool Key"
@@ -323,9 +315,7 @@ msgstr "로렐라이"
 msgid "click f2 to open the book"
 msgstr "F2를 눌러 도감을 여세요"
 
-msgid ""
-"Check configs to keep, click start in game world, must be in a 16:9 screen "
-"ratio"
+msgid "Check configs to keep, click start in game world, must be in a 16:9 screen ratio"
 msgstr "유지할 설정을 확인한 뒤 게임 월드에서 시작을 클릭하세요. 화면 비율은 16:9여야 합니다"
 
 msgid "Boss"
@@ -448,17 +438,10 @@ msgstr "자동 에코 데이터 합성"
 msgid "Data Merge Completed!"
 msgstr "데이터 합성 완료!"
 
-msgid ""
-"Auto combat error: Make sure you're equipping echos and turn off effect that"
-" changes the game color, (Game Gammar/Nvidia AMD Game Filter), turn off "
-"Motion Blur in game video options"
-msgstr ""
-"자동 전투 오류: 에코를 장착하고 게임 색상을 바꾸는 효과(게임 감마/NVIDIA/AMD 게임 필터)를 끄고, 비디오 옵션에서 모션 "
-"블러를 꺼주세요."
+msgid "Auto combat error: Make sure you're equipping echos and turn off effect that changes the game color, (Game Gammar/Nvidia AMD Game Filter), turn off Motion Blur in game video options"
+msgstr "자동 전투 오류: 에코를 장착하고 게임 색상을 바꾸는 효과(게임 감마/NVIDIA/AMD 게임 필터)를 끄고, 비디오 옵션에서 모션 블러를 꺼주세요."
 
-msgid ""
-"Auto combat error: Make sure to turn off effect that changes the game color,"
-" (Game Gammar/Nvidia AMD Game Filter/HDR)"
+msgid "Auto combat error: Make sure to turn off effect that changes the game color, (Game Gammar/Nvidia AMD Game Filter/HDR)"
 msgstr "자동 전투 오류: 게임 색상을 바꾸는 효과(게임 감마/NVIDIA/AMD 게임 필터/HDR)를 꺼주세요."
 
 msgid "Auto Login"
@@ -491,9 +474,7 @@ msgstr "일일 임무"
 msgid "Dreamless"
 msgstr "무망자"
 
-msgid ""
-"Farms the selected Tacet Suppression, until no stamina. Must be able to "
-"teleport (F2)."
+msgid "Farms the selected Tacet Suppression, until no stamina. Must be able to teleport (F2)."
 msgstr "선택한 무음구역을 스태미나가 소진될 때까지 파밍합니다. 텔레포트(F2)가 가능해야 합니다."
 
 msgid "Login, claim monthly card, farm echo, and claim daily reward"
@@ -541,9 +522,7 @@ msgstr "전투 후 자동 에코 줍기"
 msgid "Farm Map with Star Path"
 msgstr "별 경로로 맵 파밍"
 
-msgid ""
-"Farm world map with a marked path of stars (diamond as the starting point), "
-"start in the map screen"
+msgid "Farm world map with a marked path of stars (diamond as the starting point), start in the map screen"
 msgstr "별로 표시한 경로를 따라 월드 맵을 파밍합니다. 시작점은 다이아몬드이며, 지도 화면에서 시작하세요."
 
 msgid "Stars"
@@ -567,8 +546,7 @@ msgstr "전투 대기 시간 (초)"
 msgid "Simulation Challenge"
 msgstr "시뮬레이션 영역"
 
-msgid ""
-"Farms the selected Simulation Challenge. Must be able to teleport (F2)."
+msgid "Farms the selected Simulation Challenge. Must be able to teleport (F2)."
 msgstr "선택한 시뮬레이션 영역을 파밍합니다. 텔레포트(F2)가 가능해야 합니다."
 
 msgid "Material Selection"
@@ -601,8 +579,7 @@ msgstr "F2 목록에서 몇 번째 응소의 영역인지."
 msgid "not enough stamina"
 msgstr "스태미나 부족"
 
-msgid ""
-"Click skill failed, check if the keybinding is correct in Monster-ww settings!"
+msgid "Click skill failed, check if the keybinding is correct in Monster-ww settings!"
 msgstr "스킬 사용 실패, Monster-ww 설정에서 키 바인딩이 올바른지 확인하세요!"
 
 msgid "Change Time to Night"
@@ -767,12 +744,8 @@ msgstr "선택한 계정 확인됨: {account}"
 msgid "Account display does not match, retrying ({attempt}/{max_retries})"
 msgstr "표시된 계정이 일치하지 않아 재시도 중 ({attempt}/{max_retries})"
 
-msgid ""
-"Account selection failed after {max_retries} retries; {account} is still not"
-" displayed. Continuing login attempt"
-msgstr ""
-"계정 선택이 {max_retries}회 재시도 후 실패했습니다. {account}이(가) 아직 표시되지 않습니다. 로그인을 계속 "
-"시도합니다"
+msgid "Account selection failed after {max_retries} retries; {account} is still not displayed. Continuing login attempt"
+msgstr "계정 선택이 {max_retries}회 재시도 후 실패했습니다. {account}이(가) 아직 표시되지 않습니다. 로그인을 계속 시도합니다"
 
 msgid "Failed to switch account"
 msgstr "계정 전환 실패"
@@ -895,14 +868,10 @@ msgstr "사용자 지정 코드 초기화"
 msgid "Reset this character to built in code and remove the custom code?"
 msgstr "이 캐릭터를 기본 제공 코드로 초기화하고 사용자 지정 코드를 제거하시겠습니까?"
 
-msgid ""
-"Custom code matches built in code. Removed custom code and switched to built"
-" in."
+msgid "Custom code matches built in code. Removed custom code and switched to built in."
 msgstr "사용자 지정 코드가 기본 제공 코드와 같습니다. 사용자 지정 코드를 제거하고 기본 제공으로 전환했습니다."
 
-msgid ""
-"Custom code matches built in code. Removed custom code, switched to built "
-"in, and reloaded loaded characters."
+msgid "Custom code matches built in code. Removed custom code, switched to built in, and reloaded loaded characters."
 msgstr "사용자 지정 코드가 기본 제공 코드와 같습니다. 제거하고 기본 제공으로 전환했으며, 로드된 캐릭터를 다시 불러왔습니다."
 
 msgid "Custom code reset to built in code."
@@ -920,18 +889,13 @@ msgstr "구현하고 싶은 내용:"
 msgid "Please modify the full {class_name} character automation code above."
 msgstr "위의 {class_name} 캐릭터 자동화 코드 전체를 수정해 주세요."
 
-msgid ""
-"Return only the complete modified Python code for the whole file, not a "
-"patch and not an explanation."
+msgid "Return only the complete modified Python code for the whole file, not a patch and not an explanation."
 msgstr "패치나 설명이 아닌, 파일 전체의 완전히 수정된 Python 코드만 반환해 주세요."
 
-msgid ""
-"Keep the class name as {class_name}. Preserve imports that are still needed."
+msgid "Keep the class name as {class_name}. Preserve imports that are still needed."
 msgstr "클래스 이름은 {class_name}로 유지하고, 아직 필요한 import는 보존해 주세요."
 
-msgid ""
-"Use this BaseChar reference while reasoning about helper methods, task APIs,"
-" state, switching, cooldowns, and combat flow:"
+msgid "Use this BaseChar reference while reasoning about helper methods, task APIs, state, switching, cooldowns, and combat flow:"
 msgstr "헬퍼 메서드, 태스크 API, 상태, 교체, 재사용 대기시간, 전투 흐름을 판단할 때 이 BaseChar 참고를 사용하세요:"
 
 msgid "Rover: Spectro"
@@ -1105,9 +1069,7 @@ msgstr "작업이 중지될 때까지 정원 동작을 감지하고 클릭합니
 msgid "Check Weekly Garden"
 msgstr "주간 정원 확인"
 
-msgid ""
-"After claiming daily rewards, check weekly Garden progress and run Garden "
-"Task if 6000 points has not been reached."
+msgid "After claiming daily rewards, check weekly Garden progress and run Garden Task if 6000 points has not been reached."
 msgstr "일일 보상을 수령한 뒤 주간 정원 진행도를 확인하고, 6000점에 도달하지 않았으면 정원 임무를 실행합니다."
 
 msgid "Guidebook Key"
@@ -1122,9 +1084,7 @@ msgstr "양양·현령"
 msgid "Merge Discarded Echoes"
 msgstr "폐기된 에코 합성"
 
-msgid ""
-"Must have 1000 discarded Echo to Run, Merge discarded Echoes in full "
-"batches of 100."
+msgid "Must have 1000 discarded Echo to Run, Merge discarded Echoes in full batches of 100."
 msgstr "실행하려면 폐기된 에코가 1000개 있어야 합니다. 폐기된 에코를 100개 단위로 합성합니다."
 
 msgid "Bag Key"
@@ -1409,20 +1369,14 @@ msgstr "특이 악몽"
 msgid "Which Special Nightmare to Teleport"
 msgstr "텔레포트할 특이 악몽 번호"
 
-
 msgid "Failed to read game assets quality config. Starting with HD assets."
 msgstr "게임 리소스 품질 설정을 읽지 못했습니다. HD 리소스로 시작합니다."
 
 msgid "Tacet Elimination"
 msgstr "무음 소거"
 
-msgid ""
-"Start on the current event screen. Complete prerequisite stages, then play "
-"Final Elimination for the highest possible score until turns run out."
-msgstr ""
-"현재 이벤트 화면에서 시작합니다. 선행 스테이지를 완료한 뒤 최종 제거에 한 번 도전하여 남은 턴이 소진될 때까지 높은 점수를 노립니다."
-" 게임을 전면에 유지해 주세요."
-
+msgid "Start on the current event screen. Complete prerequisite stages, then play Final Elimination for the highest possible score until turns run out."
+msgstr "현재 이벤트 화면에서 시작합니다. 선행 스테이지를 완료한 뒤 최종 제거에 한 번 도전하여 남은 턴이 소진될 때까지 높은 점수를 노립니다. 게임을 전면에 유지해 주세요."
 
 msgid "Roccia C6"
 msgstr "로코코 6돌 (메인 딜러)"
@@ -1430,10 +1384,8 @@ msgstr "로코코 6돌 (메인 딜러)"
 msgid "Export Selected"
 msgstr "선택한 팀 내보내기"
 
-
 msgid "Export Current"
 msgstr "현재 팀 내보내기"
-
 
 msgid "No current team detected."
 msgstr "현재 팀을 감지하지 못했습니다."
@@ -1589,8 +1541,7 @@ msgid "Start after filtering Echoes on the bag's Echo screen!"
 msgstr "가방의 에코 화면에서 필터를 적용한 후 시작하세요!"
 
 #, python-brace-format
-msgid ""
-"No more Echoes to modify. Finished! Enhanced: {total}, matching: {matching}"
+msgid "No more Echoes to modify. Finished! Enhanced: {total}, matching: {matching}"
 msgstr "변경할 에코가 없습니다. 완료! 강화: {total}, 조건 충족: {matching}"
 
 msgid "Cannot find the current main stat!"
@@ -1656,9 +1607,7 @@ msgid "\"self.stamina_once\" must be override"
 msgstr "self.stamina_once를 재정의해야 합니다"
 
 #, python-brace-format
-msgid ""
-"farm_domain: exceeded recovery retries ({max_recovery_retries}), stop "
-"farming"
+msgid "farm_domain: exceeded recovery retries ({max_recovery_retries}), stop farming"
 msgstr "던전 파밍: 복구 재시도 한도({max_recovery_retries})를 초과하여 중지합니다"
 
 msgid "farm_in_domain: death recovered, exiting domain"
@@ -1686,8 +1635,7 @@ msgid "Matching Echo found; task paused"
 msgstr "조건에 맞는 에코를 찾아 임무를 일시 정지했습니다"
 
 #, python-brace-format
-msgid ""
-"No more Echoes to enhance. Finished! Enhanced: {total}, matching: {matching}"
+msgid "No more Echoes to enhance. Finished! Enhanced: {total}, matching: {matching}"
 msgstr "강화할 에코가 없습니다. 완료! 강화: {total}, 조건 충족: {matching}"
 
 #, python-brace-format
@@ -1695,11 +1643,8 @@ msgid "ocr values: {texts}"
 msgstr "OCR 인식 결과: {texts}"
 
 #, python-brace-format
-msgid ""
-"Cannot obtain both CRIT stats ({missing_crit} missing, {remaining_slots} "
-"slots left); discarding"
-msgstr ""
-"치명타 속성 2종을 갖출 수 없습니다(부족: {missing_crit}, 남은 슬롯: {remaining_slots}). 폐기합니다"
+msgid "Cannot obtain both CRIT stats ({missing_crit} missing, {remaining_slots} slots left); discarding"
+msgstr "치명타 속성 2종을 갖출 수 없습니다(부족: {missing_crit}, 남은 슬롯: {remaining_slots}). 폐기합니다"
 
 #, python-brace-format
 msgid "Combined CRIT score {total_score:.1f} < {minimum}; discarding"
@@ -1805,8 +1750,7 @@ msgid "Unknown Teleport to Boss config: {teleport_to_boss}"
 msgstr "알 수 없는 보스 워프 설정: {teleport_to_boss}"
 
 #, python-brace-format
-msgid ""
-"farm 4c: exceeded recovery retries ({max_recovery_retries}), stop farming"
+msgid "farm 4c: exceeded recovery retries ({max_recovery_retries}), stop farming"
 msgstr "4코스트 에코 파밍: 복구 재시도 한도({max_recovery_retries})를 초과하여 중지합니다"
 
 msgid "Farm failed after walking into boss combat, teleporting again"
@@ -2030,12 +1974,10 @@ msgstr "게임 창에 포커스를 맞출 수 없어 보드 드래그를 중지�
 msgid "No unlocked Final Elimination stage found"
 msgstr "해제된 최종 제거 스테이지를 찾을 수 없습니다"
 
-msgid ""
-"Some stages are still locked; cannot confirm all prerequisites are complete"
+msgid "Some stages are still locked; cannot confirm all prerequisites are complete"
 msgstr "아직 잠긴 스테이지가 있어 모든 선행 스테이지 완료를 확인할 수 없습니다"
 
-msgid ""
-"Stage list did not reach Final Elimination; check dragging or recognition"
+msgid "Stage list did not reach Final Elimination; check dragging or recognition"
 msgstr "목록이 최종 제거에 도달하지 못했습니다. 드래그 또는 인식을 확인하세요"
 
 msgid "Result screen exit button not found"
@@ -2044,16 +1986,13 @@ msgstr "결과 화면의 나가기 버튼을 찾을 수 없습니다"
 msgid "Stage retry limit exceeded"
 msgstr "스테이지 재시도 한도를 초과했습니다"
 
-msgid ""
-"Final Elimination finished naturally; restart the task to continue scoring"
+msgid "Final Elimination finished naturally; restart the task to continue scoring"
 msgstr "최종 제거가 정상 종료되었습니다. 점수 도전을 계속하려면 임무를 다시 시작하세요"
 
 msgid "Cannot confirm stage completion status"
 msgstr "스테이지 완료 상태를 확인할 수 없습니다"
 
-msgid ""
-"Prerequisite scan complete; starting Final Elimination for score, even with "
-"an existing record"
+msgid "Prerequisite scan complete; starting Final Elimination for score, even with an existing record"
 msgstr "선행 스테이지 스캔 완료. 기존 기록이 있어도 최종 제거 점수 도전을 시작합니다"
 
 msgid "Game window lost focus; dragging stopped"
@@ -2072,8 +2011,7 @@ msgid "farm_tacet: death recovered, re-enter from F2 book"
 msgstr "무음 구역 파밍: 부활 후 F2 가이드북에서 다시 입장합니다"
 
 #, python-brace-format
-msgid ""
-"farm_tacet: exceeded recovery retries ({max_recovery_retries}), stop farming"
+msgid "farm_tacet: exceeded recovery retries ({max_recovery_retries}), stop farming"
 msgstr "무음 구역 파밍: 복구 재시도 한도({max_recovery_retries})를 초과하여 중지합니다"
 
 #, python-brace-format
@@ -2090,9 +2028,7 @@ msgstr "accounts는 계정 목록이어야 합니다."
 msgid "Account configuration must be an object."
 msgstr "계정 설정은 객체여야 합니다."
 
-msgid ""
-"Use the login list text with all * removed as the account ID; it must not be"
-" empty or have leading or trailing spaces."
+msgid "Use the login list text with all * removed as the account ID; it must not be empty or have leading or trailing spaces."
 msgstr "로그인 목록에서 모든 *를 제거한 텍스트를 계정 ID로 사용하세요. 비어 있거나 앞뒤 공백이 있으면 안 됩니다."
 
 #, python-brace-format
@@ -2110,9 +2046,7 @@ msgstr "계정 {account}에 실행 임무 필드가 없습니다. 임무 또는 
 msgid "Task reference must contain module and class."
 msgstr "임무 참조에는 module과 class가 필요합니다."
 
-msgid ""
-"Multi-account configuration cannot select itself or the legacy multi-account"
-" task."
+msgid "Multi-account configuration cannot select itself or the legacy multi-account task."
 msgstr "다중 계정 설정에서 자기 자신 또는 이전 다중 계정 임무를 선택할 수 없습니다."
 
 #, python-brace-format
@@ -2141,8 +2075,7 @@ msgstr "실행할 계정이 더 없어 다중 계정 일일 임무를 종료합�
 msgid "Wuthering Waves"
 msgstr "명조"
 
-#: src/task/MergeEchoTask.py src/task/EnhanceEchoTask.py
-#: src/task/ChangeEchoTask.py
+#: src/task/MergeEchoTask.py src/task/EnhanceEchoTask.py src/task/ChangeEchoTask.py
 msgid "Echo Management"
 msgstr "에코 관리"
 
@@ -2150,10 +2083,7 @@ msgstr "에코 관리"
 msgid "Multi-account"
 msgstr "다중 계정"
 
-#: src/task/DailyTask.py src/task/FarmEchoTask.py src/task/ForgeryTask.py
-#: src/task/GardenTask.py src/task/NightmareNestTask.py
-#: src/task/SimulationTask.py src/task/TacetEliminationTask.py
-#: src/task/TacetTask.py
+#: src/task/DailyTask.py src/task/FarmEchoTask.py src/task/ForgeryTask.py src/task/GardenTask.py src/task/NightmareNestTask.py src/task/SimulationTask.py src/task/TacetEliminationTask.py src/task/TacetTask.py
 msgid "Daily Activities"
 msgstr "일일 활동"
 
@@ -2169,9 +2099,7 @@ msgstr "계정 구성"
 msgid "Save and Close"
 msgstr "저장 후 닫기"
 
-msgid ""
-"Configure tasks separately for each account. When disabled, run the original"
-" multi-account daily task."
+msgid "Configure tasks separately for each account. When disabled, run the original multi-account daily task."
 msgstr "계정마다 작업을 따로 설정합니다. 끄면 기존 다중 계정 일일 작업을 실행합니다."
 
 msgid "Edit account order, enabled accounts, tasks and task settings."
@@ -2180,3 +2108,150 @@ msgstr "계정 순서, 활성화 상태, 실행할 작업 및 작업 설정을 �
 #: src/task/DailyTask.py
 msgid "Cultivation Target requires Simplified Chinese; farming Tacet Suppression instead."
 msgstr "육성 목표는 중국어 간체에서만 지원됩니다. 대신 무음 구역을 파밍합니다."
+
+msgid "Enable Click Jitter"
+msgstr "클릭 좌표 미세 흔들기 활성화"
+
+msgid "Click Jitter Radius (px)"
+msgstr "클릭 흔들기 반경(픽셀)"
+
+msgid "Enable Humanized Timing"
+msgstr "인간적인 입력 타이밍 활성화"
+
+msgid "Exit Realm on Death"
+msgstr "비경 내 전투 불능 시 먼저 퇴장"
+
+msgid "Fallback Domain Region If Not Found"
+msgstr "선택 지역의 비경을 찾지 못하면 자동 대체"
+
+msgid "Game Server"
+msgstr "게임 서버"
+
+msgid "CN Client Path"
+msgstr "중국 서버 클라이언트 경로"
+
+msgid "Global Client Path"
+msgstr "글로벌 서버 클라이언트 경로"
+
+msgid "Close Extra Wuthering Waves Clients"
+msgstr "실행 전 여분의 명조 클라이언트 종료"
+
+msgid "Auto Accelerate Global Server with AK"
+msgstr "글로벌 서버에서 AK 자동 가속 사용"
+
+msgid "AK Accelerator Path"
+msgstr "AK 가속기 경로"
+
+msgid "Tacet Suppression Selection"
+msgstr "무음 구역 선택"
+
+msgid "Auto Select Latest Tacet"
+msgstr "최신 무음 구역 자동 선택"
+
+msgid "Forgery Region"
+msgstr "응소 영역 지역"
+
+msgid "Weapon Type"
+msgstr "무기 재료 유형"
+
+msgid "Auto Select Latest Forgery"
+msgstr "최신 응소 영역 자동 선택"
+
+msgid "Region Selection"
+msgstr "지역 선택"
+
+msgid "Auto Select Latest Simulation"
+msgstr "최신 시뮬레이션 영역 자동 선택"
+
+msgid "Use Echo Box for Daily Echo"
+msgstr "에코 상자로 일일 에코 완료"
+
+msgid "When needed, use an Echo box from the Bag to obtain an Echo and complete daily activities."
+msgstr "필요할 때 가방에서 에코 상자를 열어 에코를 획득하고 일일 활약도를 채웁니다."
+
+msgid "BOSS"
+msgstr "토벌 대상"
+
+msgid "Weekly Boss Selection"
+msgstr "전가의 중주 선택"
+
+msgid "Auto Select Latest Weekly Boss"
+msgstr "최신 전가의 중주 자동 선택"
+
+msgid "Auto Select Latest Domain"
+msgstr "최신 던전 자동 선택"
+
+msgid "Routine Plan"
+msgstr "루틴 계획"
+
+msgid "Configure Routine Plans"
+msgstr "루틴 계획 설정"
+
+msgid "Custom Flow"
+msgstr "커스텀 플로우"
+
+msgid "Configure Custom Flows"
+msgstr "커스텀 플로우 설정"
+
+msgid "Diagnostics"
+msgstr "진단 도구"
+
+msgid "Info"
+msgstr "정보"
+
+msgid "Value"
+msgstr "값"
+
+msgid "Running"
+msgstr "실행 중"
+
+msgid "Time Elapsed"
+msgstr "경과 시간"
+
+msgid "Scene"
+msgstr "장면"
+
+msgid "Difficulty"
+msgstr "난이도"
+
+msgid "Refresh"
+msgstr "새로 고침"
+
+msgid "Delete"
+msgstr "삭제"
+
+msgid "Saved"
+msgstr "저장됨"
+
+msgid "All Characters"
+msgstr "모든 캐릭터"
+
+msgid "Character:"
+msgstr "캐릭터:"
+
+msgid "Fetch Team Codes"
+msgstr "팀 코드 가져오기"
+
+msgid "Delete Saved Variants"
+msgstr "저장된 변형 삭제"
+
+msgid "Delete Checked"
+msgstr "선택 항목 삭제"
+
+msgid "Search by team, character, author or description..."
+msgstr "팀, 캐릭터, 작성자 또는 설명으로 검색..."
+
+msgid "Fetch the newest shared codes from the upstream workshop"
+msgstr "업스트림 워크숍에서 최신 공유 코드 가져오기"
+
+msgid "No shared code matches the search criteria."
+msgstr "검색 조건에 맞는 공유 코드가 없습니다."
+
+msgid "Saved code variants for this team; pick one to switch instantly"
+msgstr "이 팀의 저장된 코드 목록입니다. 선택하면 즉시 전환됩니다"
+
+msgid "Delete unused saved variants of this team"
+msgstr "이 팀의 미사용 저장 변형 삭제"
+
+msgid "Pull this team's builds from the offline workshop into saved variants"
+msgstr "오프라인 워크숍에서 이 팀 구성을 저장된 변형으로 가져오기"

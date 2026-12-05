@@ -2,6 +2,12 @@
 
 履歴はv3.0.0から掲載しています。
 
+## v1.1.55 (2026-12-05)
+
+- UI が既定で英語表示になる問題と未翻訳ラベルを修正しました：`i18n/qt/` に有効な `.qm` カタログを同梱し `src/ui_i18n_patch.py` で未設定時の既定言語を `zh_CN` に設定するとともに破損した `:/i18n` リソースを回避してディスク上の `.qm` を読み込むようにし、`CharacterCodeTab.tr()` を `translate_ui()` 経由へ統一して全 5 言語の `ok.po`/`ok.mo` を更新・コンパイルしました。
+- ボスのフェーズ移行等による一時的な非戦闘誤判定で `FarmEchoTask.farm_and_claim` が 21 秒待機後に `Boss claim dialog did not open` で退場してしまう問題を修正しました：`walk_find_echo` の戦闘復帰時誤押下を防ぎ、`_open_boss_claim_dialog()` が戦闘継続を検知した場合は即座に `combat_once()` へ復帰します。
+- インポート済みの旧ワークショップ軸（`while not self.click_liberation()` 無限ループ）への保護を `BaseChar.click_liberation()` と `BaseCombatTask.combat_once()` に追加し、`1.5s` 連続失敗時の `check_combat()` 確認および `8.0s` スタック時の強制ターン終了・キャラ交代（`StuckCharTurnException`）を実装しました。
+
 ## v1.1.54 (2026-12-05)
 
 - 戦歌の重奏・強敵討伐での報酬受取ダイアログ検出（`FarmEchoTask._open_boss_claim_dialog`）を強化し、`Boss claim dialog did not open` の連続再試行を軽減しました：戦闘後の宝箱待機を 8 秒に延長し、未発見時はカメラ中央リセット後に再スキャン、「受取」テキストを優先停止条件にして誤停止を防ぎ、再接近＋F キー再試行を 1 回追加しました。
