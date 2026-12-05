@@ -2,6 +2,12 @@
 
 El historial comienza en v3.0.0.
 
+## v1.1.45 (2026-12-05)
+
+- Se añade el reclamo de recompensas y la contabilidad real de consumo de resistencia (60 por reclamo, con soporte para confirmación simple o doble, espera de resistencia y sonda de `CultivationTask`) en desafíos de jefe y semanales (`FarmEchoTask.farm_and_claim`).
+- Se añade en la rutina diaria el paso independiente **«刷4C声骸»** (sin coste de resistencia) con selector combinado de jefes de desafío y semanales y contador de repeticiones configurable.
+- Se habilita **«刷4C声骸»** (con selector de jefe y repeticiones) en el paso «Ejecutar tarea» del flujo personalizado.
+
 ## v1.1.44 (2026-12-05)
 
 - Se corrige un fallo de orden de decoradores en Cython en `BaseCombatTask._con_polar_grid` (`@staticmethod` sobre `@functools.lru_cache`), que rompía `measure_con_arc` en los módulos compilados.

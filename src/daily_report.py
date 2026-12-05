@@ -51,6 +51,7 @@ ENTRY_META = {
     'forgery': ('凝素领域', 40, ('武器素材', '技能素材')),
     'tacet': ('无音清剿', 60, ('声骸', '调谐器')),
     'nightmare_nest': ('梦魇巢穴', 0, ('声骸',)),
+    'farm_4c_echo': ('刷4C声骸', 0, ('声骸',)),
     'boss_challenge': ('讨伐强敌', 60, ('贝币', '声骸')),
     'weekly_boss': ('战歌重奏', 60, ('星声', '技能材料')),
     'training_guide': ('培养目标自动补齐', 0, ()),
@@ -70,11 +71,15 @@ TASK_LABELS = {
     'CultivationTask': ('培养目标材料领取', 60, ('技能材料', '声骸')),
 }
 
+EXTRA_TASK_LABELS = {
+    'FarmEchoTask': ('讨伐强敌', 60, ('贝币', '声骸')),
+}
+
 # display name -> real Waveplate cost per run. Used to reconcile the displayed
 # run count with the recorded stamina; a step that spent nothing ran zero times.
 STAMINA_COSTS = {
     meta[0]: meta[1]
-    for meta in list(ENTRY_META.values()) + list(TASK_LABELS.values())
+    for meta in list(ENTRY_META.values()) + list(TASK_LABELS.values()) + list(EXTRA_TASK_LABELS.values())
     if meta[1] > 0
 }
 
@@ -216,6 +221,12 @@ class DailyReportStore:
         per_run = meta[1] if meta else 0
         if per_run > 0:
             count = int(used_stamina // per_run) if used_stamina > 0 else 0
+        elif entry_id == 'farm_4c_echo' and status == 'success':
+            try:
+                raw_count = int((params or {}).get('次数') or 1)
+            except (TypeError, ValueError):
+                raw_count = 1
+            count = raw_count if raw_count > 0 else 1
         else:
             count = 1 if status == 'success' else 0
         rewards = list(reward) if reward else (list(meta[2]) if meta and status == 'success' else [])
@@ -339,8 +350,7 @@ class DailyReportStore:
         steps = group.setdefault('steps', [])
         if not isinstance(steps, list):
             steps = group['steps'] = []
-        per_run = next((meta[1] for meta in TASK_LABELS.values()
-                        if meta[0] == label and meta[1] > 0), 0)
+        per_run = STAMINA_COSTS.get(label, 0)
         runs = int(count) if count is not None else \
             (int(used // per_run) if per_run > 0 else 1)
         step = next((s for s in steps if isinstance(s, dict) and s.get('name') == label), None)
@@ -443,19 +453,21 @@ def is_routine_active():
 
 def task_label(task_name):
     """Display label / reward categories for a standalone task class name."""
-    meta = TASK_LABELS.get(task_name)
+    meta = TASK_LABELS.get(task_name) or EXTRA_TASK_LABELS.get(task_name)
     return (meta[0], list(meta[2])) if meta else (task_name, [])
 
 
 def record_stamina_spend(used, task_name, account='', server='',
-                         config_folder='configs'):
+                         config_folder='configs', label=None, reward=None):
     """Best-effort record of a real Waveplate spend by a standalone task."""
     if _routine_active:
         return None
-    label, reward = task_label(task_name)
+    default_label, default_reward = task_label(task_name)
+    resolved_label = label or default_label
+    resolved_reward = list(reward) if reward is not None else default_reward
     try:
         return DailyReportStore(config_folder).record_spend(
-            label, used, account=account, server=server, reward=reward)
+            resolved_label, used, account=account, server=server, reward=resolved_reward)
     except Exception:
         return None
 
