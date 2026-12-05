@@ -2,6 +2,10 @@
 
 版本历史从v3.0.0开始。
 
+## v1.1.47 (2026-12-05)
+
+- 修复便携版/离线版在 Cython 编译（`binding=False`）下，GUI 模块中零参 `lambda:` 连接到带参 Qt 信号（`clicked`、`currentIndexChanged`、`textChanged`、`refresh_requested`）触发 `TypeError: lambda1() takes no arguments (1 given)` 导致按钮/筛选无响应的问题（统一修复 `DailyReportTab`、`MultiAccountConfigTab`、`CustomFlowDialog`、`RoutinePlanDialog`、`TaskMonitorTab`、`CharacterCodeTab` 共 27 处信号绑定为 `lambda *_: ...`），并补充全量 AST 静态门禁测试。
+
 ## v1.1.46 (2026-12-05)
 
 - 重构「每日执行统计」页面（`DailyReportTab`）为响应式多账号卡片看板并新增持久化档案存储 `AccountProfileStore`（`configs/AccountProfiles.json`）：每张卡片直观展示账号与区服状态、游戏内昵称与联觉等级、特征码（支持一键复制）、实时结晶波片进度与回满倒计时（基于运行采集按 6 分钟/点实时推算，国服另可选填库街区 `token` 在线刷新含电台经验与周游园状态）、每日活跃奖励领取状态、战歌重奏剩余次数（`X/3`）、周度游园获取状态、今日副本刷取流水，以及独立可展开的「当日明细 / 30 天历史」抽屉面板。

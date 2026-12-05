@@ -2,6 +2,10 @@
 
 El historial comienza en v3.0.0.
 
+## v1.1.47 (2026-12-05)
+
+- Se corrige el error `TypeError: lambda1() takes no arguments (1 given)` en las compilaciones portátiles y sin conexión generadas con Cython (`binding=False`), donde las señales Qt (`clicked`, `currentIndexChanged`, `textChanged`, `refresh_requested`) pasaban argumentos a ranuras `lambda:` sin parámetros (se actualizan las 27 conexiones en `DailyReportTab`, `MultiAccountConfigTab`, `CustomFlowDialog`, `RoutinePlanDialog`, `TaskMonitorTab` y `CharacterCodeTab` a `lambda *_: ...` y se añade una comprobación AST anti-regresión).
+
 ## v1.1.46 (2026-12-05)
 
 - Se rediseña la pestaña de estadísticas diarias (`DailyReportTab`) como un panel de tarjetas multicuenta respaldado por `AccountProfileStore` (`configs/AccountProfiles.json`), mostrando cuenta, servidor, estado, apodo del juego, nivel de Unión, UID (con copia rápida), placas de oleaje en tiempo real y cuenta regresiva de recarga (estimación 1 cada 6 min hasta 240, con sincronización opcional por `token` de KuroBBS para CN), actividad diaria, jefe semanal restante (`X/3`), jardín semanal, registros diarios y un panel desplegable de detalle e historial de 30 días.

@@ -2,6 +2,10 @@
 
 履歴はv3.0.0から掲載しています。
 
+## v1.1.47 (2026-12-05)
+
+- Cython コンパイル済み（`binding=False`）のポータブル／オフライン版において、Qt シグナル（`clicked`・`currentIndexChanged`・`textChanged`・`refresh_requested`）が引数付きで発火した際に 0 引数 `lambda:` スロットが `TypeError: lambda1() takes no arguments (1 given)` を送出していた不具合を修正しました（`DailyReportTab`・`MultiAccountConfigTab`・`CustomFlowDialog`・`RoutinePlanDialog`・`TaskMonitorTab`・`CharacterCodeTab` の全 27 箇所を `lambda *_: ...` に統一し、再発防止の AST ガードテストを追加）。
+
 ## v1.1.46 (2026-12-05)
 
 - 日次統計タブ（`DailyReportTab`）を `AccountProfileStore`（`configs/AccountProfiles.json`）に基づくマルチアカウント・カードダッシュボードへ刷新しました。アカウント・サーバー・状態、ゲーム内ニックネーム／ユニオンレベル／特徴コード（ワンクリックコピー）、リアルタイムスタミナと全回復カウントダウン（6分ごとに1回復を自動推算、CNサーバー向けKuroBBS `token` 同期にも対応）、デイリー活躍度受取状態、週ボス残り回数（`X/3`）、週間遊園報酬状態、当日の秘境周回履歴、展開可能な詳細／30日間履歴ドロワーを表示します。
