@@ -125,6 +125,20 @@ class TestProfileStoreAndCards(unittest.TestCase):
         self.assertEqual(prof['activity']['points'], 80)
         self.assertTrue(prof['weekly']['garden_done'])
 
+    def test_weekly_boss_explicit_remaining_not_overwritten_by_completion_flag(self):
+        now = datetime(2026, 12, 5, 11, 0, 0)
+        MultiAccountConfigStore(self.folder).save([
+            {'account_key': '13100007250', 'enabled': True, 'task': None, 'config': {}, 'server': '国服'},
+        ])
+        profiles = AccountProfileStore(self.folder)
+        profiles.record_weekly_boss('13100007250', remaining=2, cap=3, source='game', now=now)
+        # Even if a legacy WeeklyCompletionStore entry marked weekly_boss done after 次数=1,
+        # explicit game-synced count (2/3 left) must be preserved on the card.
+        WeeklyCompletionStore(self.folder).mark_done('weekly_boss', now=now, account='13100007250')
+        cards = build_account_cards_data(self.folder, now=now)['cards']
+        self.assertEqual(cards[0]['weekly_boss_remaining'], 2)
+        self.assertEqual(cards[0]['weekly_boss_used'], 1)
+
     def test_capture_profile_if_incomplete_skips_when_already_known(self):
         from src.task.BaseWWTask import BaseWWTask
         profiles = AccountProfileStore(self.folder)

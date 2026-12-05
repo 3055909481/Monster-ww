@@ -298,7 +298,7 @@ class AccountProfileStore:
         return self._mutate(account_key, apply)
 
     def record_weekly_boss(self, account_key, used_delta=0, remaining=None,
-                           cap=WEEKLY_BOSS_CAP, now=None):
+                           cap=WEEKLY_BOSS_CAP, source=None, now=None):
         week = _week_tag(now)
         cap_val = max(1, int(cap or WEEKLY_BOSS_CAP))
 
@@ -311,12 +311,17 @@ class AccountProfileStore:
                 'boss_used': int(prev.get('boss_used') or 0) if same_week else 0,
                 'garden_done': bool(prev.get('garden_done', False)) if same_week else False,
             }
+            if source:
+                weekly['source'] = str(source)
+            elif same_week and prev.get('source'):
+                weekly['source'] = prev['source']
             if remaining is not None:
                 rem = max(0, min(cap_val, int(remaining)))
                 weekly['boss_used'] = max(0, cap_val - rem)
             elif used_delta:
                 weekly['boss_used'] = max(0, min(cap_val, weekly['boss_used'] + int(used_delta)))
             weekly['boss_remaining'] = max(0, cap_val - weekly['boss_used'])
+            weekly['updated_at'] = _now_iso(now)
             entry['weekly'] = weekly
 
         return self._mutate(account_key, apply)
@@ -686,18 +691,26 @@ def build_account_cards_data(folder='configs', day=None, now=None):
         week_key = reset_week_key(selected_moment, key)
         done_ids = set(weekly_data.get(week_key, []))
 
+        boss_cap = (
+            max(1, int(weekly_prof.get('boss_cap') or WEEKLY_BOSS_CAP))
+            if weekly_prof_same else WEEKLY_BOSS_CAP
+        )
         boss_used_reports = sum(
             _weekly_boss_runs_in_report(per_day_account[d][key])
             for d in week_days
             if key in per_day_account.get(d, {})
         )
         boss_used_prof = int(weekly_prof.get('boss_used') or 0) if weekly_prof_same else 0
-        boss_used = min(WEEKLY_BOSS_CAP, max(
-            boss_used_reports,
-            boss_used_prof,
-            WEEKLY_BOSS_CAP if 'weekly_boss' in done_ids else 0,
-        ))
-        boss_remaining = max(0, WEEKLY_BOSS_CAP - boss_used)
+        has_explicit = weekly_prof_same or boss_used_reports > 0
+        if weekly_prof_same and weekly_prof.get('source') == 'game':
+            boss_used = min(boss_cap, max(0, boss_used_prof))
+        else:
+            boss_used = min(boss_cap, max(
+                boss_used_reports,
+                boss_used_prof,
+                boss_cap if ('weekly_boss' in done_ids and not has_explicit) else 0,
+            ))
+        boss_remaining = max(0, boss_cap - boss_used)
 
         garden_from_reports = any(
             _has_garden_in_report(per_day_account[d][key])
@@ -762,7 +775,7 @@ def build_account_cards_data(folder='configs', day=None, now=None):
             'daily_points': daily_points,
             'daily_max': daily_max,
             'weekly_boss_remaining': boss_remaining,
-            'weekly_boss_cap': WEEKLY_BOSS_CAP,
+            'weekly_boss_cap': boss_cap,
             'weekly_boss_used': boss_used,
             'weekly_garden_done': garden_done,
             'battle_pass': profile.get('battle_pass') if isinstance(profile.get('battle_pass'), dict) else None,

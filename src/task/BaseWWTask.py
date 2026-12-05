@@ -673,15 +673,16 @@ class BaseWWTask(BaseTask):
         except Exception:
             pass
 
-    def _record_profile_weekly_boss(self, used_delta=0, remaining=None):
+    def _record_profile_weekly_boss(self, used_delta=0, remaining=None, cap=None, source=None):
         """Best-effort update of Weekly Boss remaining claims."""
         try:
             key_acct, _, folder = self._daily_report_context()
             if not key_acct:
                 return
-            from src.task.account.AccountProfileStore import AccountProfileStore
+            from src.task.account.AccountProfileStore import AccountProfileStore, WEEKLY_BOSS_CAP
             AccountProfileStore(folder).record_weekly_boss(
-                key_acct, used_delta=used_delta, remaining=remaining)
+                key_acct, used_delta=used_delta, remaining=remaining,
+                cap=cap or WEEKLY_BOSS_CAP, source=source)
         except Exception:
             pass
 

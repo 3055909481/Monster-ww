@@ -274,6 +274,10 @@ class CultivationTask(DomainTask):
                 goals.append(MaterialGoal(name, actual, required,
                                           row.material_type, row.weekly_left))
         self.report_goals(goals)
+        weekly_values = [g.weekly_left for g in goals
+                         if g.material_type == self.WEEKLY_MATERIAL and g.weekly_left is not None]
+        if weekly_values and hasattr(self, '_record_profile_weekly_boss'):
+            self._record_profile_weekly_boss(remaining=min(weekly_values), source='game')
         return goals
 
     def report_goals(self, goals):
@@ -506,7 +510,8 @@ class CultivationTask(DomainTask):
                 self.update_goals(inventory)
                 self.info_incr('used stamina', self.COST)
                 if material_type == self.WEEKLY_MATERIAL:
-                    self._record_profile_weekly_boss(remaining=self.weekly_left(material_type))
+                    self._record_profile_weekly_boss(
+                        remaining=self.weekly_left(material_type), source='game')
                 self._record_profile_stamina(remaining)
                 try:
                     from src.daily_report import probe_stamina

@@ -2,6 +2,11 @@
 
 El historial comienza en v3.0.0.
 
+## v1.1.50 (2026-12-05)
+
+- Se corrige el recuento de intentos restantes de «战歌重奏» leyendo directamente por OCR el contador `X/3` en la pantalla de selección F2 y en la pantalla de desafío para sincronizar `AccountProfileStore`, omitiendo al instante cuando ya está en `0/3`, sincronizando también desde `CultivationTask.read_goals` y evitando incrementos cuando no se gasta resina.
+- Se corrige el límite diario y la continuación semanal (`RoutineTask`, `RoutinePlans`, `AccountProfileStore`): al configurar `次数 < 3` (p. ej. 1 vez al día) no se marca como completado semanal ni se fuerza `0/3` en la tarjeta hasta agotar `0/3` en el juego, y si se configura un día de inicio (p. ej. viernes) pero quedan intentos el sábado/domingo, continúa ejecutándose hasta completarlos.
+
 ## v1.1.49 (2026-12-05)
 
 - Se corrige el bloqueo de 120 s en `ensure_main` y la caminata vacía de 30 s en `walk_to_treasure` cuando un dominio o campo tácito termina en la pantalla de **Desafío fallido (`挑战失败`)**: la detección combinada de título y botón `退出副本` sale al instante y reintenta de forma limpia.

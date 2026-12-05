@@ -303,6 +303,159 @@ class TestRoutineAndCustomFlowWiring(unittest.TestCase):
         source = Path('src/task/CultivationTask.py').read_text(encoding='utf-8')
         self.assertIn('probe_stamina(self.COST)', source)
 
+    def test_reads_weekly_claims_from_f2_book_and_short_circuits_on_zero(self):
+        task = _DummyFarmEcho()
+        task.config['Teleport to Boss'] = 'Weekly Challenge'
+        task._claim_rewards = True
+        task.total_weekly_number = 9
+        task.ensure_main = Mock()
+        task.info_set = Mock()
+        task.openF2Book = Mock()
+        task.open_boss_book = Mock()
+        task.click_book_target_by_name = Mock()
+        task._record_profile_weekly_boss = Mock()
+        task.ocr = Mock(return_value=[_box('本周剩余可收取次数：0/3')])
+        task.sleep = Mock()
+
+        with self.assertRaises(_WeeklyClaimsExhausted):
+            task.teleport_to_configured_boss()
+
+        task.click_book_target_by_name.assert_not_called()
+        task._record_profile_weekly_boss.assert_called_with(remaining=0, cap=3, source='game')
+
+    def test_parses_split_weekly_claims_boxes(self):
+        boxes = [
+            SimpleNamespace(name='本周剩余可收取次数：', x=350, y=100),
+            SimpleNamespace(name='2/3', x=480, y=102),
+        ]
+        self.assertEqual(FarmEchoTask._parse_weekly_claims_boxes(boxes), (2, 3))
+
+    def test_weekly_daily_limit_one_runs_until_game_exhausted_across_days(self):
+        from datetime import datetime
+        from src.task.RoutineTask import RoutineTask
+        from src.task.routine.StaminaBudget import WeeklyCompletionStore
+
+        with tempfile.TemporaryDirectory() as folder:
+            # Friday: 3/3 remaining, configured 次数=1 -> runs 1, leaves 2/3, NOT marked weekly done.
+            task = _DummyFarmEcho()
+            stamina_state = {'val': 180}
+            task.openF2Book = Mock()
+            task._read_stamina_reliable = lambda: (stamina_state['val'], 0, stamina_state['val'])
+            task.back = Mock()
+            task.manage_boss_parameters = Mock()
+
+            def fake_tp():
+                task._known_weekly_remaining = 3
+                task._known_weekly_cap = 3
+
+            task.teleport_to_configured_boss_and_prepare = Mock(side_effect=fake_tp)
+            task.manage_boss_interactions = Mock()
+            task.in_combat = Mock(return_value=True)
+            task.check_boss_name = Mock()
+            task.combat_once = Mock()
+            task.pick_echo = Mock(return_value=False)
+            task._open_boss_claim_dialog = Mock()
+            task.ensure_main = Mock()
+            task.sleep = Mock()
+            task.wait_in_team_and_world = Mock()
+            task.find_one = Mock(return_value=None)
+            task.click_dialog_right_button = Mock()
+            task._record_profile_weekly_boss = Mock()
+
+            def fake_confirm(force_single=False, weekly=False):
+                stamina_state['val'] -= 60
+                task._record_weekly_claim_spent(1)
+                return 60, stamina_state['val']
+
+            task._confirm_boss_claim_dialog = Mock(side_effect=fake_confirm)
+            with patch('src.task.FarmEchoTask.WWOneTimeTask.run', Mock()):
+                spent = task.farm_and_claim(max_runs=1, weekly=True)
+
+            self.assertEqual(spent, 60)
+            self.assertTrue(task._last_claim_completed_quota)
+            self.assertFalse(task._weekly_claims_exhausted)
+            self.assertEqual(task._known_weekly_remaining, 2)
+            task._record_profile_weekly_boss.assert_called_with(remaining=2, cap=3, source='game')
+
+            # RoutineTask should NOT mark weekly_boss done while _weekly_claims_exhausted is False.
+            weekly_store = WeeklyCompletionStore(folder)
+            fri = datetime(2026, 11, 20, 12, 0)  # Friday
+            sat = datetime(2026, 11, 21, 12, 0)  # Saturday
+            if not task._weekly_claims_exhausted:
+                self.assertFalse(weekly_store.is_done('weekly_boss', now=fri, account='acc1'))
+                self.assertFalse(weekly_store.is_done('weekly_boss', now=sat, account='acc1'))
+
+            # Next run with 1/3 remaining in game: runs 1, exhausts to 0/3 -> _weekly_claims_exhausted=True.
+            def fake_tp_last():
+                task._known_weekly_remaining = 1
+                task._known_weekly_cap = 3
+
+            task.teleport_to_configured_boss_and_prepare = Mock(side_effect=fake_tp_last)
+            with patch('src.task.FarmEchoTask.WWOneTimeTask.run', Mock()):
+                spent2 = task.farm_and_claim(max_runs=1, weekly=True)
+
+            self.assertEqual(spent2, 60)
+            self.assertTrue(task._weekly_claims_exhausted)
+            self.assertEqual(task._known_weekly_remaining, 0)
+
+    def test_routine_carry_over_and_weekly_done_semantics(self):
+        from datetime import date, datetime
+        from src.task.RoutineTask import RoutineTask
+        from src.task.routine.StaminaBudget import WeeklyCompletionStore
+
+        with tempfile.TemporaryDirectory() as folder:
+            farm_task = _DummyFarmEcho()
+            routine = RoutineTask.__new__(RoutineTask)
+            routine.plan_name = '默认'
+            routine.results = []
+            routine._executor = SimpleNamespace(config_folder=folder, get_task_by_class=lambda cls: farm_task)
+            routine.get_task_by_class = Mock(return_value=farm_task)
+            routine.ensure_main = Mock()
+            routine.log_info = Mock()
+            routine.info_set = Mock()
+            routine.tr = lambda s: s
+            routine._report_identity = Mock(return_value=('acc1', '国服'))
+            routine._record_daily_step = Mock()
+
+            def run_day_1(entry_id, params):
+                farm_task._last_claim_completed_quota = True
+                farm_task._weekly_claims_exhausted = False
+
+            def run_day_2(entry_id, params):
+                farm_task._last_claim_completed_quota = True
+                farm_task._weekly_claims_exhausted = True
+
+            routine._run_entry_with_restart_retry = Mock(side_effect=run_day_1)
+            plan = [{'id': 'weekly_boss', 'enabled': True, 'params': {'周本': '赫卡忒', '次数': 1, '运行日': '周五'}}]
+            fri = datetime(2026, 11, 20, 12, 0)
+            sat = datetime(2026, 11, 21, 12, 0)
+            sun = datetime(2026, 11, 22, 12, 0)
+
+            with patch('src.task.RoutineTask.RoutinePlanStore.load', return_value={'默认': plan}), \
+                 patch('src.task.routine.StaminaBudget.reset_day', side_effect=lambda *a, **kw: date(2026, 11, 20)), \
+                 patch.object(RoutineTask, 'capture_profile_if_incomplete', Mock(), create=True):
+                routine.run_selected_plan('默认')
+            self.assertEqual(routine.results, [('weekly_boss', 'success', '')])
+            self.assertFalse(WeeklyCompletionStore(folder).is_done('weekly_boss', now=sat, account='acc1'))
+
+            # Saturday carries over because Friday only did 1/3, now hits 0/3 -> marks done.
+            routine._run_entry_with_restart_retry = Mock(side_effect=run_day_2)
+            with patch('src.task.RoutineTask.RoutinePlanStore.load', return_value={'默认': plan}), \
+                 patch('src.task.routine.StaminaBudget.reset_day', side_effect=lambda *a, **kw: date(2026, 11, 21)), \
+                 patch.object(RoutineTask, 'capture_profile_if_incomplete', Mock(), create=True):
+                routine.run_selected_plan('默认')
+            self.assertEqual(routine.results, [('weekly_boss', 'success', '')])
+            self.assertTrue(WeeklyCompletionStore(folder).is_done('weekly_boss', now=sun, account='acc1'))
+
+            # Sunday sees weekly_boss exhausted -> skipped cleanly (same week W47).
+            routine._run_entry_with_restart_retry = Mock()
+            with patch('src.task.RoutineTask.RoutinePlanStore.load', return_value={'默认': plan}), \
+                 patch('src.task.routine.StaminaBudget.reset_day', side_effect=lambda *a, **kw: date(2026, 11, 22)), \
+                 patch.object(RoutineTask, 'capture_profile_if_incomplete', Mock(), create=True):
+                routine.run_selected_plan('默认')
+            routine._run_entry_with_restart_retry.assert_not_called()
+            self.assertEqual(routine.results, [('weekly_boss', 'skipped', '')])
+
 
 if __name__ == '__main__':
     unittest.main()

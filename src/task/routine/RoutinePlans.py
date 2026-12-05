@@ -45,12 +45,14 @@ RUN_DAYS_KEY = '运行日'
 RUN_DAY_OPTIONS = WEEKDAYS + [ANY_DAY]
 
 
-def is_scheduled_today(params, today=None):
-    """Whether a weekly step is allowed to run on ``today``.
+def is_scheduled_today(params, today=None, carry_over=False):
+    """Whether a step is allowed to run on ``today``.
 
     ``运行日`` is a single choice: one of 周一..周日, or ``不限制`` (run daily).
-    A legacy multi-select list is still accepted: an empty / all-week list means
-    unrestricted, otherwise the day must be in it.
+    When ``carry_over`` is True (used by weekly-capped tasks such as
+    ``weekly_boss`` / ``weekly_garden``), selecting e.g. ``周五`` permits
+    Friday as well as Saturday/Sunday in the same game-week so any
+    remaining weekly quota can continue until exhausted.
     """
     value = params.get(RUN_DAYS_KEY) if isinstance(params, dict) else None
     if value is None or value == '' or value == ANY_DAY:
@@ -67,6 +69,11 @@ def is_scheduled_today(params, today=None):
         # 鸣潮 04:00 重置; 未显式传日期时按游戏日判定运行日。
         from src.task.routine.StaminaBudget import reset_day
         today = reset_day()
+    if carry_over:
+        indices = [WEEKDAYS.index(d) for d in days if d in WEEKDAYS]
+        if not indices:
+            return True
+        return today.weekday() >= min(indices)
     return WEEKDAYS[today.weekday()] in days
 
 
@@ -177,6 +184,9 @@ def nightmare_nest_runtime_config(params):
 def _build_entries():
     count_default, count_desc, count_type = _count_schema()
     days_default, days_desc, days_type = _run_days_schema()
+    weekly_days_desc = {
+        RUN_DAYS_KEY: '从所选星期开始执行；本周后续日期若仍有剩余次数/未完成会自动继续刷取，直到刷完或周一 04:00 重置；选「不限制」则每天可跑。',
+    }
     entries = [
         RoutineEntry('claim_daily', '领取活跃度奖励 / 邮件', '奖励',
                      {USE_ECHO_BOX_KEY: False},
@@ -190,8 +200,8 @@ def _build_entries():
                      description='收取先约电台的每日经验，并领取已解锁的等级奖励。',
                      icon='pulse'),
         RoutineEntry('weekly_garden', '周度游历奖励（梦幻游园）', '奖励',
-                     deepcopy(days_default), deepcopy(days_desc), deepcopy(days_type),
-                     description='梦幻游园的周度游历奖励，只在设定的运行日执行。',
+                     deepcopy(days_default), deepcopy(weekly_days_desc), deepcopy(days_type),
+                     description='梦幻游园的周度游历奖励，从设定运行日起执行，未完成时本周后续日期继续补完。',
                      icon='calendar'),
         RoutineEntry('redeem_code', REDEEM_TASK_NAME, '奖励',
                      {REDEEM_CODES_KEY: '', REDEEM_SKIP_KEY: True, REDEEM_CLAIM_MAIL_KEY: True},
@@ -263,10 +273,11 @@ def _build_entries():
                      {'周本': catalog.weekly_display_names()[0], '次数': 3,
                       **days_default},
                      {'周本': '按 BOSS 名称展示，实际按副本名称查找；一次 60 体力。',
-                      '次数': '每周最多 3 次；填 0 表示按周上限与体力刷取。', **days_desc},
+                      '次数': '单日最多刷取次数（每周上限 3 次）；例如填 1 可每天打 1 次直到本周 0/3 清完；填 0 表示按周上限与体力刷取。',
+                      **weekly_days_desc},
                      {'周本': {'type': 'drop_down', 'options': catalog.weekly_display_names()},
                       '次数': {'min': 0, 'max': 3}, **days_type},
-                     description='战歌重奏为周常副本，领取奖励计入体力消耗，每周最多三次。',
+                     description='战歌重奏为周常副本，领取奖励计入体力消耗，每周最多三次；设定的运行日起若本周仍有剩余次数会自动继续刷取直到清完。',
                      icon='history', stamina=60),
         RoutineEntry('training_guide', '培养目标自动补齐', '清体力',
                      {'目标角色': '', '体力预算': 240,

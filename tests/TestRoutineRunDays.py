@@ -62,11 +62,22 @@ class TestRoutineRunDays(unittest.TestCase):
         self.assertEqual(items[0]['params'][RUN_DAYS_KEY], '周六')
         self.assertEqual(items[1]['params'][RUN_DAYS_KEY], ANY_DAY)
 
-    def test_normalize_preserves_valid_single_value(self):
+    def test_preserves_valid_single_value(self):
         items = normalize_items([
             {'id': 'weekly_boss', 'enabled': True, 'params': {RUN_DAYS_KEY: '周日'}},
         ])
         self.assertEqual(items[0]['params'][RUN_DAYS_KEY], '周日')
+
+    def test_weekly_carry_over_runs_from_selected_day_through_sunday(self):
+        # 2026-11-20 is Friday -> 周五 (index 4); carry_over lets Sat/Sun catch up until done.
+        params = {RUN_DAYS_KEY: '周五'}
+        self.assertFalse(is_scheduled_today(params, date(2026, 11, 16), carry_over=True))  # 周一
+        self.assertFalse(is_scheduled_today(params, date(2026, 11, 19), carry_over=True))  # 周四
+        self.assertTrue(is_scheduled_today(params, date(2026, 11, 20), carry_over=True))   # 周五
+        self.assertTrue(is_scheduled_today(params, date(2026, 11, 21), carry_over=True))   # 周六
+        self.assertTrue(is_scheduled_today(params, date(2026, 11, 22), carry_over=True))   # 周日
+        # Without carry_over (e.g. nightmare_nest), Saturday does not run Friday-only steps.
+        self.assertFalse(is_scheduled_today(params, date(2026, 11, 21), carry_over=False))
 
 
 if __name__ == '__main__':

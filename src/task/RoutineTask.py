@@ -567,7 +567,7 @@ class RoutineTask(WWOneTimeTask, BaseCombatTask):
             entry_id = item['id']
             entry = status_list[index - 1] if status_list else None
             today = reset_day()
-            if not is_scheduled_today(item['params'], today):
+            if not is_scheduled_today(item['params'], today, carry_over=(entry_id in weekly_entries)):
                 self.log_info(self.tr('步骤「{id}」今日非运行日，跳过。').format(id=entry_id))
                 self.results.append((entry_id, 'skipped', ''))
                 if entry is not None:
@@ -632,10 +632,10 @@ class RoutineTask(WWOneTimeTask, BaseCombatTask):
                         try:
                             completed = bool(getattr(
                                 self.get_task_by_class(FarmEchoTask),
-                                '_last_claim_completed_quota', True,
+                                '_weekly_claims_exhausted', False,
                             ))
                         except Exception:
-                            completed = True
+                            completed = False
                     if completed:
                         try:
                             weekly_store.mark_done(entry_id, account=acct_for_week)

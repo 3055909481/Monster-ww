@@ -17,6 +17,11 @@ logger = Logger.get_logger(__name__)
 
 _CLAIM_COST_RE = re.compile(r'领取奖励需消耗\s*(\d+)\s*点结晶波片')
 _WEEKLY_ZERO_RE = re.compile(r'本周剩余可收取次数[:：]?\s*0\s*/\s*\d+')
+_WEEKLY_CLAIMS_RE = re.compile(
+    r'(?:(?:本[周週]|剩[余餘]|可收取|次[数數]|Weekly|Reward|Claims?|Attempts?|Remaining)[^0-9\r\n]{0,24})'
+    r'(\d+)\s*/\s*(\d+)',
+    re.IGNORECASE,
+)
 _DOUBLE_CLAIM_RE = re.compile(r'双倍|雙倍|Double|\b120\b|2x', re.IGNORECASE)
 _BOSS_LEVEL_CHOICE_RE = re.compile(r'\b(?:40|50|60|70|80|90|100)\b')
 _SOLO_CHALLENGE_BTN_RE = re.compile(r'单人挑[战戰]|單人挑[戰]|Solo\s*Challenge', re.IGNORECASE)
@@ -107,6 +112,8 @@ class FarmEchoTask(WWOneTimeTask, BaseCombatTask):
         self._claim_rewards = False
         self._weekly_claims_exhausted = False
         self._last_claim_completed_quota = False
+        self._known_weekly_remaining = None
+        self._known_weekly_cap = None
 
     def on_combat_check(self):
         if not self._in_realm:
@@ -148,6 +155,8 @@ class FarmEchoTask(WWOneTimeTask, BaseCombatTask):
 
     def run(self, retries=3):
         self.aim_boss = None
+        self._known_weekly_remaining = None
+        self._known_weekly_cap = None
         # 一条龙调用也需设置计时；领奖重试保留本次会话状态。
         if not self.info.get('Echo Count'):
             self.start_time = time.time()
@@ -341,6 +350,13 @@ class FarmEchoTask(WWOneTimeTask, BaseCombatTask):
         self.info_set('Teleport to Boss', f'{teleport_to_boss} {serial_number - 1}')
         self.openF2Book('gray_book_boss')
         self.open_boss_book(feature)
+        if feature == 'zhange':
+            parsed = self._sync_weekly_claims_from_screen('book')
+            if parsed is None and self._has_feature_safe('ocr') and self._has_feature_safe('sleep'):
+                self.sleep(0.4)
+                parsed = self._sync_weekly_claims_from_screen('book')
+            if parsed is not None and parsed[0] <= 0 and getattr(self, '_claim_rewards', False):
+                raise _WeeklyClaimsExhausted(f'Weekly challenge claims exhausted (0/{parsed[1]})')
         # special nightmares are listed after the nightmare nests
         book_serial = serial_number + sum(structure[:-1]) if structure else serial_number
         if teleport_to_boss in ('Weekly Challenge', 'Boss Challenge'):
@@ -458,8 +474,12 @@ class FarmEchoTask(WWOneTimeTask, BaseCombatTask):
 
     def click_solo_challenge(self):
         if getattr(self, '_claim_rewards', False):
-            if self.config.get('Teleport to Boss') == 'Weekly Challenge' and self._is_weekly_claims_zero():
-                raise _WeeklyClaimsExhausted('Weekly challenge claims exhausted (0/3)')
+            if self.config.get('Teleport to Boss') == 'Weekly Challenge':
+                parsed = self._sync_weekly_claims_from_screen('challenge')
+                if (parsed is not None and parsed[0] <= 0) or self._is_weekly_claims_zero():
+                    cap = parsed[1] if parsed else (getattr(self, '_known_weekly_cap', None) or 3)
+                    self._record_profile_weekly_boss(remaining=0, cap=cap, source='game')
+                    raise _WeeklyClaimsExhausted(f'Weekly challenge claims exhausted (0/{cap})')
         self.click(0.880, 0.911, after_sleep=2)
         if getattr(self, '_claim_rewards', False):
             if self.wait_feature('skip_dialog_check', horizontal_variance=0.1, vertical_variance=0.1,
@@ -814,6 +834,60 @@ class FarmEchoTask(WWOneTimeTask, BaseCombatTask):
             logger.info(f"boss_string is {find_boxes_by_name(texts, [re.compile(r'(?i)^L[Vv].*')])}")
 
     # ------------------------------------------------- Boss / Weekly Claim Mode
+    @staticmethod
+    def _parse_weekly_claims_boxes(boxes):
+        if not boxes:
+            return None
+        texts = [str(getattr(b, 'name', '') or '').strip() for b in boxes]
+        for text in texts:
+            if m := _WEEKLY_CLAIMS_RE.search(text):
+                rem, cap = int(m.group(1)), int(m.group(2))
+                if 1 <= cap <= 10 and 0 <= rem <= cap:
+                    return rem, cap
+        ordered = sorted(boxes, key=lambda b: (round(getattr(b, 'y', 0) / 20), getattr(b, 'x', 0)))
+        joined = ' '.join(str(getattr(b, 'name', '') or '').strip() for b in ordered)
+        if m := _WEEKLY_CLAIMS_RE.search(joined):
+            rem, cap = int(m.group(1)), int(m.group(2))
+            if 1 <= cap <= 10 and 0 <= rem <= cap:
+                return rem, cap
+        return None
+
+    def _read_weekly_claims_count(self, location='book'):
+        if not self._has_feature_safe('ocr'):
+            return None
+        bounds = (0.32, 0.11, 0.66, 0.22) if location == 'book' else (0.30, 0.70, 0.96, 0.96)
+        try:
+            boxes = self.ocr(*bounds) or []
+        except Exception:
+            return None
+        return self._parse_weekly_claims_boxes(boxes)
+
+    def _sync_weekly_claims_from_screen(self, location='book'):
+        parsed = self._read_weekly_claims_count(location)
+        if parsed is None:
+            return None
+        rem, cap = parsed
+        self._known_weekly_remaining = rem
+        self._known_weekly_cap = cap
+        self._record_profile_weekly_boss(remaining=rem, cap=cap, source='game')
+        if self._has_feature_safe('log_info'):
+            self.log_info(self.tr('战歌重奏本周剩余可收取次数：{rem}/{cap}').format(rem=rem, cap=cap))
+        return rem, cap
+
+    def _record_weekly_claim_spent(self, claim_count):
+        if claim_count <= 0:
+            return
+        cap = getattr(self, '_known_weekly_cap', None) or 3
+        known = getattr(self, '_known_weekly_remaining', None)
+        if known is not None:
+            new_rem = max(0, known - claim_count)
+            self._known_weekly_remaining = new_rem
+            self._record_profile_weekly_boss(remaining=new_rem, cap=cap, source='game')
+            if new_rem <= 0:
+                self._weekly_claims_exhausted = True
+        else:
+            self._record_profile_weekly_boss(used_delta=claim_count, cap=cap)
+
     def _is_weekly_claims_zero(self):
         try:
             boxes = self.ocr(0.30, 0.70, 0.96, 0.96, match=_WEEKLY_ZERO_RE)
@@ -922,8 +996,8 @@ class FarmEchoTask(WWOneTimeTask, BaseCombatTask):
             _, used = self.use_stamina(once=_BOSS_CLAIM_COST, must_use=0, force_single=force_single)
             self.info_incr('used stamina', used)
             self.report_stamina_used(used, label=report_label, reward=report_reward)
-            if weekly:
-                self._record_profile_weekly_boss(used_delta=max(1, used // _BOSS_CLAIM_COST))
+            if weekly and used > 0:
+                self._record_weekly_claim_spent(max(1, used // _BOSS_CLAIM_COST))
             return used, (before_stamina - used if before_stamina >= used else -1)
 
         expected_cost = cost or _BOSS_CLAIM_COST
@@ -962,7 +1036,7 @@ class FarmEchoTask(WWOneTimeTask, BaseCombatTask):
         if remaining >= 0:
             self._record_profile_stamina(remaining)
         if weekly:
-            self._record_profile_weekly_boss(used_delta=max(1, expected_cost // _BOSS_CLAIM_COST))
+            self._record_weekly_claim_spent(max(1, expected_cost // _BOSS_CLAIM_COST))
         return expected_cost, remaining
 
     def farm_and_claim(self, max_runs=0, weekly=False, max_recovery_retries=3):
@@ -979,6 +1053,8 @@ class FarmEchoTask(WWOneTimeTask, BaseCombatTask):
         self._claim_rewards = True
         self._weekly_claims_exhausted = False
         self._last_claim_completed_quota = False
+        self._known_weekly_remaining = None
+        self._known_weekly_cap = None
         self.info_incr('used stamina', 0)
 
         requested_runs = int(max_runs or 0)
@@ -1005,6 +1081,10 @@ class FarmEchoTask(WWOneTimeTask, BaseCombatTask):
             while True:
                 if effective_cap > 0 and runs >= effective_cap:
                     self._last_claim_completed_quota = True
+                    if weekly:
+                        cap = getattr(self, '_known_weekly_cap', None) or 3
+                        if getattr(self, '_known_weekly_remaining', None) == 0 or runs >= cap:
+                            self._weekly_claims_exhausted = True
                     self.log_info(self.tr('reached configured boss claim count ({runs})').format(runs=runs))
                     return stamina_spent
 
@@ -1028,15 +1108,29 @@ class FarmEchoTask(WWOneTimeTask, BaseCombatTask):
                     self.teleport_to_configured_boss_and_prepare()
                 except _WeeklyClaimsExhausted as info:
                     self.log_info(str(info))
+                    cap = getattr(self, '_known_weekly_cap', None) or 3
+                    self._known_weekly_remaining = 0
                     self._weekly_claims_exhausted = True
                     self._last_claim_completed_quota = True
-                    self._record_profile_weekly_boss(remaining=0)
+                    self._record_profile_weekly_boss(remaining=0, cap=cap, source='game')
                     self._make_sure_in_world()
                     return stamina_spent
                 except _NoClaimableReward as info:
                     self.log_info(str(info))
                     self._make_sure_in_world()
                     return stamina_spent
+
+                if weekly and getattr(self, '_known_weekly_remaining', None) is not None:
+                    cap = getattr(self, '_known_weekly_cap', None) or 3
+                    max_possible_total = runs + self._known_weekly_remaining
+                    if max_possible_total <= runs:
+                        self._weekly_claims_exhausted = True
+                        self._last_claim_completed_quota = True
+                        self._record_profile_weekly_boss(remaining=0, cap=cap, source='game')
+                        self._make_sure_in_world()
+                        return stamina_spent
+                    if effective_cap <= 0 or effective_cap > max_possible_total:
+                        effective_cap = max_possible_total
 
                 while True:
                     try:
@@ -1068,6 +1162,11 @@ class FarmEchoTask(WWOneTimeTask, BaseCombatTask):
                         reached_cap = bool(effective_cap > 0 and runs >= effective_cap)
                         if reached_cap:
                             self._last_claim_completed_quota = True
+                        if weekly:
+                            known_rem = getattr(self, '_known_weekly_remaining', None)
+                            cap = getattr(self, '_known_weekly_cap', None) or 3
+                            if (known_rem is not None and known_rem <= 0) or runs >= cap:
+                                self._weekly_claims_exhausted = True
 
                         if self._in_realm and (buttons := self._boss_result_buttons()):
                             can_rechallenge = (
@@ -1080,8 +1179,11 @@ class FarmEchoTask(WWOneTimeTask, BaseCombatTask):
                                                      vertical_variance=0.1, raise_if_not_found=False, time_out=1):
                                     self.send_key('esc', after_sleep=0.5)
                                     if weekly:
+                                        cap = getattr(self, '_known_weekly_cap', None) or 3
+                                        self._known_weekly_remaining = 0
                                         self._weekly_claims_exhausted = True
                                         self._last_claim_completed_quota = True
+                                        self._record_profile_weekly_boss(remaining=0, cap=cap, source='game')
                                     if exit_buttons := self._boss_result_buttons():
                                         self.click(exit_buttons['退出副本'], after_sleep=1)
                                     self._make_sure_in_world()

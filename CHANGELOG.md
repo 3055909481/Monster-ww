@@ -2,6 +2,11 @@
 
 Release history starts at v3.0.0.
 
+## v1.1.50 (2026-12-05)
+
+- Fixed Weekly Challenge (`战歌重奏`) remaining-attempts tracking by OCRing the live `本周剩余可收取次数：X/3` counter directly on the F2 selection screen (and challenge screen), syncing it to `AccountProfileStore` (`source='game'`), short-circuiting immediately when `0/3` is detected, clamping daily farm runs to the actual in-game remaining quota, syncing initial counts from `CultivationTask.read_goals`, and guarding against zero-stamina overcounting in `_confirm_boss_claim_dialog`.
+- Fixed daily-capped weekly runs (e.g. `次数=1` when `3/3` remain) and weekly carry-over scheduling (`RoutineTask`, `RoutinePlans`, `AccountProfileStore`): `WeeklyCompletionStore` now marks `weekly_boss` complete only when the weekly `0/3` quota is exhausted, cards no longer force `0/3` when an explicit count exists, and selecting a start weekday (e.g. `周五`) for weekly steps (`weekly_boss`, `weekly_garden`) automatically carries over across subsequent days (Sat/Sun) within the same game week until exhausted.
+
 ## v1.1.49 (2026-12-05)
 
 - Fixed a 120-second `ensure_main` stall and 30-second blind treasure walk when Tacet Suppression or domain combat ended on the **Challenge Failed (`挑战失败`)** result screen (`BaseWWTask`, `TacetTask`, `DomainTask`): added dual-check OCR (`挑战失败` + `退出副本`) to exit immediately via the quit button and recover cleanly.
