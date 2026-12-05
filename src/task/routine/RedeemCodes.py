@@ -48,6 +48,16 @@ def parse_redeem_codes(raw):
     return codes
 
 
+def mask_redeem_code(code):
+    """Mask middle characters of a redeem code before writing to logs."""
+    text = str(code or '').strip()
+    if len(text) <= 2:
+        return '***' if text else ''
+    if len(text) <= 5:
+        return f'{text[0]}***{text[-1]}'
+    return f'{text[:3]}***{text[-3:]}'
+
+
 class RedeemHistoryStore:
     """Atomic JSON store tracking already-redeemed/expired codes per account."""
 

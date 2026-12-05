@@ -1,3 +1,4 @@
+import random
 import re
 
 
@@ -490,7 +491,9 @@ class DailyTask(EchoBoxMixin, WWOneTimeTask, BaseCombatTask):
 
     def redeem_codes(self, raw_codes, skip_recorded=True, claim_mail=True):
         """Redeem one or more gift codes via ESC -> Settings -> Other Settings."""
-        from src.task.routine.RedeemCodes import RedeemHistoryStore, parse_redeem_codes
+        from src.task.routine.RedeemCodes import (
+            RedeemHistoryStore, mask_redeem_code, parse_redeem_codes,
+        )
 
         codes = parse_redeem_codes(raw_codes)
         if not codes:
@@ -525,17 +528,18 @@ class DailyTask(EchoBoxMixin, WWOneTimeTask, BaseCombatTask):
                 self._enter_redeem_code(code)
                 self._click_redeem_confirm()
                 outcome = self._consume_redeem_feedback()
+                masked = mask_redeem_code(code)
                 if outcome == 'success':
                     redeemed.append(code)
                     store.record(code, 'success', account=account)
-                    self.log_info(self.tr('兑换码兑换成功：{code}').format(code=code))
+                    self.log_info(self.tr('兑换码兑换成功：{code}').format(code=masked))
                 elif outcome == 'used_or_invalid':
                     already_done.append(code)
                     store.record(code, 'used_or_invalid', account=account)
-                    self.log_warning(self.tr('兑换码已使用或无效/已过期，已跳过：{code}').format(code=code))
+                    self.log_warning(self.tr('兑换码已使用或无效/已过期，已跳过：{code}').format(code=masked))
                 else:
                     failed.append(code)
-                    self.log_warning(self.tr('兑换码未能确认结果，留待下次重试：{code}').format(code=code))
+                    self.log_warning(self.tr('兑换码未能确认结果，留待下次重试：{code}').format(code=masked))
         finally:
             try:
                 self.ensure_main(time_out=30)
@@ -600,8 +604,10 @@ class DailyTask(EchoBoxMixin, WWOneTimeTask, BaseCombatTask):
             y = self._find_redeem_button_y()
             if y is not None:
                 return y
-            self.scroll_relative(0.55, 0.55, -5)
-            self.sleep(0.6)
+            self.scroll_relative(
+                random.uniform(0.48, 0.62), random.uniform(0.48, 0.62), -5,
+            )
+            self.sleep(random.uniform(0.5, 0.8))
         return self._find_redeem_button_y()
 
     def _find_redeem_button_y(self):
@@ -646,10 +652,10 @@ class DailyTask(EchoBoxMixin, WWOneTimeTask, BaseCombatTask):
         if y is None:
             return None
         for _ in range(3):
-            self.click(0.735, y, after_sleep=0.8)
+            self.click(0.735, y, after_sleep=random.uniform(0.68, 0.96))
             if self._is_redeem_dialog_open():
                 return y
-            self.sleep(0.5)
+            self.sleep(random.uniform(0.42, 0.68))
         return y if self._is_redeem_dialog_open() else None
 
     def _enter_redeem_code(self, code):
@@ -660,7 +666,7 @@ class DailyTask(EchoBoxMixin, WWOneTimeTask, BaseCombatTask):
             previous_clip, clip_written = self._set_clipboard_text(code)
             if clip_written:
                 # Built-in paste icon at the right edge of the input field works even in background mode.
-                self.click(0.734, 0.471, after_sleep=0.45)
+                self.click(0.734, 0.471, after_sleep=random.uniform(0.38, 0.58))
         finally:
             if clip_written:
                 self._restore_clipboard_text(previous_clip)
@@ -669,7 +675,7 @@ class DailyTask(EchoBoxMixin, WWOneTimeTask, BaseCombatTask):
             return
 
         # Fallback: focus input field, clear any text, and type characters directly.
-        self.click(0.46, 0.471, after_sleep=0.25)
+        self.click(0.46, 0.471, after_sleep=random.uniform(0.20, 0.34))
         self._clear_input_field()
         interaction = getattr(getattr(self, 'executor', None), 'interaction', None)
         is_pm = interaction is not None and type(interaction).__name__ in (
@@ -679,8 +685,12 @@ class DailyTask(EchoBoxMixin, WWOneTimeTask, BaseCombatTask):
             self.input_text(code)
         else:
             for ch in code:
-                self.send_key(ch, down_time=0.015, after_sleep=0.025)
-        self.sleep(0.35)
+                self.send_key(
+                    ch,
+                    down_time=random.uniform(0.014, 0.028),
+                    after_sleep=random.uniform(0.025, 0.065),
+                )
+        self.sleep(random.uniform(0.28, 0.45))
 
     def _input_box_populated(self, code):
         texts = self.ocr(0.22, 0.42, 0.72, 0.52) or []
@@ -694,13 +704,13 @@ class DailyTask(EchoBoxMixin, WWOneTimeTask, BaseCombatTask):
     def _clear_input_field(self):
         try:
             self.send_key_down('lctrl')
-            self.send_key('a', down_time=0.02, after_sleep=0.05)
+            self.send_key('a', down_time=0.02, after_sleep=random.uniform(0.04, 0.08))
         finally:
             try:
                 self.send_key_up('lctrl')
             except Exception:
                 pass
-        self.send_key('backspace', down_time=0.02, after_sleep=0.1)
+        self.send_key('backspace', down_time=0.02, after_sleep=random.uniform(0.08, 0.14))
 
     def _set_clipboard_text(self, text):
         try:
@@ -749,10 +759,11 @@ class DailyTask(EchoBoxMixin, WWOneTimeTask, BaseCombatTask):
             self.ocr(0.48, 0.54, 0.84, 0.72) or [],
             match=_REDEEM_CONFIRM_RE,
         )
+        wait = random.uniform(1.0, 1.38)
         if btns:
-            self.click(btns[0], after_sleep=1.2)
+            self.click(btns[0], after_sleep=wait)
         else:
-            self.click(0.656, 0.627, after_sleep=1.2)
+            self.click(0.656, 0.627, after_sleep=wait)
 
     def _consume_redeem_feedback(self):
         """Read success/error toast or popup after clicking Confirm and dismiss it."""
@@ -769,7 +780,7 @@ class DailyTask(EchoBoxMixin, WWOneTimeTask, BaseCombatTask):
             if self._find_redeem_button_y() is not None and not self._is_redeem_dialog_open():
                 outcome = 'success'
                 break
-            self.sleep(0.6)
+            self.sleep(random.uniform(0.5, 0.78))
 
         # Dismiss any feedback popup if still present on screen.
         for _ in range(2):

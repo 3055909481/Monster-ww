@@ -314,6 +314,22 @@ class TestDailyReportTabQtCards(unittest.TestCase):
             tab.deleteLater()
             app.processEvents()
 
+    def test_kuro_sync_error_toast_masks_account_key(self):
+        import os
+        os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
+        from PySide6.QtWidgets import QApplication
+        app = QApplication.instance() or QApplication([])
+        from src.gui.DailyReportTab import DailyReportTab
+        tab = DailyReportTab()
+        toasts = []
+        with patch('src.gui.DailyReportTab.show_toast', side_effect=lambda parent, msg, **kw: toasts.append(msg)):
+            tab._on_kuro_sync_finished('13100007250', None, 'Token 已失效')
+        tab.deleteLater()
+        app.processEvents()
+        self.assertEqual(len(toasts), 1)
+        self.assertNotIn('13100007250', toasts[0])
+        self.assertIn('131****7250', toasts[0])
+
     def test_no_zero_arg_lambda_connected_to_qt_signals(self):
         """Cython binding=False compiles `lambda: ...` as METH_NOARGS, raising TypeError on Qt signal emissions."""
         import ast

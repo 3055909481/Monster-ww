@@ -16,7 +16,7 @@ from src.daily_report import DailyReportStore, ENTRY_META, step_label  # noqa: E
 from src.task.DailyTask import DailyTask  # noqa: E402
 from src.task.routine.RedeemCodes import (  # noqa: E402
     REDEEM_CLAIM_MAIL_KEY, REDEEM_CODES_KEY, REDEEM_SKIP_KEY, REDEEM_TASK_NAME,
-    RedeemHistoryStore, parse_redeem_codes,
+    RedeemHistoryStore, mask_redeem_code, parse_redeem_codes,
 )
 
 
@@ -34,6 +34,12 @@ class TestParseAndHistory(unittest.TestCase):
         )
         self.assertEqual(parse_redeem_codes(['A1, A2', 'A2\nB3']), ['A1', 'A2', 'B3'])
         self.assertEqual(parse_redeem_codes(''), [])
+
+    def test_mask_redeem_code_hides_middle_chars(self):
+        self.assertEqual(mask_redeem_code(''), '')
+        self.assertEqual(mask_redeem_code('AB'), '***')
+        self.assertEqual(mask_redeem_code('ABC12'), 'A***2')
+        self.assertEqual(mask_redeem_code('WUTHERINGGIFT'), 'WUT***IFT')
 
     def test_history_store_isolates_accounts_and_skips_terminal_states(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -73,6 +79,7 @@ class _FakeRedeemDailyTask:
         self.sent_keys = []
         self.mailed = 0
         self.reported = []
+        self.logs = []
         self.clip_text = 'user_prev_clip'
 
     def _daily_report_context(self):
@@ -201,11 +208,11 @@ class _FakeRedeemDailyTask:
     def tr(self, s):
         return s
 
-    def log_info(self, *a, **kw):
-        pass
+    def log_info(self, msg, *a, **kw):
+        self.logs.append(str(msg))
 
-    def log_warning(self, *a, **kw):
-        pass
+    def log_warning(self, msg, *a, **kw):
+        self.logs.append(str(msg))
 
     def info_set(self, *a, **kw):
         pass
@@ -241,6 +248,10 @@ class TestRedeemCodesExecution(unittest.TestCase):
             self.assertEqual(fake.mailed, 1)
             self.assertEqual(fake.reported, ['redeem_code'])
             self.assertEqual(fake.clip_text, 'user_prev_clip')
+            joined_logs = '\n'.join(fake.logs)
+            for raw_code in ('NEWGIFT1', 'OLDGIFT2', 'TEMP3'):
+                self.assertNotIn(raw_code, joined_logs)
+                self.assertIn(mask_redeem_code(raw_code), joined_logs)
 
             # Second run must skip NEWGIFT1 & OLDGIFT2 automatically, retrying only TEMP3.
             fake2 = _FakeRedeemDailyTask(folder, {'TEMP3': 'success'}, paste_works=False)

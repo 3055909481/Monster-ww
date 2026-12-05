@@ -30,7 +30,7 @@ from Mon.ui.qt.kit.labels import Label
 from Mon.ui.qt.kit.theme import theme
 from Mon.ui.qt.widget.CustomTab import CustomTab
 
-from src.daily_report import DailyReportStore, step_run_count
+from src.daily_report import DailyReportStore, mask_account, step_run_count
 from src.task.account.AccountProfileStore import (
     AccountProfileStore, build_account_cards_data, fetch_kuro_widget,
 )
@@ -1073,7 +1073,8 @@ class DailyReportTab(CustomTab):
         self._syncing.discard(account_key)
         if error or not isinstance(result, dict):
             self._refresh()
-            show_toast(self, f'{account_key}: {error or "同步失败"}', tone='warning')
+            masked = mask_account(account_key) or account_key
+            show_toast(self, f'{masked}: {error or "同步失败"}', tone='warning')
             return
         if self.executor is not None:
             store = AccountProfileStore(self.executor.config_folder)
