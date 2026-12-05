@@ -104,6 +104,43 @@ class TestFarmEchoTeleport(unittest.TestCase):
 
         self.assertEqual(2, task.do_run.call_count)
 
+    def test_click_configured_boss_level_falls_back_to_wider_panel_and_closest_or_solo(self):
+        from Mon import Box
+        # 1) Found in wider panel (first scan misses, second scan hits)
+        t1 = FarmEchoTask.__new__(FarmEchoTask)
+        t1.config = {'Boss Level': '80'}
+        t1.tr = lambda s: s
+        t1.click_box = Mock()
+        t1.log_warning = Mock()
+        box80 = Box(50, 760, 40, 20, name='80')
+        t1.wait_ocr = Mock(side_effect=[[], [box80]])
+        t1.click_configured_boss_level()
+        t1.click_box.assert_called_once_with(box80)
+
+        # 2) Requested level missing -> picks highest available <= requested (70 out of [70, 90])
+        t2 = FarmEchoTask.__new__(FarmEchoTask)
+        t2.config = {'Boss Level': '80'}
+        t2.tr = lambda s: s
+        t2.click_box = Mock()
+        t2.log_warning = Mock()
+        box70 = Box(50, 500, 40, 20, name='70')
+        box90 = Box(50, 700, 40, 20, name='90')
+        t2.wait_ocr = Mock(return_value=[])
+        t2.ocr = Mock(return_value=[box70, box90])
+        t2.click_configured_boss_level()
+        t2.click_box.assert_called_once_with(box70)
+
+        # 3) No level list at all, but 单人挑战 button is already visible -> does not crash
+        t3 = FarmEchoTask.__new__(FarmEchoTask)
+        t3.config = {'Boss Level': '80'}
+        t3.tr = lambda s: s
+        t3.click_box = Mock()
+        t3.log_warning = Mock()
+        t3.wait_ocr = Mock(return_value=[])
+        t3.ocr = Mock(side_effect=[[], [Box(1100, 650, 80, 30, name='单人挑战')]])
+        t3.click_configured_boss_level()
+        t3.click_box.assert_not_called()
+
 
 if __name__ == '__main__':
     unittest.main()

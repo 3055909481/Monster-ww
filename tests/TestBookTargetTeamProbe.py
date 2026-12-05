@@ -57,6 +57,21 @@ class TestBookTargetTeamProbe(unittest.TestCase):
         self.assertIn('team_start_challenge', probes[0])
         self.assertIn('team_close', probes[0])
 
+    def test_team_close_on_map_screen_is_not_treated_as_team(self):
+        task = make_task('team_close')
+        task.find_one = lambda name: FakeBox(name) if name == 'fast_travel_custom' else None
+        self.assertFalse(task.click_on_book_target(1, 20))
+
+    def test_team_close_with_travel_button_ocr_is_not_treated_as_team(self):
+        task = make_task('team_close')
+        task.ocr = lambda *a, **kw: [FakeBox('快速旅行')]
+        self.assertFalse(task.wait_after_book_click())
+
+    def test_team_close_with_solo_challenge_ocr_stays_team(self):
+        task = make_task('team_close')
+        task.ocr = lambda *a, **kw: [FakeBox('单人挑战')]
+        self.assertTrue(task.wait_after_book_click())
+
 
 if __name__ == '__main__':
     unittest.main()

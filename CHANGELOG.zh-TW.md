@@ -2,6 +2,13 @@
 
 版本歷史從v3.0.0開始。
 
+## v1.1.49 (2026-12-05)
+
+- 修復無音區與一般副本戰鬥失敗停留在「挑戰失敗」結算畫面時，`walk_to_treasure` 盲走 30 秒且 `ensure_main` 持續按 ESC 卡死 120 秒的問題：新增「挑戰失敗 + 退出副本」雙重識別，在脫戰與 `is_main` 階段直接點擊「退出副本」返回大世界並重新進入。
+- 修復從 F2 圖鑑前往戰歌重奏（如「定序諸理之律 / 天演溯心」）時，`team_close` 誤判地圖關閉按鈕或周本難度數字超出掃描框導致 `click_configured_boss_level` 逾時失敗的問題：增加地圖特徵／按鈕文字消歧，並擴大難度掃描區域與補充就近等級及「單人挑戰」備援。
+- 同步底層框架 `Mon-script` 至 `v3.0.19-mon1`（合併上游 `ok-script` 至 `d78b67e`：`find_one` 搜尋區域透傳、Windows 插件 ACL 繼承修復、Win32 懸浮窗渲染管線重構、`drag.py` 統一拖曳軌跡、富文本任務說明與子工作階段支援），並將 `.upstream-anchor` 推進至 `be7c3431`。
+- 強化遮罩與擬人化細節：`DailyReportTab` 同步失敗提示改為顯示遮罩帳號、`DailyTask.redeem_codes` 日誌僅輸出遮罩兌換碼，並為兌換碼輸入與等待加入隨機節拍抖動。
+
 ## v1.1.48 (2026-12-05)
 
 - 新增全自動多兌換碼領取功能（`DailyTask.redeem_codes` 與 `src/task/routine/RedeemCodes.py`）：從大世界進入 ESC 終端 → 設定齒輪 → 其他設定並捲動定位「兌換碼 / Redemption Code」（支援簡中、繁體、英文），支援剪貼簿一鍵貼上（自動還原原剪貼簿內容）與鍵盤輸入備援；依帳號獨立記錄成功或已使用／過期失效狀態（`configs/RedeemCodesHistory.json`）並於兌換後自動領取信箱獎勵。

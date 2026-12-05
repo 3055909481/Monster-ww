@@ -232,6 +232,8 @@ class DomainTask(WWOneTimeTask, BaseCombatTask):
             self.pick_f()
             try:
                 self.combat_once()
+                if hasattr(self, 'find_challenge_failed_exit') and self.find_challenge_failed_exit():
+                    raise ClaimRewardException('challenge failed')
                 self.sleep(3)
                 # 领奖识别失败属于可恢复错误：转成专用异常，交给外层恢复循环
                 # 走「退本 → 回大世界 → F2 重进」，而不是冒泡到框架直接停任务。

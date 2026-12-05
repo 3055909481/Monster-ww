@@ -226,10 +226,14 @@ class TacetTask(WWOneTimeTask, BaseCombatTask):
         """
         try:
             self.combat_once(target=True)
+            if hasattr(self, 'find_challenge_failed_exit') and self.find_challenge_failed_exit():
+                raise ClaimRewardException('challenge failed')
             self.walk_to_treasure()
-        except CharDeadException:
-            raise  # 死亡/复活失败原样上抛, 交 farm_tacet 退本重进
+        except (CharDeadException, ClaimRewardException):
+            raise  # 死亡/复活失败或挑战失败原样上抛, 交 farm_tacet 退本重进
         except Exception as first_error:
+            if hasattr(self, 'find_challenge_failed_exit') and self.find_challenge_failed_exit():
+                raise ClaimRewardException('challenge failed') from first_error
             if not self.in_realm() or not self.wait_combat(target=True, time_out=5, raise_if_not_found=False):
                 raise ClaimRewardException(str(first_error)) from first_error
             logger.info('Tacet reward is unavailable and combat is still active. Resuming in the same arena.')

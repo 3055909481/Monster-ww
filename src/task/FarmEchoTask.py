@@ -18,6 +18,8 @@ logger = Logger.get_logger(__name__)
 _CLAIM_COST_RE = re.compile(r'领取奖励需消耗\s*(\d+)\s*点结晶波片')
 _WEEKLY_ZERO_RE = re.compile(r'本周剩余可收取次数[:：]?\s*0\s*/\s*\d+')
 _DOUBLE_CLAIM_RE = re.compile(r'双倍|雙倍|Double|\b120\b|2x', re.IGNORECASE)
+_BOSS_LEVEL_CHOICE_RE = re.compile(r'\b(?:40|50|60|70|80|90|100)\b')
+_SOLO_CHALLENGE_BTN_RE = re.compile(r'单人挑[战戰]|單人挑[戰]|Solo\s*Challenge', re.IGNORECASE)
 _BOSS_CLAIM_COST = 60
 
 
@@ -348,10 +350,16 @@ class FarmEchoTask(WWOneTimeTask, BaseCombatTask):
             is_team = self.wait_after_book_click()
         else:
             is_team = self.click_on_book_target(book_serial, total_number, structure)
+        if is_team and self._has_feature_safe('find_one') and any(
+            self.find_one(name) for name in ('fast_travel_custom', 'gray_teleport', 'remove_custom')
+        ):
+            is_team = False
         if is_team:
             if teleport_to_boss == 'Weekly Challenge':
-                self.click_configured_boss_level()
-                self.click_solo_challenge()
+                already_team = self._has_feature_safe('find_one') and self.find_one('team_start_challenge')
+                if not already_team:
+                    self.click_configured_boss_level()
+                    self.click_solo_challenge()
             self.click_team_challenge()
         else:
             self.realm_entry_at_heal_point = False  # 传送到 boss 附近再走进本, 退本不会回到信标
@@ -404,10 +412,42 @@ class FarmEchoTask(WWOneTimeTask, BaseCombatTask):
         self._just_entered_boss_realm = True
         self.init_parameters()
 
+    def _has_feature_safe(self, attr):
+        return getattr(self, 'executor', None) is not None or attr in getattr(self, '__dict__', {})
+
     def click_configured_boss_level(self):
-        boss_level = str(self.config.get('Boss Level', '80'))
-        level_boxes = self.wait_ocr(0.030, 0.113, 0.323, 0.660, match=re.compile(re.escape(boss_level)),
-                                    raise_if_not_found=True, time_out=10, settle_time=1)
+        boss_level = str(self.config.get('Boss Level', '80')).strip()
+        exact_re = re.compile(rf'(?<!\d){re.escape(boss_level)}(?!\d)')
+        level_boxes = self.wait_ocr(0.030, 0.113, 0.323, 0.660, match=exact_re,
+                                    raise_if_not_found=False, time_out=4, settle_time=0.5)
+        if not level_boxes:
+            level_boxes = self.wait_ocr(0.020, 0.080, 0.450, 0.880, match=exact_re,
+                                        raise_if_not_found=False, time_out=4, settle_time=0.5)
+        if not level_boxes:
+            candidates = self.ocr(0.020, 0.080, 0.450, 0.880, match=_BOSS_LEVEL_CHOICE_RE) or []
+            if candidates:
+                try:
+                    target_val = int(boss_level)
+                except ValueError:
+                    target_val = 80
+                scored = []
+                for box in candidates:
+                    m = _BOSS_LEVEL_CHOICE_RE.search(str(getattr(box, 'name', '') or ''))
+                    if m:
+                        val = int(m.group(0))
+                        scored.append((0 if val <= target_val else 1, abs(target_val - val), -val, box, val))
+                if scored:
+                    scored.sort(key=lambda item: item[:3])
+                    chosen_box, chosen_val = scored[0][3], scored[0][4]
+                    self.log_warning(self.tr('Boss level {req} not found; using {chosen}').format(
+                        req=boss_level, chosen=chosen_val))
+                    self.click_box(chosen_box)
+                    return
+            solo_btns = self.ocr(0.74, 0.84, 0.98, 0.97, match=_SOLO_CHALLENGE_BTN_RE) or []
+            if solo_btns:
+                self.log_warning(self.tr('No selectable boss level found; using preselected solo challenge'))
+                return
+            raise RuntimeError(self.tr('Can not find boss level {boss_level}').format(boss_level=boss_level))
         if isinstance(level_boxes, list):
             level_box = level_boxes[0] if level_boxes else None
         else:

@@ -84,6 +84,13 @@ WIDE_MODE_UI_SCALE = 0.75
 # 编队界面的判据。team_close 是可交互按钮, 鼠标悬停时会放大变形, 匹配分数掉到 0.62;
 # team_start_challenge 在同一帧不随悬停变化, 且下一步本来就要点它。
 TEAM_SCREEN_FEATURES = ('team_start_challenge', 'team_close')
+_CHALLENGE_FAILED_RE = re.compile(r'挑[战戰]失[败敗]|Challenge\s*Failed', re.IGNORECASE)
+_EXIT_DOMAIN_BTN_RE = re.compile(r'^\s*(?:退[出齣]\s*副[本本]|Leave\s*Domain|Quit|Exit)\s*$', re.IGNORECASE)
+_MAP_TRAVEL_BTN_RE = re.compile(r'传\s*送|傳\s*送|快速旅行|Fast\s*Travel', re.IGNORECASE)
+_SOLO_OR_TEAM_BTN_RE = re.compile(
+    r'单人挑[战戰]|單人挑[戰]|开始挑[战戰]|開始挑[戰]|开启挑[战戰]|開啟挑[戰]|Solo|Start\s*Challenge',
+    re.IGNORECASE,
+)
 
 
 class BaseWWTask(BaseTask):
@@ -359,19 +366,30 @@ class BaseWWTask(BaseTask):
         return None
 
     def walk_to_box(self, find_function, time_out=30, end_condition=None, y_offset=0.05, x_threshold=0.07,
-                    use_hook=False):
+                    use_hook=False, abort_condition=None):
         start = time.time()
         while time.time() - start < time_out:
             if ended := self.do_walk_to_box(find_function, time_out=time_out - (time.time() - start),
                                             end_condition=end_condition, y_offset=y_offset,
-                                            x_threshold=x_threshold, use_hook=use_hook):
+                                            x_threshold=x_threshold, use_hook=use_hook,
+                                            abort_condition=abort_condition):
                 return ended
 
     def do_walk_to_box(self, find_function, time_out=30, end_condition=None, y_offset=0.05, x_threshold=0.07,
-                       use_hook=False):
+                       use_hook=False, abort_condition=None):
         if find_function:
-            self.wait_until(lambda: (not end_condition or end_condition()) or find_function(), raise_if_not_found=True,
-                            time_out=time_out)
+            aborted = False
+
+            def _wait_pred():
+                nonlocal aborted
+                if abort_condition and abort_condition():
+                    aborted = True
+                    return True
+                return (not end_condition or end_condition()) or find_function()
+
+            self.wait_until(_wait_pred, raise_if_not_found=True, time_out=time_out)
+            if aborted:
+                raise RuntimeError('walk aborted by screen state')
         last_direction = None
         start = time.time()
         ended = False
@@ -381,6 +399,8 @@ class BaseWWTask(BaseTask):
         try:
             while time.time() - start < time_out:
                 self.next_frame()
+                if abort_condition and abort_condition():
+                    raise RuntimeError('walk aborted by screen state')
                 if end_condition:
                     ended = end_condition()
                     if ended:
@@ -1168,10 +1188,54 @@ class BaseWWTask(BaseTask):
                                           threshold=0.6)
         return bool(dialog_3_dots)
 
+    def _can_probe_attr(self, attr):
+        return getattr(self, 'executor', None) is not None or attr in getattr(self, '__dict__', {})
+
+    def find_challenge_failed_exit(self):
+        """Return the ``退出副本`` button Box if the ``挑战失败`` screen is showing."""
+        if not self._can_probe_attr('ocr'):
+            return None
+        exits = self.ocr(0.20, 0.78, 0.52, 0.90, match=_EXIT_DOMAIN_BTN_RE, name='challenge_failed_exit') or []
+        if not exits:
+            return None
+        headers = self.ocr(0.28, 0.22, 0.72, 0.45, match=_CHALLENGE_FAILED_RE, name='challenge_failed_title') or []
+        if not headers:
+            return None
+        return exits[0]
+
+    def exit_challenge_failed_screen(self):
+        """Dismiss the domain ``挑战失败`` result screen by clicking ``退出副本``."""
+        exit_btn = self.find_challenge_failed_exit()
+        if not exit_btn:
+            return False
+        self.log_warning(self.tr('Challenge failed screen detected, clicking exit domain'))
+        self.click(exit_btn, after_sleep=2)
+        if self._can_probe_attr('find_one'):
+            confirm = self.find_one(
+                ['confirm_btn_hcenter_vcenter', 'confirm_btn_highlight_hcenter_vcenter'],
+                threshold=0.7,
+            )
+            if confirm:
+                self.click(confirm, after_sleep=2)
+        return True
+
     def walk_to_treasure(self, send_f=True, raise_if_not_found=True):
         self.log_info(self.tr('start walk_to_treasure'))
-        if not self.walk_to_box(self.find_treasure_icon, end_condition=self.find_f_with_claim_text):
-            if not self.walk_to_box(self.find_treasure_icon, end_condition=self.find_f_with_text):
+        if self.find_challenge_failed_exit():
+            raise RuntimeError('challenge failed screen detected')
+        last_check = [time.monotonic()]
+
+        def _aborted():
+            now = time.monotonic()
+            if now - last_check[0] < 2.5:
+                return False
+            last_check[0] = now
+            return bool(self.find_challenge_failed_exit())
+
+        if not self.walk_to_box(self.find_treasure_icon, end_condition=self.find_f_with_claim_text,
+                                abort_condition=_aborted):
+            if not self.walk_to_box(self.find_treasure_icon, end_condition=self.find_f_with_text,
+                                    abort_condition=_aborted):
                 raise Exception(self.tr('can not walk to treasure!'))
         if send_f:
             self.walk_until_f(time_out=2, backward_time=0, raise_if_not_found=raise_if_not_found)
@@ -1363,6 +1427,8 @@ class BaseWWTask(BaseTask):
             elif hasattr(self, 'close_revive_popup'):
                 self.close_revive_popup()
             return False
+        if hasattr(self, 'exit_challenge_failed_screen') and self.exit_challenge_failed_screen():
+            return self.in_team_and_world()
         if esc:
             self.log_debug('main esc')
             self.back(after_sleep=2)
@@ -2440,7 +2506,26 @@ class BaseWWTask(BaseTask):
         self.click(target, after_sleep=1)
         feature = self.wait_feature(['fast_travel_custom', 'gray_teleport', 'remove_custom', *TEAM_SCREEN_FEATURES],
                                     time_out=10, settle_time=0.5, raise_if_not_found=True)
-        return feature.name in TEAM_SCREEN_FEATURES
+        return self._book_click_result_is_team(feature)
+
+    def _book_click_result_is_team(self, feature):
+        """Disambiguate map screens whose top-right X also matches ``team_close``."""
+        name = getattr(feature, 'name', '')
+        if name not in TEAM_SCREEN_FEATURES:
+            return False
+        if name == 'team_start_challenge':
+            return True
+        if self._can_probe_attr('find_one'):
+            for map_feat in ('fast_travel_custom', 'gray_teleport', 'remove_custom'):
+                if self.find_one(map_feat):
+                    return False
+        if self._can_probe_attr('ocr'):
+            btns = self.ocr(0.74, 0.84, 0.98, 0.97, name='book_dest_action') or []
+            has_travel = any(_MAP_TRAVEL_BTN_RE.search(str(getattr(b, 'name', '') or '')) for b in btns)
+            has_team = any(_SOLO_OR_TEAM_BTN_RE.search(str(getattr(b, 'name', '') or '')) for b in btns)
+            if has_travel and not has_team:
+                return False
+        return True
 
     # 素材获取列表：名字列（含地区标题）和每行右侧「直接挑战/前往」按钮所在的竖条
     BOOK_NAME_BOX = (0.44, 0.19, 0.70, 0.90)
@@ -2593,7 +2678,7 @@ class BaseWWTask(BaseTask):
         feature = self.wait_feature(['fast_travel_custom', 'gray_teleport', 'remove_custom', *TEAM_SCREEN_FEATURES],
                                     time_out=10, settle_time=0.5, raise_if_not_found=True,
                                     pre_action=self.handle_early_arrival_confirm)
-        return feature.name in TEAM_SCREEN_FEATURES
+        return self._book_click_result_is_team(feature)
 
     def change_time_to_night(self):
         logger.info('change time to night')

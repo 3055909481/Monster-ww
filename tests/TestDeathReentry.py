@@ -378,5 +378,64 @@ class TestQuestDialogRevivePrompt(unittest.TestCase):
         task.check_skip.assert_not_called()
 
 
+class TestChallengeFailedScreenRecovery(unittest.TestCase):
+
+    def test_is_main_clicks_exit_domain_on_challenge_failed_screen(self):
+        from types import SimpleNamespace
+        from Mon import Box, og
+        from src.task.BaseWWTask import BaseWWTask
+
+        task = BaseWWTask.__new__(BaseWWTask)
+        task.tr = lambda msg, **kw: msg
+        task.login_screen_visible = False
+        world_ready = {'done': False}
+        task.in_team_and_world = lambda: world_ready['done']
+        task.wait_login = lambda: False
+        task.handle_monthly_card = lambda: False
+        task.handle_cloud_disconnect = lambda: False
+        task._handle_disconnect_popup = lambda: False
+        task.find_one = lambda *a, **kw: None
+        task.back = Mock()
+        task.log_warning = Mock()
+        exit_btn = Box(420, 600, 120, 36, name='退出副本')
+
+        def fake_ocr(*args, **kwargs):
+            name = kwargs.get('name')
+            if name == 'challenge_failed_exit':
+                return [exit_btn] if not world_ready['done'] else []
+            if name == 'challenge_failed_title':
+                return [Box(550, 220, 140, 40, name='挑战失败')]
+            return []
+
+        task.ocr = fake_ocr
+        clicked = []
+
+        def fake_click(target, **kwargs):
+            clicked.append(target)
+            if target is exit_btn:
+                world_ready['done'] = True
+
+        task.click = fake_click
+
+        with patch.object(og, 'my_app', SimpleNamespace(logged_in=True)):
+            self.assertTrue(task.is_main(esc=True))
+        self.assertEqual([exit_btn], clicked)
+        task.back.assert_not_called()
+
+    def test_tacet_clear_detects_challenge_failed_without_30s_walk(self):
+        from src.task.BaseCombatTask import ClaimRewardException
+
+        task = TacetTask.__new__(TacetTask)
+        task.combat_once = Mock()
+        task.walk_to_treasure = Mock()
+        task.find_challenge_failed_exit = Mock(return_value=object())
+        task.in_realm = lambda: False
+
+        with self.assertRaises(ClaimRewardException):
+            task.clear_tacet_and_reach_reward()
+
+        task.walk_to_treasure.assert_not_called()
+
+
 if __name__ == '__main__':
     unittest.main()

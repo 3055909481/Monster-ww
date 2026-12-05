@@ -1,5 +1,5 @@
 {
-  "commit": "069e8f71cd1932f6a842e16aafc150b694917004",
-  "synced_at": "2026-11-29T17:34:34",
-  "note": "完整同步：回溯基线 6fe17196 后引入 Lily 修复、声骸箱子流程与上游新增测试"
+  "commit": "be7c34315ad3660dcdecfeb17973fda9c69c2af9",
+  "synced_at": "2026-12-05T16:43:00",
+  "note": "全量对齐上游 ok-wuthering-waves (be7c3431) 与底层框架 ok-script (d78b67e -> Mon-script v3.0.19-mon1)"
 }
