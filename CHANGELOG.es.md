@@ -2,6 +2,12 @@
 
 El historial comienza en v3.0.0.
 
+## v1.1.54 (2026-12-05)
+
+- Se refuerza la apertura del diálogo de recompensa en Desafío Semanal y Jefes (`FarmEchoTask._open_boss_claim_dialog`) para evitar fallos repetidos de `Boss claim dialog did not open`: espera de 8s tras el combate, centrado seguro de cámara cuando no se ve el cofre, parada prioritaria ante el texto de reclamo y un segundo intento de acercamiento y tecla F.
+- Se mejora la recuperación al caminar hacia la recompensa en Campos Tácitos (`BaseWWTask.walk_to_treasure`, `TacetTask.clear_tacet_and_reach_reward`): detección de reanudación de combate para no quedar bloqueado 30s ante falsas salidas de combate y sustitución del error vacío `claim reward failed ()` por un motivo descriptivo.
+- Se omite la reapertura redundante de F2 en `TacetTask.farm_tacet` cuando la energía restante ya registrada tras reclamar es insuficiente por más de `gap + 1`, y se evita el intercambio ping-pong subsegundo entre dos `MainDps` en `BaseCombatTask._choose_switch_target` mientras el soporte sigue bloqueado.
+
 ## v1.1.53 (2026-12-05)
 
 - Se añade la opción **Automático (`自动`)** e interruptores independientes de **Selección automática del último dominio desbloqueado** para **Simulación (`模拟领域`)**, **Falsificación (`凝素领域`)**, **Campos Tácitos (`无音清剿`)** y **Desafío Semanal (`战歌重奏`)** en tareas individuales, diarias, rutinas (`RoutinePlans`) y flujos personalizados (`FlowSteps`), desplegando regiones colapsadas y omitiendo entradas bloqueadas (`前往`) en cuentas con distinta exploración.

@@ -1044,6 +1044,7 @@ class BaseWWTask(BaseTask):
             pass
         if remaining >= 0:
             self._record_profile_stamina(remaining, back_up if back_up >= 0 else None)
+        self._last_stamina_remaining = max(0, remaining) if current >= 0 else None
         return can_continue, used
 
     @contextmanager
@@ -1224,19 +1225,32 @@ class BaseWWTask(BaseTask):
         self.log_info(self.tr('start walk_to_treasure'))
         if self.find_challenge_failed_exit():
             raise RuntimeError('challenge failed screen detected')
-        last_check = [time.monotonic()]
+        check_combat = bool(getattr(self, '_abort_walk_in_combat', False)) and self._can_probe_attr('in_combat')
+        start_monotonic = time.monotonic()
+        last_check = [start_monotonic]
 
         def _aborted():
             now = time.monotonic()
+            if check_combat and (now - start_monotonic) >= 2.0 and self.in_combat():
+                return True
             if now - last_check[0] < 2.5:
                 return False
             last_check[0] = now
             return bool(self.find_challenge_failed_exit())
 
-        if not self.walk_to_box(self.find_treasure_icon, end_condition=self.find_f_with_claim_text,
-                                abort_condition=_aborted):
-            if not self.walk_to_box(self.find_treasure_icon, end_condition=self.find_f_with_text,
-                                    abort_condition=_aborted):
+        def _walk_with_reason(end_cond, timeout):
+            try:
+                return self.walk_to_box(self.find_treasure_icon, time_out=timeout,
+                                        end_condition=end_cond, abort_condition=_aborted)
+            except WaitFailedException as e:
+                if check_combat and self.in_combat():
+                    raise RuntimeError('combat resumed while waiting for treasure') from e
+                if self.find_challenge_failed_exit():
+                    raise RuntimeError('challenge failed screen detected') from e
+                raise RuntimeError('walk to treasure timed out waiting for treasure icon') from e
+
+        if not _walk_with_reason(self.find_f_with_claim_text, 15):
+            if not _walk_with_reason(self.find_f_with_text, 15):
                 raise Exception(self.tr('can not walk to treasure!'))
         if send_f:
             self.walk_until_f(time_out=2, backward_time=0, raise_if_not_found=raise_if_not_found)

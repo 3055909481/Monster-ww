@@ -896,6 +896,11 @@ class BaseCombatTask(CombatCheck):
         elif not current_char.is_main_dps and target.is_main_dps:
             reason = 'support_buffs_active_return_to_main_dps'
         else:
+            if (highest_priority <= SwitchPriority.NORMAL and not has_intro
+                    and current_char.is_main_dps and target.is_main_dps
+                    and current_char.last_switch_in_time >= 0
+                    and current_char.time_elapsed_accounting_for_freeze(current_char.last_switch_in_time) < 2.0):
+                return self._log_switch_choice(current_char, current_char, has_intro, 'keep_main_dps_build_concerto')
             reason = 'fallback_role_order'
         return self._log_switch_choice(current_char, target, has_intro, reason)
 

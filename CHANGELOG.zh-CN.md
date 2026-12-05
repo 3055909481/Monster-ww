@@ -2,6 +2,12 @@
 
 版本历史从v3.0.0开始。
 
+## v1.1.54 (2026-12-05)
+
+- 加固战歌重奏/讨伐强敌领奖交互（`FarmEchoTask._open_boss_claim_dialog`），解决战斗后多次出现 `Boss claim dialog did not open` 导致白打退本的问题：战后宝箱等待提升至 8 秒，找不到宝箱图标时尝试安全居中视角再扫，先严格以「领取」文字作为寻路终点（避免被掉落声骸或普通 F 提前截停），并增加一次重新靠拢并按 F 的重试机会。
+- 优化无音清剿领奖寻路与异常处理（`BaseWWTask.walk_to_treasure`、`TacetTask.clear_tacet_and_reach_reward`）：开启战斗回归中断检测（`_abort_walk_in_combat = True`），避免假脱战后在原地傻等 30 秒才续战；拆分两段寻路超时（各 15 秒）并将 `WaitFailedException` 包装为明确错误文本，消除日志中空报错 `claim reward failed ()`。
+- 修复无音清剿在 `use_stamina` 已明确剩余体力严重不足（缺口大于 `gap + 1`）时退回大世界仍重复按 F2 再查一次体力的问题；同时在 `BaseCombatTask._choose_switch_target` 中抑制双主 C 在辅助锁切换冷却期间 0.5 秒内反复乒乓互切（`keep_main_dps_build_concerto`）。
+
 ## v1.1.53 (2026-12-05)
 
 - 为 **模拟领域**、**凝素领域**、**无音清剿** 与 **战歌重奏** 新增 **「自动」** 选区选项以及各自独立的 **自动选择最新可直接挑战副本** 开关，并同步接入独立任务、**每日任务 (`DailyTask`)**、**日常一条龙 (`RoutinePlans`)** 与 **自定义任务流 (`FlowSteps`)**：支持自动展开折叠地区、跳过显示「前往」（地图未开）的条目，优先进入最新可「直接挑战」的对应材料/武器副本以兼容不同账号开图进度。

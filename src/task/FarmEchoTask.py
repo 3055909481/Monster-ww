@@ -1002,30 +1002,54 @@ class FarmEchoTask(WWOneTimeTask, BaseCombatTask):
             return
         self.wait_until(
             lambda: self._has_any_claim_dialog() or self.find_treasure_icon() or self.find_f_with_claim_text(),
-            time_out=5, raise_if_not_found=False,
+            time_out=8, raise_if_not_found=False,
         )
-        if self._has_any_claim_dialog():
-            return
-        if not self.find_f_with_claim_text():
-            if self.find_treasure_icon():
-                self.walk_to_box(
-                    self.find_treasure_icon,
-                    end_condition=lambda: self.find_f_with_claim_text() or self.find_f_with_text(),
-                )
-        if self._has_any_claim_dialog():
-            return
-        for _ in range(5):
-            if self.find_f_with_claim_text():
-                break
-            if self.find_f_with_text():
-                self.scroll_relative(0.5, 0.5, 1)
-                self.sleep(0.4)
-            else:
+        can_center = (
+            self._has_feature_safe('middle_click')
+            and getattr(getattr(self, 'executor', None), 'method', None) is not None
+        )
+        for attempt in range(2):
+            if self._has_any_claim_dialog():
+                return
+            if not self.find_f_with_claim_text():
+                if not self.find_treasure_icon() and can_center:
+                    self.middle_click(after_sleep=0.3)
+                    self.wait_until(
+                        lambda: self._has_any_claim_dialog() or self.find_treasure_icon() or self.find_f_with_claim_text(),
+                        time_out=2.5, raise_if_not_found=False,
+                    )
+                if not self._has_any_claim_dialog() and not self.find_f_with_claim_text() and self.find_treasure_icon():
+                    self.walk_to_box(
+                        self.find_treasure_icon,
+                        time_out=15,
+                        end_condition=self.find_f_with_claim_text,
+                    )
+                    if (not self._has_any_claim_dialog()
+                            and not self.find_f_with_claim_text()
+                            and not self.find_f_with_text()
+                            and self.find_treasure_icon()):
+                        self.walk_to_box(
+                            self.find_treasure_icon,
+                            time_out=8,
+                            end_condition=lambda: self.find_f_with_claim_text() or self.find_f_with_text(),
+                        )
+            if self._has_any_claim_dialog():
+                return
+            for _ in range(6):
+                if self.find_f_with_claim_text():
+                    break
+                if self.find_f_with_text():
+                    self.scroll_relative(0.5, 0.5, 1)
+                    self.sleep(0.4)
+                else:
+                    self.sleep(0.3)
+            if self.find_f_with_claim_text() or self.find_f_with_text():
+                self.send_key('f', after_sleep=1.5)
+            if self.wait_until(self._has_any_claim_dialog, time_out=4, raise_if_not_found=False):
+                return
+            if attempt == 0:
                 self.sleep(0.3)
-        if self.find_f_with_claim_text() or self.find_f_with_text():
-            self.send_key('f', after_sleep=1.5)
-        if not self.wait_until(self._has_any_claim_dialog, time_out=4, raise_if_not_found=False):
-            raise ClaimRewardException(self.tr('Boss claim dialog did not open'))
+        raise ClaimRewardException(self.tr('Boss claim dialog did not open'))
 
     def _read_result_screen_remaining_stamina(self):
         """挑战成功结算页底部（「重新挑战」下方「剩余164」）直读剩余结晶波片，避免误等右上角体力条超时。"""

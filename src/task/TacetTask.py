@@ -14,6 +14,8 @@ RECHALLENGE_TEXT = re.compile(r'^\s*(?:重新挑战|重新挑戰|再次挑战|�
 
 class TacetTask(WWOneTimeTask, BaseCombatTask):
 
+    _abort_walk_in_combat = True
+
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.description = "Farms the selected Tacet Suppression, until no stamina. Must be able to teleport (F2)."
@@ -208,6 +210,7 @@ class TacetTask(WWOneTimeTask, BaseCombatTask):
                 # 只剩最后一次时单倍领取，避免双倍一次记 2 次导致次数超额。
                 remaining_runs = max_runs - runs if max_runs else 0
                 force_single = bool(max_runs and remaining_runs <= 1)
+                self._last_stamina_remaining = None
                 can_continue, used = self.use_stamina(once=self.stamina_once, must_use=must_use,
                                                       force_single=force_single)
                 stamina_spent += used
@@ -236,6 +239,13 @@ class TacetTask(WWOneTimeTask, BaseCombatTask):
                             and self.stamina_once):
                         stamina_waited = True
                         gap = getattr(self, '_routine_stamina_gap', 10)
+                        known_rem = getattr(self, '_last_stamina_remaining', None)
+                        if (open_entry is None and known_rem is not None
+                                and (self.stamina_once - known_rem) > gap + 1):
+                            self.log_info(self.tr(
+                                'Stamina short by {gap}, above the {limit} limit; skip waiting.'
+                            ).format(gap=self.stamina_once - known_rem, limit=gap))
+                            return stamina_spent if return_spent else None
                         if open_entry is None:
                             self.openF2Book("gray_book_boss")
                         else:
@@ -266,7 +276,7 @@ class TacetTask(WWOneTimeTask, BaseCombatTask):
             if hasattr(self, 'find_challenge_failed_exit') and self.find_challenge_failed_exit():
                 raise ClaimRewardException('challenge failed') from first_error
             if not self.in_realm() or not self.wait_combat(target=True, time_out=5, raise_if_not_found=False):
-                raise ClaimRewardException(str(first_error)) from first_error
+                raise ClaimRewardException(str(first_error) or type(first_error).__name__) from first_error
             logger.info('Tacet reward is unavailable and combat is still active. Resuming in the same arena.')
             self.combat_once(target=True, wait_combat_time=5)
             try:
@@ -274,7 +284,7 @@ class TacetTask(WWOneTimeTask, BaseCombatTask):
             except CharDeadException:
                 raise
             except Exception as second_error:
-                raise ClaimRewardException(str(second_error)) from second_error
+                raise ClaimRewardException(str(second_error) or type(second_error).__name__) from second_error
 
     def find_rechallenge_button(self):
         buttons = self.ocr(0.54, 0.81, 0.72, 0.90, match=RECHALLENGE_TEXT)

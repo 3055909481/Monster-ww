@@ -8,6 +8,9 @@ from unittest.mock import Mock
 sys.path.insert(0, '.')
 
 from Mon import og
+from Mon.task.exceptions import WaitFailedException
+from src.char.BaseChar import SwitchPriority
+from src.task.BaseCombatTask import BaseCombatTask, ClaimRewardException
 from src.task.BaseWWTask import BaseWWTask
 from src.task.DailyTask import DailyTask
 from src.task.DomainTask import AUTO_LATEST_DOMAIN_KEY, DomainNotFoundException
@@ -364,6 +367,111 @@ class TestAutoLatestAndBossFix(unittest.TestCase):
         self.assertEqual(used, 60)
         self.assertEqual(remaining, 164)
         self.assertEqual(task.stamina_calls, 1)
+
+    def test_open_boss_claim_dialog_retries_walk_after_misplaced_f_prompt(self):
+        task = FarmEchoTask.__new__(FarmEchoTask)
+        task._executor = None
+        task.tr = lambda s: s
+        task.sleep = lambda *a, **kw: None
+        task.scroll_relative = lambda *a, **kw: None
+        state = {'walks': 0, 'dialog': False}
+
+        task._has_any_claim_dialog = lambda: state['dialog']
+        task.find_treasure_icon = lambda: _box('treasure', 600, 300)
+        task.find_f_with_claim_text = lambda: state['walks'] >= 2
+        task.find_f_with_text = lambda: True
+
+        def fake_walk(*a, **kw):
+            state['walks'] += 1
+
+        task.walk_to_box = Mock(side_effect=fake_walk)
+        task.wait_until = lambda pred, **kw: pred()
+
+        def fake_send_key(k, **kw):
+            if k == 'f' and state['walks'] >= 2:
+                state['dialog'] = True
+
+        task.send_key = fake_send_key
+        task._open_boss_claim_dialog()
+        self.assertTrue(state['dialog'])
+        self.assertEqual(task.walk_to_box.call_count, 2)
+
+    def test_walk_to_treasure_raises_descriptive_error_and_tacet_skips_redundant_f2(self):
+        tacet = TacetTask.__new__(TacetTask)
+        tacet._executor = SimpleNamespace(config_folder='', get_task_by_class=lambda cls: None)
+        tacet.stamina_once = 60
+        tacet._routine_wait_stamina = True
+        tacet._routine_stamina_gap = 10
+        tacet._routine_stamina_single_run = True
+        tacet.tr = lambda s: s
+        tacet.log_info = Mock()
+        tacet.find_challenge_failed_exit = lambda: None
+        tacet.find_treasure_icon = lambda: None
+        tacet.find_f_with_claim_text = lambda: None
+        tacet.find_f_with_text = lambda: None
+        tacet.in_combat = lambda: False
+        tacet.walk_to_box = Mock(side_effect=WaitFailedException())
+        with self.assertRaises(RuntimeError) as ctx:
+            tacet.walk_to_treasure()
+        self.assertIn('timed out', str(ctx.exception))
+
+        # With real use_stamina leaving 47 stamina (short by 13 > 10+1), skip reopening F2.
+        tacet.config = {'Which Tacet Suppression to Farm': 1}
+        tacet.info_incr = Mock()
+        tacet.report_stamina_used = Mock()
+        tacet._record_profile_stamina = Mock()
+        tacet.sleep = Mock()
+        tacet.openF2Book = Mock()
+        tacet.open_boss_book = Mock()
+        tacet.teleport_to_tacet = Mock()
+        tacet.click_team_challenge = Mock()
+        tacet.wait_in_team_and_world = Mock()
+        tacet.combat_once = Mock()
+        tacet.walk_to_treasure = Mock()
+        tacet.pick_f = Mock()
+        tacet.has_claim_stamina = Mock(return_value=True)
+        tacet.click_relative = Mock()
+        tacet.click_dialog_left_button = Mock()
+        tacet.click_dialog_right_button = Mock()
+        tacet.wait_feature = Mock(return_value=False)
+        tacet.back = Mock()
+        readings = iter([(107, 0, 107), (107, 0, 107)])
+        tacet.get_stamina = Mock(side_effect=lambda: next(readings, (47, 0, 47)))
+        spent = tacet.farm_tacet(max_runs=0)
+        self.assertEqual(spent, None)
+        self.assertEqual(tacet.openF2Book.call_count, 1)
+
+    def test_dual_main_dps_avoids_immediate_ping_pong_when_support_locked(self):
+        combat = BaseCombatTask.__new__(BaseCombatTask)
+        c1 = SimpleNamespace(
+            index=0, is_main_dps=True, is_sub_dps=False, is_healer=False,
+            buff_time=0, last_buff_time=-1, last_switch_in_time=10.0, last_switch_time=10.0,
+            has_buff=lambda: False, healer_full_con_switch_locked=lambda: False,
+            get_switch_priority=lambda **kw: SwitchPriority.NORMAL,
+            time_elapsed_accounting_for_freeze=lambda t: 0.5,
+            char_type=SimpleNamespace(value='MainDps'),
+        )
+        c2 = SimpleNamespace(
+            index=1, is_main_dps=True, is_sub_dps=False, is_healer=False,
+            buff_time=0, last_buff_time=-1, last_switch_in_time=5.0, last_switch_time=5.0,
+            has_buff=lambda: False, healer_full_con_switch_locked=lambda: False,
+            get_switch_priority=lambda **kw: SwitchPriority.NORMAL,
+            time_elapsed_accounting_for_freeze=lambda t: 5.5,
+            char_type=SimpleNamespace(value='MainDps'),
+        )
+        locked_healer = SimpleNamespace(
+            index=2, is_main_dps=False, is_sub_dps=False, is_healer=True,
+            buff_time=28, last_buff_time=1.0, last_switch_in_time=1.0, last_switch_time=1.0,
+            last_full_con_switch_time=8.0, HEALER_FULL_CON_SWITCH_LOCKOUT=14,
+            has_buff=lambda: True, healer_full_con_switch_locked=lambda: True,
+            get_switch_priority=lambda **kw: SwitchPriority.NORMAL,
+            time_elapsed_accounting_for_freeze=lambda t: 9.5 if t == 1.0 else 2.5,
+            char_type=SimpleNamespace(value='Healer'),
+        )
+        combat.chars = [c1, c2, locked_healer]
+        combat.support_chain_without_intro = 0
+        chosen = combat._choose_switch_target(c1, has_intro=False)
+        self.assertIs(chosen, c1)
 
 
 if __name__ == '__main__':

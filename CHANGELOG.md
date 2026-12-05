@@ -2,6 +2,12 @@
 
 Release history starts at v3.0.0.
 
+## v1.1.54 (2026-12-05)
+
+- Hardened Weekly/Boss reward claiming (`FarmEchoTask._open_boss_claim_dialog`) after log review revealed repeated `Boss claim dialog did not open` retries: extended post-combat treasure wait (`8s`), added safe camera re-centering when `treasure_icon` is off-view, separated strict `find_f_with_claim_text` stopping from overlapped-echo `find_f_with_text` fallback, and added a second walk-and-press-F recovery attempt before exiting the domain.
+- Improved Tacet Suppression reward-walk recovery (`BaseWWTask.walk_to_treasure`, `TacetTask.clear_tacet_and_reach_reward`): enabled in-combat abort checks (`_abort_walk_in_combat = True`) so false out-of-combat triggers do not stall for 30s before resuming combat, split claim/fallback walk timeouts (`15s` + `15s`), and replaced blank `WaitFailedException` errors (`claim reward failed ()`) with descriptive failure reasons.
+- Skipped redundant F2 guidebook reopens in `TacetTask.farm_tacet` when post-claim remaining Waveplates recorded by `use_stamina` are already more than `gap + 1` short of a run, and prevented sub-second dual-`MainDps` ping-pong (`fallback_role_order` in `BaseCombatTask._choose_switch_target`) while support characters are in healer lockout.
+
 ## v1.1.53 (2026-12-05)
 
 - Added **Auto (`自动`)** unlocked latest-domain selection and independent **Auto Select Latest (`自动选择最新副本`)** fallback toggles for **Simulation Challenge (`模拟领域`)**, **Forgery Challenge (`凝素领域`)**, **Tacet Suppression (`无音清剿`)**, and **Weekly Challenge (`战歌重奏`)** across standalone tasks, Daily Task (`每日任务`), Routine Plans (`日常一条龙`), and Custom Task Flows (`自定义任务流`): automatically expands collapsed F2 region headers, skips map-locked (`前往`) entries, and selects the newest directly challengeable (`直接挑战`) domain matching your selected material/weapon for multi-account compatibility.
