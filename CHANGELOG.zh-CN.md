@@ -2,6 +2,11 @@
 
 版本历史从v3.0.0开始。
 
+## v1.1.48 (2026-12-05)
+
+- 新增全自动多兑换码领取功能（`DailyTask.redeem_codes` 与 `src/task/routine/RedeemCodes.py`）：从主世界进入 ESC 终端 → 设置齿轮 → 其他设置并滚动定位「兑换码 / Redemption Code」（兼容简中、繁体、英文），依次支持剪贴板一键粘贴（自动恢复原剪贴板内容）及键盘输入兜底填入多个兑换码；自动识别成功或已用/过期失效反馈并按账号独立记录（`configs/RedeemCodesHistory.json`）以跳过重复尝试，兑换完成后可自动领取邮箱奖励。
+- 在 **日常一条龙**（`RoutinePlans`/`RoutineTask`）与 **自定义任务流**（`FlowSteps`/`CustomFlowTask`，同时支持直接添加独立步骤与在「执行任务」中选择）接入 **`使用兑换码`**，支持多行文本框一次填入多个兑换码并同步计入每日执行统计。
+
 ## v1.1.47 (2026-12-05)
 
 - 修复便携版/离线版在 Cython 编译（`binding=False`）下，GUI 模块中零参 `lambda:` 连接到带参 Qt 信号（`clicked`、`currentIndexChanged`、`textChanged`、`refresh_requested`）触发 `TypeError: lambda1() takes no arguments (1 given)` 导致按钮/筛选无响应的问题（统一修复 `DailyReportTab`、`MultiAccountConfigTab`、`CustomFlowDialog`、`RoutinePlanDialog`、`TaskMonitorTab`、`CharacterCodeTab` 共 27 处信号绑定为 `lambda *_: ...`），并补充全量 AST 静态门禁测试。
