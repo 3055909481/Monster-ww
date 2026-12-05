@@ -23,6 +23,7 @@ from pathlib import Path
 from src.task.routine.AKStep import (
     AK_SERVER_ANY, AK_SERVER_GLOBAL, AK_SERVER_KEY, AK_SERVER_OPTIONS,
 )
+from src.task.routine.RoutineCatalog import echo_4c_bosses
 
 DEFAULT_FLOW_NAME = '默认流程'
 FLOW_SELECTOR = 'Custom Flow'
@@ -51,12 +52,16 @@ TASK_REFERENCES = {
     '凝素领域': ('src.task.ForgeryTask', 'ForgeryTask'),
     '模拟领域': ('src.task.SimulationTask', 'SimulationTask'),
     '培养目标自动补齐': ('src.task.TrainingGuideTask', 'TrainingGuideTask'),
+    '刷4C声骸': ('src.task.FarmEchoTask', 'FarmEchoTask'),
     '刷取声骸': ('src.task.FarmEchoTask', 'FarmEchoTask'),
     '周度游历奖励': ('src.task.DailyTask', 'DailyTask'),
 }
 
 ROUTINE_TASK_NAME = '日常一条龙'
 ROUTINE_PLAN_KEY = '计划'
+ECHO_4C_TASK_NAME = '刷4C声骸'
+ECHO_4C_BOSS_KEY = 'BOSS'
+ECHO_4C_COUNT_KEY = '次数'
 
 
 @dataclass(frozen=True)
@@ -118,11 +123,23 @@ ENTRIES = [
     ),
     FlowEntry(
         'run_task', '执行任务',
-        {'任务': ROUTINE_TASK_NAME, ROUTINE_PLAN_KEY: ''},
-        {'任务': '选择要执行的已有任务；日常一条龙可再指定一个计划。',
-         ROUTINE_PLAN_KEY: '仅对「日常一条龙」有效；留空使用该任务当前设定的计划。'},
-        {'任务': {'type': 'drop_down', 'options': list(TASK_REFERENCES)},
-         ROUTINE_PLAN_KEY: {'type': 'line_edit'}},
+        {'任务': ROUTINE_TASK_NAME,
+         ROUTINE_PLAN_KEY: '',
+         ECHO_4C_BOSS_KEY: echo_4c_bosses()[0],
+         ECHO_4C_COUNT_KEY: 1},
+        {'任务': '选择要执行的已有任务；日常一条龙可指定计划，「刷4C声骸」可选择 BOSS 与次数。',
+         ROUTINE_PLAN_KEY: '仅对「日常一条龙」有效；留空使用该任务当前设定的计划。',
+         ECHO_4C_BOSS_KEY: '仅对「刷4C声骸」有效；可选讨伐强敌或战歌重奏副本 BOSS（只刷声骸不领奖励）。',
+         ECHO_4C_COUNT_KEY: '仅对「刷4C声骸」有效；填 0 表示持续刷取（不限次数）。'},
+        {'任务': {'type': 'drop_down',
+                  'options': list(TASK_REFERENCES),
+                  'sub_configs': {
+                      ROUTINE_TASK_NAME: [ROUTINE_PLAN_KEY],
+                      ECHO_4C_TASK_NAME: [ECHO_4C_BOSS_KEY, ECHO_4C_COUNT_KEY],
+                  }},
+         ROUTINE_PLAN_KEY: {'type': 'line_edit'},
+         ECHO_4C_BOSS_KEY: {'type': 'drop_down', 'options': echo_4c_bosses()},
+         ECHO_4C_COUNT_KEY: {'min': 0, 'max': 9999}},
         description='在已登录账号上执行一次所选任务，失败会被隔离，后续步骤照常运行。',
         icon='tasks',
     ),
@@ -169,11 +186,26 @@ ENTRIES = [
 ENTRIES_BY_ID = {entry.task_id: entry for entry in ENTRIES}
 
 
+def visible_param_keys(entry, params):
+    """Return parameter keys active for ``entry`` under current ``params``."""
+    values = params if isinstance(params, dict) else {}
+    keys = list(entry.default_config)
+    if entry.task_id != 'run_task':
+        return keys
+    selected_task = values.get('任务', ROUTINE_TASK_NAME)
+    if selected_task != ROUTINE_TASK_NAME and ROUTINE_PLAN_KEY in keys:
+        keys.remove(ROUTINE_PLAN_KEY)
+    if selected_task != ECHO_4C_TASK_NAME:
+        keys = [k for k in keys if k not in (ECHO_4C_BOSS_KEY, ECHO_4C_COUNT_KEY)]
+    return keys
+
+
 def describe_params(entry, params):
     """Readable ``key value`` pairs for a step's current settings."""
     pairs = []
     values = params if isinstance(params, dict) else {}
-    for key, default in entry.default_config.items():
+    for key in visible_param_keys(entry, values):
+        default = entry.default_config[key]
         value = values.get(key, default)
         if value is None or value == '' or value == SERVER_FOLLOW:
             continue

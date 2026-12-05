@@ -505,6 +505,11 @@ class CultivationTask(DomainTask):
                 self.consume_weekly(material_type)
                 self.update_goals(inventory)
                 self.info_incr('used stamina', self.COST)
+                try:
+                    from src.daily_report import probe_stamina
+                    probe_stamina(self.COST)
+                except Exception:
+                    pass
                 self.report_stamina_used(self.COST)
                 self._material_claims += 1
                 max_claims -= 1

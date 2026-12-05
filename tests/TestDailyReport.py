@@ -259,6 +259,28 @@ class TestStandaloneReporting(unittest.TestCase):
         self.assertEqual(step['name'], 'UnknownTask')
         self.assertEqual(step['stamina'], 60)
 
+    def test_farm_4c_echo_step_is_free_with_configured_count(self):
+        store = DailyReportStore(self.folder)
+        store.record_step('farm_4c_echo', {'BOSS': '战歌重奏 · 赫卡忒', '次数': 5}, 0, account='A')
+        step = store.load()['accounts']['A']['groups'][0]['steps'][0]
+        self.assertEqual(step['name'], '刷4C声骸')
+        self.assertEqual(step['sub'], '战歌重奏 · 赫卡忒')
+        self.assertEqual(step['stamina'], 0)
+        self.assertEqual(step['count'], 5)
+        self.assertEqual(step_run_count(step), 5)
+
+    def test_boss_and_weekly_claim_stamina_standalone(self):
+        record_stamina_spend(60, 'FarmEchoTask', label='讨伐强敌', reward=['贝币', '声骸'],
+                             account='B', config_folder=self.folder)
+        record_stamina_spend(120, 'FarmEchoTask', label='战歌重奏', reward=['星声', '技能材料'],
+                             account='B', config_folder=self.folder)
+        groups = DailyReportStore(self.folder).load()['accounts']['B']['groups']
+        by_name = {g['name']: g['steps'][0] for g in groups}
+        self.assertEqual(by_name['讨伐强敌']['stamina'], 60)
+        self.assertEqual(by_name['讨伐强敌']['count'], 1)
+        self.assertEqual(by_name['战歌重奏']['stamina'], 120)
+        self.assertEqual(by_name['战歌重奏']['count'], 2)
+
 
 if __name__ == '__main__':
     unittest.main()

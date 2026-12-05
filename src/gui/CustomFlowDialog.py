@@ -29,6 +29,7 @@ from Mon.ui.qt.tasks.config_form import ConfigForm
 from src.task.routine.FlowSteps import (
     DEFAULT_FLOW_NAME, ENTRIES, ENTRIES_BY_ID, FLOW_SELECTOR, FlowItemConfig,
     FlowStepStore, default_items, describe_params, new_item, normalize_items,
+    visible_param_keys,
 )
 
 ID_ROLE = Qt.UserRole
@@ -429,7 +430,8 @@ class CustomFlowDialog(Dialog):
         rows.setContentsMargins(0, 0, 0, 0)
         rows.setSpacing(0)
         settings = []
-        for key, default in entry.default_config.items():
+        for key in visible_param_keys(entry, params):
+            default = entry.default_config[key]
             current = params.get(key, default)
             description = entry.config_description.get(key, '')
             hint = description.split('。')[0].split('；')[0] if description else ''

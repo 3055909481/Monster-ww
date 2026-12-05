@@ -1,0 +1,308 @@
+"""Tests for boss/weekly reward claiming stamina accounting & 4C echo flows."""
+
+import tempfile
+import unittest
+from types import SimpleNamespace
+from unittest.mock import Mock, patch
+
+from src.daily_report import DailyReportStore, reset_probe, set_routine_active, take_step_stamina
+from src.task.BaseCombatTask import CharRevivedException, ClaimRewardException
+from src.task.FarmEchoTask import FarmEchoTask, _WeeklyClaimsExhausted
+
+
+def _box(text):
+    return SimpleNamespace(name=text, x=100, y=100, width=80, height=30)
+
+
+class _DummyFarmEcho(FarmEchoTask):
+    """Testable subclass bypassing Mon executor setup."""
+
+    def __init__(self):
+        self.config = {
+            'Teleport to Boss': 'Boss Challenge',
+            'Which Boss Challenge to Teleport': 1,
+            'Which Weekly Boss to Teleport': 1,
+            'Boss': 'Other',
+            'Boss Level': '80',
+            'Combat Wait Time': 0,
+            'Use Liberation': True,
+            'Repeat Farm Count': 1,
+        }
+        self.default_config = dict(self.config)
+        self.info = {}
+        self.logs = []
+        self._executor = SimpleNamespace(config_folder='', interaction=None, get_task_by_class=lambda cls: None)
+        self._in_realm = False
+        self._has_treasure = False
+        self.is_revived = False
+        self._claim_rewards = False
+        self._weekly_claims_exhausted = False
+        self._last_claim_completed_quota = False
+        self._just_entered_boss_realm = False
+        self.combat_wait_time = 0
+        self.aim_boss = None
+        self.start_time = 0
+        self.treat_as_not_in_realm = False
+        self.realm_entry_at_heal_point = False
+        self.keys_sent = []
+        self.reported = []
+
+    @property
+    def executor(self):
+        return self._executor
+
+    def tr(self, text):
+        return text
+
+    def log_info(self, msg, notify=False):
+        self.logs.append(('info', msg))
+
+    def log_warning(self, msg):
+        self.logs.append(('warn', msg))
+
+    def log_debug(self, msg):
+        pass
+
+    def sleep(self, seconds):
+        pass
+
+    def send_key(self, key, **kwargs):
+        self.keys_sent.append(key)
+
+    def info_incr(self, key, value=1):
+        self.info[key] = self.info.get(key, 0) + value
+
+    def info_set(self, key, value):
+        self.info[key] = value
+
+    def report_stamina_used(self, used, label=None, reward=None):
+        self.reported.append((used, label, reward))
+
+
+class TestBossClaimDialogAndAccounting(unittest.TestCase):
+
+    def setUp(self):
+        reset_probe()
+        set_routine_active(False)
+
+    def tearDown(self):
+        reset_probe()
+        set_routine_active(False)
+
+    def test_single_confirm_dialog_clicks_right_and_probes_stamina(self):
+        task = _DummyFarmEcho()
+        task._in_realm = True
+        stamina_reads = iter([(180, 0, 180), (120, 0, 120)])
+        task._read_stamina_reliable = lambda: next(stamina_reads)
+        task.ocr = lambda *a, **kw: [_box('领取奖励需消耗 60 点结晶波片')]
+        task.find_one = lambda *a, **kw: None
+        task.click_dialog_right_button = Mock()
+        task.click_dialog_left_button = Mock(side_effect=AssertionError('Must not click Cancel'))
+        task._has_any_claim_dialog = Mock(return_value=False)
+        task.wait_until = lambda cond, **kw: cond()
+        task._boss_result_buttons = Mock(return_value={'退出副本': _box('退出副本'), '重新挑战': _box('重新挑战')})
+
+        used, remaining = task._confirm_boss_claim_dialog(force_single=False, weekly=True)
+        self.assertEqual(used, 60)
+        self.assertEqual(remaining, 120)
+        task.click_dialog_right_button.assert_called_once()
+        self.assertEqual(take_step_stamina(), 60)
+        self.assertEqual(task.reported, [(60, '战歌重奏', ['星声', '技能材料'])])
+
+    def test_failed_stamina_verification_does_not_probe_stamina(self):
+        task = _DummyFarmEcho()
+        task._in_realm = False
+        stamina_reads = iter([(180, 0, 180), (180, 0, 180)])
+        task._read_stamina_reliable = lambda: next(stamina_reads)
+        task.ocr = lambda *a, **kw: [_box('领取奖励需消耗 60 点结晶波片')]
+        task.find_one = lambda *a, **kw: None
+        task.click_dialog_right_button = Mock()
+        task._has_any_claim_dialog = Mock(return_value=False)
+        task.wait_until = lambda cond, **kw: True
+        task.wait_in_team_and_world = Mock(return_value=True)
+
+        with self.assertRaises(ClaimRewardException):
+            task._confirm_boss_claim_dialog(weekly=False)
+        self.assertEqual(take_step_stamina(), 0)
+        self.assertEqual(task.reported, [])
+
+    def test_double_claim_dialog_uses_use_stamina_without_double_probe(self):
+        from src.daily_report import probe_stamina
+        task = _DummyFarmEcho()
+        task._read_stamina_reliable = Mock(return_value=(180, 0, 180))
+        task.ocr = lambda *a, **kw: [_box('双倍领取'), _box('120')]
+        task.find_one = lambda *a, **kw: True
+
+        def fake_use_stamina(once=60, must_use=0, force_single=False):
+            used = once if force_single else once * 2
+            probe_stamina(used)
+            return True, used
+
+        task.use_stamina = Mock(side_effect=fake_use_stamina)
+        used, remaining = task._confirm_boss_claim_dialog(force_single=False, weekly=False)
+        self.assertEqual(used, 120)
+        self.assertEqual(remaining, 60)
+        self.assertEqual(take_step_stamina(), 120)
+        self.assertEqual(task.reported, [(120, '讨伐强敌', ['贝币', '声骸'])])
+
+    def test_click_solo_challenge_raises_on_weekly_zero_claims(self):
+        task = _DummyFarmEcho()
+        task._claim_rewards = True
+        task.config['Teleport to Boss'] = 'Weekly Challenge'
+        task._is_weekly_claims_zero = Mock(return_value=True)
+        task.click = Mock()
+        with self.assertRaises(_WeeklyClaimsExhausted):
+            task.click_solo_challenge()
+        task.click.assert_not_called()
+
+    def test_farm_and_claim_runs_and_records_exact_stamina(self):
+        task = _DummyFarmEcho()
+        stamina_state = {'val': 140}
+        task.openF2Book = Mock()
+        task._read_stamina_reliable = lambda: (stamina_state['val'], 0, stamina_state['val'])
+        task.back = Mock()
+        task.manage_boss_parameters = Mock()
+        task.teleport_to_configured_boss_and_prepare = Mock()
+        task.manage_boss_interactions = Mock()
+        task.in_combat = Mock(return_value=True)
+        task.check_boss_name = Mock()
+        task.combat_once = Mock()
+        task.pick_echo = Mock(return_value=True)
+        task._open_boss_claim_dialog = Mock()
+        task.ensure_main = Mock()
+
+        def fake_confirm(force_single=False, weekly=False):
+            stamina_state['val'] -= 60
+            from src.daily_report import probe_stamina
+            probe_stamina(60)
+            task.report_stamina_used(60, label='讨伐强敌', reward=['贝币', '声骸'])
+            return 60, stamina_state['val']
+
+        task._confirm_boss_claim_dialog = Mock(side_effect=fake_confirm)
+        with patch('src.task.FarmEchoTask.WWOneTimeTask.run', Mock()):
+            spent = task.farm_and_claim(max_runs=2, weekly=False)
+
+        self.assertEqual(spent, 120)
+        self.assertTrue(task._last_claim_completed_quota)
+        self.assertEqual(take_step_stamina(), 120)
+
+    def test_weekly_short_stamina_does_not_mark_quota_completed(self):
+        task = _DummyFarmEcho()
+        task.openF2Book = Mock()
+        task._read_stamina_reliable = Mock(return_value=(30, 0, 30))
+        task.back = Mock()
+        task.manage_boss_parameters = Mock()
+
+        with patch('src.task.FarmEchoTask.WWOneTimeTask.run', Mock()):
+            spent = task.farm_and_claim(max_runs=3, weekly=True)
+
+        self.assertEqual(spent, 0)
+        self.assertFalse(task._last_claim_completed_quota)
+        task.back.assert_called_once()
+
+    def test_wait_stamina_recovers_and_claims_one_run(self):
+        task = _DummyFarmEcho()
+        task._routine_wait_stamina = True
+        task._routine_stamina_gap = 10
+        task._routine_stamina_single_run = True
+        stamina_state = {'val': 55}
+        task.openF2Book = Mock()
+        task._read_stamina_reliable = lambda: (stamina_state['val'], 0, stamina_state['val'])
+
+        def recover(need, gap):
+            stamina_state['val'] = 60
+            return True
+
+        task.wait_for_stamina_enough = Mock(side_effect=recover)
+        task.manage_boss_parameters = Mock()
+        task.teleport_to_configured_boss_and_prepare = Mock()
+        task.manage_boss_interactions = Mock()
+        task.in_combat = Mock(return_value=True)
+        task.check_boss_name = Mock()
+        task.combat_once = Mock()
+        task.pick_echo = Mock(return_value=False)
+        task._open_boss_claim_dialog = Mock()
+        task.ensure_main = Mock()
+
+        def fake_confirm(force_single=False, weekly=False):
+            stamina_state['val'] -= 60
+            from src.daily_report import probe_stamina
+            probe_stamina(60)
+            return 60, 0
+
+        task._confirm_boss_claim_dialog = Mock(side_effect=fake_confirm)
+        with patch('src.task.FarmEchoTask.WWOneTimeTask.run', Mock()):
+            spent = task.farm_and_claim(max_runs=0, weekly=False)
+
+        self.assertEqual(spent, 60)
+        task.wait_for_stamina_enough.assert_called_once_with(60, 10)
+        self.assertEqual(take_step_stamina(), 60)
+
+
+class TestRoutineAndCustomFlowWiring(unittest.TestCase):
+
+    def test_routine_dispatches_boss_weekly_and_4c_echo_correctly(self):
+        from src.task.RoutineTask import RoutineTask
+
+        farm_task = _DummyFarmEcho()
+        farm_task.farm_and_claim = Mock(return_value=60)
+        farm_task.run = Mock()
+
+        routine = RoutineTask.__new__(RoutineTask)
+        routine.config = {'等待体力恢复': True, '体力等待缺口上限': 10}
+        routine.get_task_by_class = Mock(return_value=farm_task)
+        routine.ensure_main = Mock()
+        routine.log_info = Mock()
+        routine.tr = lambda s: s
+
+        RoutineTask._run_entry_impl(routine, 'boss_challenge', {'BOSS': '天傀劫煞', '次数': 2})
+        farm_task.farm_and_claim.assert_called_once_with(max_runs=2, weekly=False)
+        farm_task.farm_and_claim.reset_mock()
+
+        RoutineTask._run_entry_impl(routine, 'weekly_boss', {'周本': '赫卡忒', '次数': 0})
+        farm_task.farm_and_claim.assert_called_once_with(max_runs=0, weekly=True)
+
+        RoutineTask._run_entry_impl(routine, 'farm_4c_echo', {'BOSS': '战歌重奏 · 赫卡忒', '次数': 6})
+        farm_task.run.assert_called_once()
+        # account_task_config restores task.config after call; inspect via call context check:
+        RoutineTask._run_entry_impl(routine, 'farm_4c_echo', {'BOSS': '讨伐强敌 · 罗蕾莱', '次数': 0})
+        self.assertEqual(farm_task.run.call_count, 2)
+
+    def test_custom_flow_run_task_step_configures_farm_4c_echo(self):
+        from src.task.CustomFlowTask import CustomFlowTask
+        from src.task.routine.FlowSteps import ECHO_4C_BOSS_KEY, ECHO_4C_COUNT_KEY, ECHO_4C_TASK_NAME
+
+        seen_configs = []
+        farm_task = _DummyFarmEcho()
+
+        flow = CustomFlowTask.__new__(CustomFlowTask)
+        flow.config = {}
+        flow._flow_account_key = ''
+        flow._executor = SimpleNamespace(
+            config_folder=tempfile.gettempdir(),
+            get_task_by_class=lambda cls: farm_task,
+            get_all_tasks=lambda: [farm_task],
+        )
+        flow.tr = lambda s: s
+        flow.ensure_main = Mock()
+        flow.run_task_by_class = Mock(side_effect=lambda cls: seen_configs.append(dict(farm_task.config)))
+
+        CustomFlowTask._run_task_step(flow, {
+            '任务': ECHO_4C_TASK_NAME,
+            ECHO_4C_BOSS_KEY: '战歌重奏 · 无冠者',
+            ECHO_4C_COUNT_KEY: 5,
+        })
+        self.assertEqual(len(seen_configs), 1)
+        self.assertEqual(seen_configs[0]['Teleport to Boss'], 'Weekly Challenge')
+        self.assertEqual(seen_configs[0]['Repeat Farm Count'], 5)
+        # Original global config was cleanly restored.
+        self.assertEqual(farm_task.config['Teleport to Boss'], 'Boss Challenge')
+
+    def test_cultivation_task_probes_stamina_on_claim(self):
+        from pathlib import Path
+        source = Path('src/task/CultivationTask.py').read_text(encoding='utf-8')
+        self.assertIn('probe_stamina(self.COST)', source)
+
+
+if __name__ == '__main__':
+    unittest.main()

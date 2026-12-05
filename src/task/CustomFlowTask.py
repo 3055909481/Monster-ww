@@ -29,10 +29,11 @@ from src.task.WWOneTimeTask import WWOneTimeTask
 from src.task.account.MultiAccountConfigStore import (
     MultiAccountConfigStore, account_key_from_ocr, display_account,
 )
-from src.task.account.RuntimeTaskConfig import isolated_task_configs
+from src.task.account.RuntimeTaskConfig import account_task_config, isolated_task_configs
 from src.task.routine.AKStep import AK_START, AK_STOP, resolve_server, run_ak_step
 from src.task.routine.FlowSteps import (
-    DEFAULT_FLOW_NAME, EDIT_FLOWS, ENTRIES_BY_ID, FLOW_SELECTOR,
+    DEFAULT_FLOW_NAME, ECHO_4C_BOSS_KEY, ECHO_4C_COUNT_KEY, ECHO_4C_TASK_NAME,
+    EDIT_FLOWS, ENTRIES_BY_ID, FLOW_SELECTOR,
     ROUTINE_PLAN_KEY, ROUTINE_TASK_NAME, SERVER_CN, SERVER_FOLLOW, SERVER_GLOBAL,
     FlowStepStore, describe_params, entry_config_type, normalize_items,
     resolve_flow_account, task_reference,
@@ -1134,6 +1135,13 @@ class CustomFlowTask(WWOneTimeTask, BaseCombatTask):
                 if plan not in plans:
                     plan = DEFAULT_PLAN_NAME
                 task.run_selected_plan(plan)
+            elif task_name == ECHO_4C_TASK_NAME and class_name == 'FarmEchoTask':
+                from src.task.routine import RoutineCatalog as catalog
+                boss = params.get(ECHO_4C_BOSS_KEY) or catalog.echo_4c_bosses()[0]
+                repeat = int(params.get(ECHO_4C_COUNT_KEY, 1) or 0)
+                echo_config = catalog.echo_4c_runtime_config(boss, repeat)
+                with account_task_config(task, echo_config):
+                    self.run_task_by_class(task_class)
             elif task_name == '领取活跃度与邮件' and class_name == 'DailyTask':
                 task.ensure_main(time_out=180)
                 task.claim_daily()

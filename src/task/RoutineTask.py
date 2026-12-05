@@ -618,10 +618,20 @@ class RoutineTask(WWOneTimeTask, BaseCombatTask):
                 if entry is not None:
                     entry['status'] = 'success'
                 if entry_id in weekly_entries:
-                    try:
-                        weekly_store.mark_done(entry_id, account=acct_for_week)
-                    except Exception:
-                        pass
+                    completed = True
+                    if entry_id == 'weekly_boss':
+                        try:
+                            completed = bool(getattr(
+                                self.get_task_by_class(FarmEchoTask),
+                                '_last_claim_completed_quota', True,
+                            ))
+                        except Exception:
+                            completed = True
+                    if completed:
+                        try:
+                            weekly_store.mark_done(entry_id, account=acct_for_week)
+                        except Exception:
+                            pass
                 self._record_daily_step(entry_id, item['params'], 'success')
         self.info_set('流水线结果', self.results)
         acted = [row for row in self.results if row[1] != 'skipped']
@@ -748,22 +758,39 @@ class RoutineTask(WWOneTimeTask, BaseCombatTask):
                     task.run()
                 else:
                     task.run_capture_mode()
+        elif entry_id == 'farm_4c_echo':
+            selection = params.get('BOSS', catalog.echo_4c_bosses()[0])
+            repeat = int(params.get('次数', 1) or 0)
+            self._farm_echo(catalog.echo_4c_runtime_config(selection, repeat))
         elif entry_id == 'boss_challenge':
             boss = params.get('BOSS', catalog.boss_challenges()[0])
-            self._farm_echo({
-                'Teleport to Boss': 'Boss Challenge',
-                'Which Boss Challenge to Teleport': catalog.boss_challenge_serial(boss),
-                'Boss': catalog.boss_challenge_profile(boss),
-                'Repeat Farm Count': max(1, int(params.get('次数', 1) or 1)),
-            })
+            max_runs = int(params.get('次数', 1) or 0)
+            task = self.get_task_by_class(FarmEchoTask)
+            prev_wait = self._configure_stamina_wait(task, max_runs)
+            try:
+                with account_task_config(task, {
+                    'Teleport to Boss': 'Boss Challenge',
+                    'Which Boss Challenge to Teleport': catalog.boss_challenge_serial(boss),
+                    'Boss': catalog.boss_challenge_profile(boss),
+                }):
+                    task.farm_and_claim(max_runs=max_runs, weekly=False)
+            finally:
+                self._restore_stamina_wait(task, prev_wait)
         elif entry_id == 'weekly_boss':
             boss = params.get('周本', catalog.weekly_display_names()[0])
-            self._farm_echo({
-                'Teleport to Boss': 'Weekly Challenge',
-                'Which Weekly Boss to Teleport': catalog.weekly_serial(boss),
-                'Boss': 'Other',
-                'Repeat Farm Count': min(3, max(1, int(params.get('次数', 3) or 3))),
-            })
+            raw_runs = int(params.get('次数', 3) or 0)
+            max_runs = min(3, raw_runs) if raw_runs > 0 else 0
+            task = self.get_task_by_class(FarmEchoTask)
+            prev_wait = self._configure_stamina_wait(task, max_runs)
+            try:
+                with account_task_config(task, {
+                    'Teleport to Boss': 'Weekly Challenge',
+                    'Which Weekly Boss to Teleport': catalog.weekly_serial(boss),
+                    'Boss': catalog.weekly_profile(boss),
+                }):
+                    task.farm_and_claim(max_runs=max_runs, weekly=True)
+            finally:
+                self._restore_stamina_wait(task, prev_wait)
         elif entry_id == 'training_guide':
             guide = self.get_task_by_class(TrainingGuideTask)
             guide_config = {

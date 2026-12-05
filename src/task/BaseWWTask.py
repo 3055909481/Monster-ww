@@ -803,7 +803,7 @@ class BaseWWTask(BaseTask):
                 pass
         return account, server, str(config_folder)
 
-    def report_stamina_used(self, used):
+    def report_stamina_used(self, used, label=None, reward=None):
         """Record a real Waveplate spend for a standalone task (best effort).
 
         Routine steps are recorded by RoutineTask from the shared probe, and
@@ -818,7 +818,8 @@ class BaseWWTask(BaseTask):
             from src.daily_report import record_stamina_spend
             account, server, folder = self._daily_report_context()
             record_stamina_spend(used, type(self).__name__, account=account,
-                                 server=server, config_folder=folder)
+                                 server=server, config_folder=folder,
+                                 label=label, reward=reward)
         except Exception:
             pass
 

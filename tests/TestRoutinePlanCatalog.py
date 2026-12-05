@@ -155,6 +155,39 @@ class NightmareNestStepTest(unittest.TestCase):
             nightmare_nest_runtime_config({'刷取目标': []})
 
 
+class Farm4CEchoStepTest(unittest.TestCase):
+
+    def test_farm_4c_echo_step_exists_and_includes_boss_and_weekly(self):
+        from src.task.routine import RoutineCatalog as catalog
+        entry = ENTRIES_BY_ID['farm_4c_echo']
+        self.assertEqual(entry.name, '刷4C声骸')
+        self.assertEqual(entry.stamina, 0)
+        self.assertEqual(entry.group, '声骸')
+        options = entry.config_type['BOSS']['options']
+        self.assertIn('讨伐强敌 · 天傀劫煞', options)
+        self.assertIn('讨伐强敌 · 无冠者', options)
+        self.assertIn('战歌重奏 · 赫卡忒', options)
+        self.assertIn('战歌重奏 · 无冠者', options)
+        self.assertEqual(
+            len(options),
+            len(catalog.boss_challenges()) + len(catalog.weekly_display_names()),
+        )
+        self.assertEqual(entry.default_config['次数'], 1)
+        self.assertIn('farm_4c_echo', [item['id'] for item in default_items()])
+
+    def test_echo_4c_target_and_runtime_config(self):
+        from src.task.routine import RoutineCatalog as catalog
+        boss_cfg = catalog.echo_4c_runtime_config('讨伐强敌 · 罗蕾莱', 5)
+        self.assertEqual(boss_cfg['Teleport to Boss'], 'Boss Challenge')
+        self.assertEqual(boss_cfg['Boss'], 'Lorelei')
+        self.assertEqual(boss_cfg['Repeat Farm Count'], 5)
+
+        weekly_cfg = catalog.echo_4c_runtime_config('战歌重奏 · 无冠者', 0)
+        self.assertEqual(weekly_cfg['Teleport to Boss'], 'Weekly Challenge')
+        self.assertEqual(weekly_cfg['Which Weekly Boss to Teleport'], catalog.weekly_serial('无冠者'))
+        self.assertEqual(weekly_cfg['Repeat Farm Count'], 10000)
+
+
 class TestPlanOptionsForFolder(unittest.TestCase):
 
     def test_reads_plans_from_given_config_folder(self):

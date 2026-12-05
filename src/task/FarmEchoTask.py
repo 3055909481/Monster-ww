@@ -5,12 +5,28 @@ import time
 import numpy as np
 
 from Mon import Logger, TaskDisabledException, color_range_to_bound
-from src.task.BaseCombatTask import BaseCombatTask, CharDeadException, CharRevivedException, white_color
+from src.task.BaseCombatTask import (
+    BaseCombatTask, CharDeadException, CharRevivedException, ClaimRewardException,
+    white_color,
+)
 from src.task.WWOneTimeTask import WWOneTimeTask
 from Mon import find_boxes_by_name
 from src.task.task_icons import task_icon
 
 logger = Logger.get_logger(__name__)
+
+_CLAIM_COST_RE = re.compile(r'领取奖励需消耗\s*(\d+)\s*点结晶波片')
+_WEEKLY_ZERO_RE = re.compile(r'本周剩余可收取次数[:：]?\s*0\s*/\s*\d+')
+_DOUBLE_CLAIM_RE = re.compile(r'双倍|雙倍|Double|\b120\b|2x', re.IGNORECASE)
+_BOSS_CLAIM_COST = 60
+
+
+class _WeeklyClaimsExhausted(Exception):
+    """本周战歌重奏可领奖次数已用尽。"""
+
+
+class _NoClaimableReward(Exception):
+    """进入副本前提示无法获取奖励。"""
 
 
 class FarmEchoTask(WWOneTimeTask, BaseCombatTask):
@@ -86,10 +102,16 @@ class FarmEchoTask(WWOneTimeTask, BaseCombatTask):
             '罗蕾莱': {'name': r'(罗蕾莱|夜之女皇)', 'set_night': True},
         }
         self.is_revived = False
+        self._claim_rewards = False
+        self._weekly_claims_exhausted = False
+        self._last_claim_completed_quota = False
 
     def on_combat_check(self):
         if not self._in_realm:
-            self.incr_drop(self.pick_f(handle_claim=True))
+            if getattr(self, '_claim_rewards', False):
+                self.incr_drop(self.pick_echo())
+            else:
+                self.incr_drop(self.pick_f(handle_claim=True))
         self.in_realm_check(20)
         return True
 
@@ -395,7 +417,18 @@ class FarmEchoTask(WWOneTimeTask, BaseCombatTask):
         self.click_box(level_box)
 
     def click_solo_challenge(self):
+        if getattr(self, '_claim_rewards', False):
+            if self.config.get('Teleport to Boss') == 'Weekly Challenge' and self._is_weekly_claims_zero():
+                raise _WeeklyClaimsExhausted('Weekly challenge claims exhausted (0/3)')
         self.click(0.880, 0.911, after_sleep=2)
+        if getattr(self, '_claim_rewards', False):
+            if self.wait_feature('skip_dialog_check', horizontal_variance=0.1, vertical_variance=0.1,
+                                 raise_if_not_found=False, time_out=1):
+                self.send_key('esc', after_sleep=0.5)
+                if self.config.get('Teleport to Boss') == 'Weekly Challenge':
+                    raise _WeeklyClaimsExhausted('Weekly challenge has no claimable rewards')
+                raise _NoClaimableReward('Challenge has no claimable rewards')
+            return
         # 结晶波片(含备用)不足时, 进队伍界面前会弹「无法获取奖励, 是否继续进入」;
         # 勾选本次登录不再提示并确认, 刷声骸不需要领奖励. 弹窗点击后立即出现, 不弹时只多等 1 秒
         self.wait_click_skip_dialog_confirm(time_out=1)
@@ -740,6 +773,308 @@ class FarmEchoTask(WWOneTimeTask, BaseCombatTask):
         else:
             logger.info(f"boss_string is {find_boxes_by_name(texts, [re.compile(r'(?i)^L[Vv].*')])}")
 
+    # ------------------------------------------------- Boss / Weekly Claim Mode
+    def _is_weekly_claims_zero(self):
+        try:
+            boxes = self.ocr(0.30, 0.70, 0.96, 0.96, match=_WEEKLY_ZERO_RE)
+            return bool(boxes)
+        except Exception:
+            return False
+
+    def _make_sure_in_world(self):
+        try:
+            if self.in_realm():
+                self.esc_world_confirm()
+                return
+        except TaskDisabledException:
+            raise
+        except Exception:
+            pass
+        self.ensure_main(time_out=120)
+
+    def _has_any_claim_dialog(self):
+        in_team = False
+        try:
+            in_team = bool(self.in_team()[0])
+        except Exception:
+            in_team = False
+        if in_team:
+            return False
+        if self.find_one('claim_stamina_sign'):
+            return True
+        if self.find_one('claim_cancel_button_hcenter_vcenter',
+                         horizontal_variance=0.05, vertical_variance=0.1, threshold=0.8):
+            return True
+        return self._read_claim_cost_text() is not None
+
+    def _read_claim_cost_text(self, boxes=None):
+        if boxes is None:
+            boxes = self.ocr(0.25, 0.35, 0.75, 0.72) or []
+        for box in boxes:
+            text = getattr(box, 'name', '') or ''
+            if match := _CLAIM_COST_RE.search(text):
+                return int(match.group(1))
+        return None
+
+    def _boss_result_buttons(self):
+        boxes = self.ocr(0.25, 0.78, 0.76, 0.90) or []
+        buttons = {}
+        for box in boxes:
+            text = re.sub(r'\s+', '', getattr(box, 'name', '') or '')
+            if text:
+                buttons[text] = box
+        if '退出副本' in buttons and '重新挑战' in buttons:
+            return buttons
+        return None
+
+    def _open_boss_claim_dialog(self):
+        """Walk to the reward treasure and open the Waveplate claim dialog."""
+        if self._has_any_claim_dialog():
+            return
+        self.wait_until(
+            lambda: self._has_any_claim_dialog() or self.find_treasure_icon() or self.find_f_with_claim_text(),
+            time_out=5, raise_if_not_found=False,
+        )
+        if self._has_any_claim_dialog():
+            return
+        if not self.find_f_with_claim_text():
+            if self.find_treasure_icon():
+                self.walk_to_box(
+                    self.find_treasure_icon,
+                    end_condition=lambda: self.find_f_with_claim_text() or self.find_f_with_text(),
+                )
+        if self._has_any_claim_dialog():
+            return
+        for _ in range(5):
+            if self.find_f_with_claim_text():
+                break
+            if self.find_f_with_text():
+                self.scroll_relative(0.5, 0.5, 1)
+                self.sleep(0.4)
+            else:
+                self.sleep(0.3)
+        if self.find_f_with_claim_text() or self.find_f_with_text():
+            self.send_key('f', after_sleep=1.5)
+        if not self.wait_until(self._has_any_claim_dialog, time_out=4, raise_if_not_found=False):
+            raise ClaimRewardException(self.tr('Boss claim dialog did not open'))
+
+    def _confirm_boss_claim_dialog(self, force_single=False, weekly=False):
+        """Confirm boss/weekly reward claim and report actual Waveplates spent.
+
+        Handles both 2-option (60/120) and single-confirm (取消 + 确认 60) dialogs,
+        and never records stamina unless the claim dialog actually closes and
+        post-claim state / stamina reduction is verified.
+        """
+        before_stamina = self._read_stamina_reliable()[0]
+        boxes = self.ocr(0.25, 0.35, 0.75, 0.75) or []
+        cost = self._read_claim_cost_text(boxes)
+        joined = ' '.join(getattr(b, 'name', '') or '' for b in boxes)
+        has_double = bool(_DOUBLE_CLAIM_RE.search(joined))
+
+        report_label = '战歌重奏' if weekly else '讨伐强敌'
+        report_reward = ['星声', '技能材料'] if weekly else ['贝币', '声骸']
+
+        if (has_double or self.find_one('claim_stamina_sign')) and cost is None:
+            if 0 <= before_stamina < _BOSS_CLAIM_COST:
+                self.send_key('esc', after_sleep=0.5)
+                return 0, before_stamina
+            # use_stamina() calls probe_stamina(used) internally.
+            _, used = self.use_stamina(once=_BOSS_CLAIM_COST, must_use=0, force_single=force_single)
+            self.info_incr('used stamina', used)
+            self.report_stamina_used(used, label=report_label, reward=report_reward)
+            return used, (before_stamina - used if before_stamina >= used else -1)
+
+        expected_cost = cost or _BOSS_CLAIM_COST
+        if 0 <= before_stamina < expected_cost:
+            self.send_key('esc', after_sleep=0.5)
+            return 0, before_stamina
+        self.click_dialog_right_button()
+        closed = self.wait_until(lambda: not self._has_any_claim_dialog(), time_out=10, raise_if_not_found=False)
+        if not closed:
+            self.send_key('esc', after_sleep=0.5)
+            raise ClaimRewardException(self.tr('Boss claim dialog did not close after confirmation'))
+
+        if self._in_realm:
+            confirmed = self.wait_until(
+                lambda: self._boss_result_buttons() or self.in_team_and_world(),
+                time_out=15, raise_if_not_found=False,
+            )
+            if not confirmed:
+                raise ClaimRewardException(self.tr('Boss claim result not confirmed in realm'))
+        else:
+            self.wait_in_team_and_world(time_out=8, raise_if_not_found=False)
+
+        after_stamina = self._read_stamina_reliable()[0]
+        if before_stamina >= expected_cost and after_stamina >= 0:
+            if after_stamina > before_stamina - expected_cost + 2:
+                raise ClaimRewardException(self.tr('Remaining Waveplates did not decrease after boss claim'))
+
+        try:
+            from src.daily_report import probe_stamina
+            probe_stamina(expected_cost)
+        except Exception:
+            pass
+        self.info_incr('used stamina', expected_cost)
+        self.report_stamina_used(expected_cost, label=report_label, reward=report_reward)
+        remaining = after_stamina if after_stamina >= 0 else (before_stamina - expected_cost if before_stamina >= expected_cost else -1)
+        return expected_cost, remaining
+
+    def farm_and_claim(self, max_runs=0, weekly=False, max_recovery_retries=3):
+        """Run Boss Challenge or Weekly Challenge and claim Waveplate rewards.
+
+        Only Waveplates spent on confirmed reward claims are recorded via
+        ``probe_stamina`` and ``report_stamina_used``. Returns total stamina spent.
+        """
+        self.aim_boss = None
+        if not self.info.get('Echo Count'):
+            self.start_time = time.time()
+        WWOneTimeTask.run(self)
+        self.use_liberation = self.config.get('Use Liberation')
+        self._claim_rewards = True
+        self._weekly_claims_exhausted = False
+        self._last_claim_completed_quota = False
+        self.info_incr('used stamina', 0)
+
+        requested_runs = int(max_runs or 0)
+        requested_unlimited = requested_runs <= 0
+        if weekly:
+            effective_cap = 3 if requested_unlimited else min(3, requested_runs)
+        else:
+            effective_cap = requested_runs
+
+        stamina_spent = 0
+        runs = 0
+        recovery_retries = 0
+        stamina_waited = False
+
+        try:
+            self.realm_entry_at_heal_point = False
+            self._in_realm = False
+            self._has_treasure = False
+            self.is_revived = False
+            self.treat_as_not_in_realm = False
+            self._just_entered_boss_realm = False
+            self.manage_boss_parameters()
+
+            while True:
+                if effective_cap > 0 and runs >= effective_cap:
+                    self._last_claim_completed_quota = True
+                    self.log_info(self.tr('reached configured boss claim count ({runs})').format(runs=runs))
+                    return stamina_spent
+
+                self.openF2Book('gray_book_boss')
+                current, _, _ = self._read_stamina_reliable()
+                if current < _BOSS_CLAIM_COST:
+                    if (not stamina_waited and getattr(self, '_routine_wait_stamina', False)):
+                        stamina_waited = True
+                        gap = getattr(self, '_routine_stamina_gap', 10)
+                        if self.wait_for_stamina_enough(_BOSS_CLAIM_COST, gap):
+                            current, _, _ = self._read_stamina_reliable()
+                            if current >= _BOSS_CLAIM_COST:
+                                if requested_unlimited and getattr(self, '_routine_stamina_single_run', False):
+                                    effective_cap = min(3, runs + 1) if weekly else (runs + 1)
+                                continue
+                    self.log_info(self.tr('not enough stamina'), notify=True)
+                    self.back()
+                    return stamina_spent
+
+                try:
+                    self.teleport_to_configured_boss_and_prepare()
+                except _WeeklyClaimsExhausted as info:
+                    self.log_info(str(info))
+                    self._weekly_claims_exhausted = True
+                    self._last_claim_completed_quota = True
+                    self._make_sure_in_world()
+                    return stamina_spent
+                except _NoClaimableReward as info:
+                    self.log_info(str(info))
+                    self._make_sure_in_world()
+                    return stamina_spent
+
+                while True:
+                    try:
+                        if not self.is_revived:
+                            self.manage_boss_interactions()
+                        else:
+                            self.is_revived = False
+                        if self._just_entered_boss_realm:
+                            self._just_entered_boss_realm = False
+                        elif not self.in_combat() and not self._in_realm:
+                            self.go_to_boss_minimap()
+                        self.sleep(getattr(self, 'combat_wait_time', 0))
+                        self.check_boss_name()
+                        self.combat_once(wait_combat_time=5, raise_if_not_found=False)
+                        self.incr_drop(self.pick_echo())
+
+                        self._open_boss_claim_dialog()
+                        remaining_runs = (effective_cap - runs) if effective_cap > 0 else 0
+                        force_single = bool(effective_cap > 0 and remaining_runs <= 1)
+                        used, remaining_stamina = self._confirm_boss_claim_dialog(
+                            force_single=force_single, weekly=weekly)
+                        if used <= 0:
+                            self._make_sure_in_world()
+                            break
+                        stamina_spent += used
+                        runs += max(1, used // _BOSS_CLAIM_COST)
+                        self.sleep(2)
+
+                        reached_cap = bool(effective_cap > 0 and runs >= effective_cap)
+                        if reached_cap:
+                            self._last_claim_completed_quota = True
+
+                        if self._in_realm and (buttons := self._boss_result_buttons()):
+                            can_rechallenge = (
+                                not reached_cap
+                                and (remaining_stamina < 0 or remaining_stamina >= _BOSS_CLAIM_COST)
+                            )
+                            if can_rechallenge:
+                                self.rechallenge()
+                                if self.wait_feature('skip_dialog_check', horizontal_variance=0.1,
+                                                     vertical_variance=0.1, raise_if_not_found=False, time_out=1):
+                                    self.send_key('esc', after_sleep=0.5)
+                                    if weekly:
+                                        self._weekly_claims_exhausted = True
+                                        self._last_claim_completed_quota = True
+                                    if exit_buttons := self._boss_result_buttons():
+                                        self.click(exit_buttons['退出副本'], after_sleep=1)
+                                    self._make_sure_in_world()
+                                    return stamina_spent
+                                self.wait_in_team_and_world(time_out=120)
+                                self.is_revived = False
+                                continue
+                            self.click(buttons['退出副本'], after_sleep=1)
+                            if not self.wait_until(self.in_world, time_out=60, raise_if_not_found=False):
+                                self._make_sure_in_world()
+                            if reached_cap:
+                                return stamina_spent
+                            break
+
+                        self.ensure_main(time_out=60)
+                        if reached_cap:
+                            return stamina_spent
+                        break
+                    except CharRevivedException:
+                        recovery_retries += 1
+                        if recovery_retries >= max_recovery_retries:
+                            self.log_info(
+                                self.tr('farm_and_claim: exceeded recovery retries ({max_recovery_retries})').format(
+                                    max_recovery_retries=max_recovery_retries),
+                                notify=True,
+                            )
+                            return stamina_spent
+                        self._make_sure_in_world()
+                        break
+                    except ClaimRewardException as claim_error:
+                        recovery_retries += 1
+                        self.log_warning(
+                            self.tr('farm_and_claim: claim failed ({error}) ({attempt}/{max})').format(
+                                error=claim_error, attempt=recovery_retries, max=max_recovery_retries))
+                        self._make_sure_in_world()
+                        if recovery_retries >= max_recovery_retries:
+                            return stamina_spent
+                        break
+        finally:
+            self._claim_rewards = False
 
 from Mon import run_task
 from config import config

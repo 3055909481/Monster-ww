@@ -113,7 +113,30 @@ class TestAccountAndTaskResolution(unittest.TestCase):
         self.assertEqual(task_reference(ROUTINE_TASK_NAME),
                          ('src.task.RoutineTask', 'RoutineTask'))
         self.assertEqual(task_reference('梦幻游园（周常乐园）')[1], 'GardenTask')
+        self.assertEqual(task_reference('刷4C声骸'),
+                         ('src.task.FarmEchoTask', 'FarmEchoTask'))
         self.assertIsNone(task_reference('不存在'))
+
+    def test_run_task_supports_4c_echo_sub_configs_and_summary(self):
+        from src.task.routine.FlowSteps import (
+            ECHO_4C_BOSS_KEY, ECHO_4C_COUNT_KEY, ECHO_4C_TASK_NAME,
+        )
+        entry = ENTRIES_BY_ID['run_task']
+        sub = entry.config_type['任务']['sub_configs']
+        self.assertEqual(sub[ROUTINE_TASK_NAME], [ROUTINE_PLAN_KEY])
+        self.assertEqual(sub[ECHO_4C_TASK_NAME], [ECHO_4C_BOSS_KEY, ECHO_4C_COUNT_KEY])
+        boss_options = entry.config_type[ECHO_4C_BOSS_KEY]['options']
+        self.assertTrue(any(opt.startswith('讨伐强敌 · ') for opt in boss_options))
+        self.assertTrue(any(opt.startswith('战歌重奏 · ') for opt in boss_options))
+
+        routine_pairs = describe_params(entry, {'任务': ROUTINE_TASK_NAME, ROUTINE_PLAN_KEY: ''})
+        self.assertEqual(routine_pairs, ['任务 日常一条龙'])
+        echo_pairs = describe_params(entry, {
+            '任务': ECHO_4C_TASK_NAME,
+            ECHO_4C_BOSS_KEY: '战歌重奏 · 赫卡忒',
+            ECHO_4C_COUNT_KEY: 4,
+        })
+        self.assertEqual(echo_pairs, ['任务 刷4C声骸', 'BOSS 战歌重奏 · 赫卡忒', '次数 4'])
 
 
 class TestDynamicConfigType(unittest.TestCase):

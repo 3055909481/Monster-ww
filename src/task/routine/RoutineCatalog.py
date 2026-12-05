@@ -133,3 +133,58 @@ def weekly_serial(boss_name):
 def weekly_dungeon(boss_name):
     entry = next((entry for entry in weekly_entries() if entry['boss'] == boss_name), None)
     return entry['dungeon'] if entry else boss_name
+
+
+def weekly_profile(boss_name):
+    """FarmEchoTask combat profile name for a weekly boss, or 'Other'."""
+    entry = next((entry for entry in weekly_entries() if entry['boss'] == boss_name), None)
+    return entry.get('profile', 'Other') if entry else 'Other'
+
+
+ECHO_4C_PREFIX_BOSS = '讨伐强敌 · '
+ECHO_4C_PREFIX_WEEKLY = '战歌重奏 · '
+
+
+def echo_4c_bosses():
+    """Combined 4C echo boss selector: all 讨伐强敌 + all 战歌重奏 bosses.
+
+    Prefixes disambiguate names that appear in both lists (e.g. 无冠者).
+    """
+    return (
+        [f'{ECHO_4C_PREFIX_BOSS}{name}' for name in boss_challenges()]
+        + [f'{ECHO_4C_PREFIX_WEEKLY}{name}' for name in weekly_display_names()]
+    )
+
+
+def echo_4c_target(boss_selection):
+    """Resolve a 4C echo selection to (teleport_mode, serial_key, serial, profile)."""
+    text = str(boss_selection or '').strip()
+    if text.startswith(ECHO_4C_PREFIX_WEEKLY):
+        name = text[len(ECHO_4C_PREFIX_WEEKLY):].strip()
+        return ('Weekly Challenge', 'Which Weekly Boss to Teleport',
+                weekly_serial(name), weekly_profile(name))
+    if text.startswith(ECHO_4C_PREFIX_BOSS):
+        name = text[len(ECHO_4C_PREFIX_BOSS):].strip()
+        return ('Boss Challenge', 'Which Boss Challenge to Teleport',
+                boss_challenge_serial(name), boss_challenge_profile(name))
+    if text in boss_challenges():
+        return ('Boss Challenge', 'Which Boss Challenge to Teleport',
+                boss_challenge_serial(text), boss_challenge_profile(text))
+    if text in weekly_display_names():
+        return ('Weekly Challenge', 'Which Weekly Boss to Teleport',
+                weekly_serial(text), weekly_profile(text))
+    fallback = boss_challenges()[0]
+    return ('Boss Challenge', 'Which Boss Challenge to Teleport',
+            boss_challenge_serial(fallback), boss_challenge_profile(fallback))
+
+
+def echo_4c_runtime_config(boss_selection, repeat_count=1):
+    """Build FarmEchoTask config dict for free 4C echo farming (no claim)."""
+    mode, serial_key, serial, profile = echo_4c_target(boss_selection)
+    count = int(repeat_count or 0)
+    return {
+        'Teleport to Boss': mode,
+        serial_key: serial,
+        'Boss': profile,
+        'Repeat Farm Count': 10000 if count <= 0 else count,
+    }

@@ -2,6 +2,12 @@
 
 Release history starts at v3.0.0.
 
+## v1.1.45 (2026-12-05)
+
+- Added reward claiming and verified Waveplate consumption accounting (60 per claim, including single-confirm & double-claim dialogs and stamina wait support) for Boss Challenge (`讨伐强敌`) and Weekly Challenge (`战歌重奏`) in daily routines and standalone runs (`FarmEchoTask.farm_and_claim`), and aligned `CultivationTask` claim stamina probing.
+- Added a dedicated free **4C Echo Farm (`刷4C声骸`)** step to Daily Routine (`RoutinePlans`/`RoutineTask`) with combined selection across all Boss Challenge & Weekly Challenge bosses and configurable repeat count.
+- Exposed **4C Echo Farm (`刷4C声骸`)** inside Custom Task Flow (`自定义任务流`) → **Run Task (`执行任务`)** with dynamic BOSS and repeat count parameters.
+
 ## v1.1.44 (2026-12-05)
 
 - Fixed a Cython compilation decorator-order bug in `BaseCombatTask._con_polar_grid` where stacking `@staticmethod` above `@functools.lru_cache` caused Cython to apply `lru_cache` around `staticmethod`, breaking `measure_con_arc` and compiled-module tests (`TypeError` on `self` binding).
