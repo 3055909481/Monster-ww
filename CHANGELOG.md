@@ -2,6 +2,13 @@
 
 Release history starts at v3.0.0.
 
+## v1.1.49 (2026-12-05)
+
+- Fixed a 120-second `ensure_main` stall and 30-second blind treasure walk when Tacet Suppression or domain combat ended on the **Challenge Failed (`挑战失败`)** result screen (`BaseWWTask`, `TacetTask`, `DomainTask`): added dual-check OCR (`挑战失败` + `退出副本`) to exit immediately via the quit button and recover cleanly.
+- Fixed Weekly Challenge (`战歌重奏`, e.g. `定序诸理之律 / 天演溯心`) failing in `click_configured_boss_level`: disambiguated `team_close` from map close buttons (`_book_click_result_is_team`), widened level OCR bounds, added closest-available level fallback and pre-selected Solo Challenge bypass, and skipped difficulty steps when already on `team_start_challenge`.
+- Synced bundled framework `Mon-script` to `v3.0.19-mon1` (merging upstream `ok-script` through `d78b67e`: `find_one` search region forwarding, Windows staging ACL inheritance fix, Win32 GDI overlay pipeline refactor, unified `drag.py`, rich-text task instructions, `--resize` enforcement, and Windows Child Session support) and advanced `.upstream-anchor` to `be7c3431`.
+- Hardened privacy & humanization: masked `account_key` in Kuro sync error toasts (`DailyReportTab`), masked redeem codes in task logs (`mask_redeem_code`), and added randomized keystroke/dialog timing jitter to `DailyTask.redeem_codes`.
+
 ## v1.1.48 (2026-12-05)
 
 - Added automated multi-code gift redemption (`DailyTask.redeem_codes` + `src/task/routine/RedeemCodes.py`): navigates ESC Terminal → Settings Gear → Other Settings, scrolls to the Redemption Code row (CN/TW/EN OCR), fills each code via clipboard+paste button (preserving user clipboard and falling back to direct keyboard input), skips or records succeeded/used/expired codes per account (`configs/RedeemCodesHistory.json`), and optionally claims mailbox rewards afterwards.

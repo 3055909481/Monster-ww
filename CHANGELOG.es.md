@@ -2,6 +2,13 @@
 
 El historial comienza en v3.0.0.
 
+## v1.1.49 (2026-12-05)
+
+- Se corrige el bloqueo de 120 s en `ensure_main` y la caminata vacía de 30 s en `walk_to_treasure` cuando un dominio o campo tácito termina en la pantalla de **Desafío fallido (`挑战失败`)**: la detección combinada de título y botón `退出副本` sale al instante y reintenta de forma limpia.
+- Se corrige el fallo de `click_configured_boss_level` al entrar a desafíos semanales (`定序诸理之律 / 天演溯心`) desde la guía F2: desambiguación de `team_close` frente al mapa, ampliación del área OCR de dificultad, selección alternativa de nivel cercano y soporte directo para desafío individual preseleccionado.
+- Se sincroniza el framework `Mon-script` a `v3.0.19-mon1` (fusionando `ok-script` hasta `d78b67e`: parámetros de región en `find_one`, corrección de herencia ACL en plugins de Windows, refactorización del overlay Win32 GDI, arrastre unificado en `drag.py`, texto enriquecido en diálogos y soporte de Child Session) y se avanza `.upstream-anchor` a `be7c3431`.
+- Se refuerza la privacidad y humanización: enmascaramiento de cuentas en avisos de error de sincronización, códigos de canje enmascarados en logs y variación aleatoria en la cadencia de teclado y esperas.
+
 ## v1.1.48 (2026-12-05)
 
 - Se añade el canje automático de múltiples códigos (`DailyTask.redeem_codes` y `src/task/routine/RedeemCodes.py`): navega por ESC → Ajustes → Otros ajustes, localiza la fila de código de canje (CN/TW/EN), introduce cada código mediante portapapeles (restaurando el contenido previo) o teclado, registra por cuenta los códigos ya canjeados/caducados (`configs/RedeemCodesHistory.json`) y recoge automáticamente el correo tras un canje exitoso.
