@@ -2,6 +2,13 @@
 
 El historial comienza en v3.0.0.
 
+## v1.1.42 (2026-12-05)
+
+- Se elimina el actualizador independiente heredado (`MonsterUpdate.exe` y `py7zr`) en favor de PyAppify; se unifica la inicialización en `src/bootstrap.py` y se migran las extensiones a `Mon.hooks` (`v3.0.18-mon1`).
+- Se refuerzan el inicio totalmente automático, la selección de servidor, AK Accelerator y el inicio/cambio de sesión (incluidos reinicios por actualización y reparación de recursos, y aislamiento de fallos por cuenta en flujos multi-cuenta).
+- Se refuerzan el combate automático, la detección de muerte/resurrección (incluida la ventana de resurrección inmediata tras derrota total y el reingreso a dominios sin pérdida de conteo) y la recuperación en tiempo de ejecución.
+- Se refuerzan el aprovechamiento de la resina/vitalidad, la espera hasta desbloquear una carrera adicional, los reinicios diarios/semanales a las 04:00 y la protección frente a bloqueos en `GardenTask`.
+
 ## v1.1.41 (2026-12-04)
 
 - Se corrige que una muerte se tratara como una salida normal de combate cuando la ventana de resurrección aparece después de la comprobación de «fuera de combate». Ahora `combat_once` vuelve a buscar la ventana de resurrección en la ruta de salida anómala (con una espera mayor y doble confirmación de que el personaje no está en el equipo), ejecuta la resurrección y reanuda la tarea en lugar de dirigirse a reclamar la recompensa y fallar con «debes estar en el mundo abierto y en un equipo». Las salidas normales de combate (personaje aún en el equipo) no se ven afectadas.
