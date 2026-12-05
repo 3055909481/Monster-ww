@@ -2,6 +2,10 @@
 
 El historial comienza en v3.0.0.
 
+## v1.1.43 (2026-12-05)
+
+- Se corrige la importación faltante de `CharRevivedException` en `DomainTask.py` que impedía la compilación nativa con Cython en el flujo de lanzamiento portátil y causaba `NameError` al recuperarse tras morir en dominios.
+
 ## v1.1.42 (2026-12-05)
 
 - Se elimina el actualizador independiente heredado (`MonsterUpdate.exe` y `py7zr`) en favor de PyAppify; se unifica la inicialización en `src/bootstrap.py` y se migran las extensiones a `Mon.hooks` (`v3.0.18-mon1`).

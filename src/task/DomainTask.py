@@ -4,7 +4,8 @@ import re
 from Mon import Logger, TaskDisabledException
 from Mon.task.exceptions import CannotFindException
 from src.task.BaseCombatTask import (
-    BaseCombatTask, NotInCombatException, CharDeadException, ClaimRewardException,
+    BaseCombatTask, NotInCombatException, CharDeadException, CharRevivedException,
+    ClaimRewardException,
 )
 from src.task.WWOneTimeTask import WWOneTimeTask
 

@@ -2,6 +2,10 @@
 
 버전 기록은 v3.0.0부터 시작합니다.
 
+## v1.1.43 (2026-12-05)
+
+- `DomainTask.py`에서 `CharRevivedException` 임포트가 누락되어 휴대용 릴리스의 Cython 네이티브 컴파일 및 비경 내 사망 복구 시 오류가 발생하던 문제를 수정했습니다.
+
 ## v1.1.42 (2026-12-05)
 
 - 구버전 독립 업데이터(`MonsterUpdate.exe` 및 `py7zr` 의존성)를 제거하고 PyAppify로 일원화했습니다. 런타임 초기화를 `src/bootstrap.py`로 통합하고 확장 훅을 `Mon.hooks`(`v3.0.18-mon1`)로 이전했습니다.

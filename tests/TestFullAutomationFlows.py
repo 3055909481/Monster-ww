@@ -413,6 +413,27 @@ class TestStaminaResetAndGardenFixes(unittest.TestCase):
             data = store.load()
             self.assertEqual(data['accounts']['acc']['status'], 'failed')
 
+    def test_domain_task_handles_char_revived_and_dead_without_name_error(self):
+        for exc_cls, expected_heal in ((CharRevivedException, False), (CharDeadException, True)):
+            task = DomainTask.__new__(DomainTask)
+            task.stamina_once = 40
+            task._domain_runs_done = 2
+            task.info_incr = Mock()
+            task.log_info = Mock()
+            task.tr = lambda s, **kw: s
+            task.walk_until_f = Mock()
+            task.pick_f = Mock()
+            task.combat_once = Mock(side_effect=exc_cls('wiped'))
+            task.make_sure_in_world = Mock()
+            task.revive_at_tower_and_heal = Mock()
+
+            ok, remaining = task.farm_in_domain(must_use=160, max_runs=4)
+            self.assertFalse(ok)
+            self.assertEqual(remaining, 160)
+            self.assertEqual(task._domain_runs_done, 2)
+            self.assertEqual(task._last_recovery_reason, 'death')
+            self.assertEqual(task.revive_at_tower_and_heal.called, expected_heal)
+
 
 if __name__ == '__main__':
     unittest.main()

@@ -2,6 +2,10 @@
 
 版本歷史從v3.0.0開始。
 
+## v1.1.43 (2026-12-05)
+
+- 修復 `DomainTask.py` 缺少 `CharRevivedException` 匯入的問題（修正可攜版 Cython 編譯失敗及副本內死亡恢復時的 `NameError` 隱患）。
+
 ## v1.1.42 (2026-12-05)
 
 - 移除舊版獨立全量更新棧（`MonsterUpdate.exe` 及 `py7zr` 相依），統一由 PyAppify 負責增量更新；整合執行期初始化至 `src/bootstrap.py`，並將擴充點遷移至 `Mon.hooks`（`v3.0.18-mon1`）。
