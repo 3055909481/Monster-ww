@@ -2,6 +2,12 @@
 
 El historial comienza en v3.0.0.
 
+## v1.1.51 (2026-12-05)
+
+- Se añaden subformularios de configuración específicos por tarea en **Flujo personalizado (`自定义任务流`) → Ejecutar tarea (`执行任务`)** (`FlowSteps`, `CustomFlowDialog`, `CustomFlowTask`): al elegir cada tarea se muestran dinámicamente sus opciones correspondientes (igual que en la rutina diaria) para Nido de Pesadilla (`梦魇巢穴`), reclamo diario con caja de Eco, Campo Tácito (`无音清剿`), Dominio de Forgery (`凝素领域`), Simulación (`模拟领域`), Objetivos de cultivo (`培养目标自动补齐`), Desafío de Jefe (`讨伐强敌`), Desafío Semanal (`战歌重奏`) y obtención de Ecos (`刷取声骸`).
+- Se actualiza `visible_param_keys`, `describe_params` y la actualización en vivo de la pestaña de información y tooltips para soportar `sub_configs` multinivel y listas de selección múltiple.
+- Se corrige que `CustomFlowTask._start_client` reutilizara una ventana cerrada con `exe_full_path` obsoleto y que un fallo en `start_game` no omitiera los pasos posteriores de `login` / `switch_account` en el mismo servidor.
+
 ## v1.1.50 (2026-12-05)
 
 - Se corrige el recuento de intentos restantes de «战歌重奏» leyendo directamente por OCR el contador `X/3` en la pantalla de selección F2 y en la pantalla de desafío para sincronizar `AccountProfileStore`, omitiendo al instante cuando ya está en `0/3`, sincronizando también desde `CultivationTask.read_goals` y evitando incrementos cuando no se gasta resina.

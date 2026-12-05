@@ -32,12 +32,27 @@ from src.task.account.MultiAccountConfigStore import (
 from src.task.account.RuntimeTaskConfig import account_task_config, isolated_task_configs
 from src.task.routine.AKStep import AK_START, AK_STOP, resolve_server, run_ak_step
 from src.task.routine.FlowSteps import (
-    DEFAULT_FLOW_NAME, ECHO_4C_BOSS_KEY, ECHO_4C_COUNT_KEY, ECHO_4C_TASK_NAME,
-    EDIT_FLOWS, ENTRIES_BY_ID, FLOW_SELECTOR,
+    BOSS_CHALLENGE_COUNT_KEY, BOSS_CHALLENGE_NAME_KEY, BOSS_CHALLENGE_TASK_NAME,
+    CLAIM_DAILY_TASK_NAME, DEFAULT_FLOW_NAME, DOMAIN_REGION_KEY,
+    ECHO_4C_BOSS_KEY, ECHO_4C_COUNT_KEY, ECHO_4C_TASK_NAME,
+    EDIT_FLOWS, ENTRIES_BY_ID,
+    FARM_ECHO_HEALER_KEY, FARM_ECHO_LEVEL_KEY, FARM_ECHO_LIBERATION_KEY,
+    FARM_ECHO_PICKUP_KEY, FARM_ECHO_REPEAT_KEY, FARM_ECHO_SERIAL_KEY,
+    FARM_ECHO_TASK_NAME, FARM_ECHO_TELEPORT_KEY, FARM_ECHO_TELEPORT_NONE,
+    FLOW_SELECTOR, FORGERY_TASK_NAME, FORGERY_WEAPON_KEY,
+    GUIDE_BOSS_PARAM, GUIDE_BUDGET_PARAM, GUIDE_FORGERY_PARAM,
+    GUIDE_ROLE_PARAM, GUIDE_WEEKLY_PARAM,
+    NIGHTMARE_TASK_NAME,
     REDEEM_CLAIM_MAIL_KEY, REDEEM_CODES_KEY, REDEEM_SKIP_KEY, REDEEM_TASK_NAME,
     ROUTINE_PLAN_KEY, ROUTINE_TASK_NAME, SERVER_CN, SERVER_FOLLOW, SERVER_GLOBAL,
+    SIMULATION_MATERIAL_KEY, SIMULATION_TASK_NAME, STAMINA_COUNT_KEY,
+    TACET_TASK_NAME, TACET_ZONE_KEY, TRAINING_GUIDE_TASK_NAME,
+    WEEKLY_BOSS_COUNT_KEY, WEEKLY_BOSS_NAME_KEY, WEEKLY_BOSS_TASK_NAME,
     FlowStepStore, describe_params, entry_config_type, normalize_items,
     resolve_flow_account, task_reference,
+)
+from src.task.routine.RoutinePlans import (
+    NIGHTMARE_MODE_ALL, USE_ECHO_BOX_KEY, nightmare_nest_runtime_config,
 )
 from src.task.task_icons import task_icon
 
@@ -486,13 +501,23 @@ class CustomFlowTask(WWOneTimeTask, BaseCombatTask):
 
         target_path = configured_client_path(server)
         hwnd_window = getattr(device_manager, 'hwnd_window', None)
-        running_path = getattr(hwnd_window, 'exe_full_path', None) if hwnd_window else None
+        hwnd_id = getattr(hwnd_window, 'hwnd', 0) if hwnd_window else 0
+        hwnd_valid = isinstance(hwnd_id, int) and hwnd_id > 0
+        if hwnd_valid:
+            try:
+                import win32gui
+                hwnd_valid = bool(win32gui.IsWindow(hwnd_id))
+            except Exception:
+                pass
+        window_alive = bool(
+            hwnd_window and getattr(hwnd_window, 'exists', False)
+            and hwnd_valid and self._game_window_connected()
+        )
+        # HwndWindow keeps exe_full_path after the game crashes/closes (exists=False, hwnd=0).
+        # Never mistake a stale path from a dead handle for a running client.
+        running_path = getattr(hwnd_window, 'exe_full_path', None) if window_alive else None
         sleep_fn = getattr(self, 'sleep_unattended', self.sleep)
 
-        # With a configured path we can tell whether the running client is the
-        # requested server and replace it if not. Without one, the framework
-        # falls back to auto-detection (single-client setups); just ensure a
-        # client is running and let it resolve the exe itself.
         same_client = False
         if target_path:
             same_client = bool(
@@ -501,8 +526,11 @@ class CustomFlowTask(WWOneTimeTask, BaseCombatTask):
             if not same_client:
                 self.log_info(self.tr('Starting {server} client: {path}').format(
                     server=server, path=target_path))
-                self._graceful_stop_client()
-                sleep_fn(3)
+                if window_alive:
+                    self._graceful_stop_client()
+                    sleep_fn(3)
+                elif hwnd_window:
+                    device_manager.stop_hwnd()
                 device_manager.do_refresh(True)
             else:
                 # The requested client is already running. Reusing it avoids
@@ -519,6 +547,9 @@ class CustomFlowTask(WWOneTimeTask, BaseCombatTask):
         else:
             self.log_info(self.tr('No client path configured for {server}; using auto-detection.').format(
                 server=server))
+            if hwnd_window and not window_alive:
+                device_manager.stop_hwnd()
+                device_manager.do_refresh(True)
 
         if not same_client:
             try:
@@ -617,7 +648,9 @@ class CustomFlowTask(WWOneTimeTask, BaseCombatTask):
         try:
             skip_until_next_boundary = False
             skip_reason = ''
-            boundary_steps = ('start_game', 'login', 'switch_account', 'exit_game', 'ak_stop', 'exit_app')
+            skip_boundaries = ()
+            account_boundaries = ('start_game', 'login', 'switch_account', 'exit_game', 'ak_stop', 'exit_app')
+            server_boundaries = ('start_game', 'ak_stop', 'exit_app')
             for index, step in enumerate(selected, 1):
                 step_id = step['id']
                 params = step['params']
@@ -625,9 +658,10 @@ class CustomFlowTask(WWOneTimeTask, BaseCombatTask):
                 self._remaining_steps = selected[index:]
                 entry = self.step_status[index - 1]
                 if skip_until_next_boundary:
-                    if step_id in boundary_steps:
+                    if step_id in skip_boundaries:
                         skip_until_next_boundary = False
                         skip_reason = ''
+                        skip_boundaries = ()
                     else:
                         entry['status'] = 'skipped'
                         entry['error'] = skip_reason
@@ -671,6 +705,7 @@ class CustomFlowTask(WWOneTimeTask, BaseCombatTask):
                         reason = self.tr('Login/switch account failed; remaining steps cancelled for this account')
                         skip_until_next_boundary = True
                         skip_reason = reason
+                        skip_boundaries = account_boundaries
                         _flow_diag('account-step-cancelled', level=logging.WARNING,
                                    step=step_id, reason=str(reason))
                         self.log_warning(self.tr('Login/switch account failed; remaining steps cancelled for this account.'))
@@ -679,6 +714,7 @@ class CustomFlowTask(WWOneTimeTask, BaseCombatTask):
                         reason = self.tr('Start game failed; skipping dependent steps for this server')
                         skip_until_next_boundary = True
                         skip_reason = reason
+                        skip_boundaries = server_boundaries
                         self.log_warning(reason)
                         continue
                     # 非账号步骤失败后尽力回到大世界，避免残留在副本或弹窗内拖垮后续切号/任务。
@@ -1133,6 +1169,14 @@ class CustomFlowTask(WWOneTimeTask, BaseCombatTask):
             )
         self.ensure_main(time_out=180)
 
+    def _run_with_shared_info(self, task, runner):
+        old_info = getattr(task, 'info', None)
+        task.info = self.info
+        try:
+            return runner()
+        finally:
+            task.info = old_info
+
     def _run_task_step(self, params):
         target = getattr(self, '_flow_account_key', None)
         if target:
@@ -1163,6 +1207,66 @@ class CustomFlowTask(WWOneTimeTask, BaseCombatTask):
                 if plan not in plans:
                     plan = DEFAULT_PLAN_NAME
                 task.run_selected_plan(plan)
+            elif task_name == CLAIM_DAILY_TASK_NAME and class_name == 'DailyTask':
+                task.ensure_main(time_out=180)
+                task.claim_daily_with_echo_box_topup(bool(params.get(USE_ECHO_BOX_KEY, False)))
+                task.claim_mail()
+            elif task_name == NIGHTMARE_TASK_NAME and class_name == 'NightmareNestTask':
+                task_config, mode = nightmare_nest_runtime_config(params)
+                with account_task_config(task, task_config):
+                    if mode == NIGHTMARE_MODE_ALL:
+                        self.run_task_by_class(task_class)
+                    else:
+                        self._run_with_shared_info(task, task.run_capture_mode)
+            elif task_name == TACET_TASK_NAME and class_name == 'TacetTask':
+                from src.task.routine import RoutineCatalog as catalog
+                zone = params.get(TACET_ZONE_KEY) or catalog.tacet_zones()[0]
+                max_runs = int(params.get(STAMINA_COUNT_KEY, 0) or 0)
+                with account_task_config(task, {'Which Tacet Suppression to Farm': catalog.tacet_serial(zone)}):
+                    self._run_with_shared_info(task, lambda: (
+                        task.ensure_main(time_out=180),
+                        task.wait_in_team_and_world(esc=True),
+                        task.farm_tacet(max_runs=max_runs),
+                    ))
+            elif task_name == FORGERY_TASK_NAME and class_name == 'ForgeryTask':
+                from src.task.routine import RoutineCatalog as catalog
+                region = params.get(DOMAIN_REGION_KEY) or catalog.forgery_region_names()[0]
+                weapon = params.get(FORGERY_WEAPON_KEY) or catalog.forgery_weapon_types()[0]
+                max_runs = int(params.get(STAMINA_COUNT_KEY, 0) or 0)
+                serial = catalog.forgery_serial(region, weapon)
+                with account_task_config(task, {'Which Forgery Challenge to Farm': serial}):
+                    self._run_with_shared_info(task, lambda: (
+                        task.make_sure_in_world(),
+                        task.farm_forgery(max_runs=max_runs),
+                    ))
+            elif task_name == SIMULATION_TASK_NAME and class_name == 'SimulationTask':
+                from src.task.routine import RoutineCatalog as catalog
+                region = params.get(DOMAIN_REGION_KEY) or catalog.simulation_regions()[0]
+                material = params.get(SIMULATION_MATERIAL_KEY) or 'Shell Credit'
+                max_runs = int(params.get(STAMINA_COUNT_KEY, 0) or 0)
+                with account_task_config(task, {
+                    'Region Selection': region,
+                    'Material Selection': material,
+                }):
+                    self._run_with_shared_info(task, lambda: (
+                        task.make_sure_in_world(),
+                        task.farm_simulation(max_runs=max_runs),
+                    ))
+            elif task_name == TRAINING_GUIDE_TASK_NAME and class_name == 'TrainingGuideTask':
+                from src.task.TrainingGuideTask import (
+                    BUDGET_KEY as GUIDE_BUDGET_KEY,
+                    CATEGORY_KEYS as GUIDE_CATEGORY_KEYS,
+                    ROLE_KEY as GUIDE_ROLE_KEY,
+                )
+                guide_config = {
+                    GUIDE_ROLE_KEY: params.get(GUIDE_ROLE_PARAM, ''),
+                    GUIDE_BUDGET_KEY: int(params.get(GUIDE_BUDGET_PARAM, 240) or 0),
+                    GUIDE_CATEGORY_KEYS['forgery']: bool(params.get(GUIDE_FORGERY_PARAM, True)),
+                    GUIDE_CATEGORY_KEYS['boss_challenge']: bool(params.get(GUIDE_BOSS_PARAM, True)),
+                    GUIDE_CATEGORY_KEYS['weekly_boss']: bool(params.get(GUIDE_WEEKLY_PARAM, False)),
+                }
+                with account_task_config(task, guide_config):
+                    self.run_task_by_class(task_class)
             elif task_name == ECHO_4C_TASK_NAME and class_name == 'FarmEchoTask':
                 from src.task.routine import RoutineCatalog as catalog
                 boss = params.get(ECHO_4C_BOSS_KEY) or catalog.echo_4c_bosses()[0]
@@ -1170,10 +1274,53 @@ class CustomFlowTask(WWOneTimeTask, BaseCombatTask):
                 echo_config = catalog.echo_4c_runtime_config(boss, repeat)
                 with account_task_config(task, echo_config):
                     self.run_task_by_class(task_class)
-            elif task_name == '领取活跃度与邮件' and class_name == 'DailyTask':
-                task.ensure_main(time_out=180)
-                task.claim_daily()
-                task.claim_mail()
+            elif task_name == BOSS_CHALLENGE_TASK_NAME and class_name == 'FarmEchoTask':
+                from src.task.routine import RoutineCatalog as catalog
+                boss = params.get(BOSS_CHALLENGE_NAME_KEY) or catalog.boss_challenges()[0]
+                max_runs = int(params.get(BOSS_CHALLENGE_COUNT_KEY, 1) or 0)
+                with account_task_config(task, {
+                    'Teleport to Boss': 'Boss Challenge',
+                    'Which Boss Challenge to Teleport': catalog.boss_challenge_serial(boss),
+                    'Boss': catalog.boss_challenge_profile(boss),
+                }):
+                    self._run_with_shared_info(task, lambda: task.farm_and_claim(max_runs=max_runs, weekly=False))
+            elif task_name == WEEKLY_BOSS_TASK_NAME and class_name == 'FarmEchoTask':
+                from src.task.routine import RoutineCatalog as catalog
+                boss = params.get(WEEKLY_BOSS_NAME_KEY) or catalog.weekly_display_names()[0]
+                raw_runs = int(params.get(WEEKLY_BOSS_COUNT_KEY, 3) or 0)
+                max_runs = min(3, raw_runs) if raw_runs > 0 else 0
+                with account_task_config(task, {
+                    'Teleport to Boss': 'Weekly Challenge',
+                    'Which Weekly Boss to Teleport': catalog.weekly_serial(boss),
+                    'Boss': catalog.weekly_profile(boss),
+                }):
+                    self._run_with_shared_info(task, lambda: task.farm_and_claim(max_runs=max_runs, weekly=True))
+            elif task_name == FARM_ECHO_TASK_NAME and class_name == 'FarmEchoTask':
+                teleport_map = {
+                    FARM_ECHO_TELEPORT_NONE: 'No',
+                    '讨伐强敌': 'Boss Challenge',
+                    '战歌重奏': 'Weekly Challenge',
+                    '特殊梦魇': 'Special Nightmare',
+                }
+                teleport_mode = teleport_map.get(
+                    params.get(FARM_ECHO_TELEPORT_KEY, FARM_ECHO_TELEPORT_NONE), 'No')
+                serial = max(1, int(params.get(FARM_ECHO_SERIAL_KEY, 1) or 1))
+                echo_config = {
+                    'Teleport to Boss': teleport_mode,
+                    'Boss Level': str(params.get(FARM_ECHO_LEVEL_KEY, '80')),
+                    'Echo Pickup Method': params.get(FARM_ECHO_PICKUP_KEY, 'Walk'),
+                    'Repeat Farm Count': max(1, int(params.get(FARM_ECHO_REPEAT_KEY, 10000) or 1)),
+                    'Use Liberation': bool(params.get(FARM_ECHO_LIBERATION_KEY, True)),
+                    'Switch to Healer before and after Combat': bool(params.get(FARM_ECHO_HEALER_KEY, True)),
+                }
+                if teleport_mode == 'Boss Challenge':
+                    echo_config['Which Boss Challenge to Teleport'] = serial
+                elif teleport_mode == 'Weekly Challenge':
+                    echo_config['Which Weekly Boss to Teleport'] = serial
+                elif teleport_mode == 'Special Nightmare':
+                    echo_config['Which Special Nightmare to Teleport'] = serial
+                with account_task_config(task, echo_config):
+                    self.run_task_by_class(task_class)
             elif task_name == '周度游历奖励' and class_name == 'DailyTask':
                 task.ensure_main(time_out=180)
                 task.check_weekly_garden()

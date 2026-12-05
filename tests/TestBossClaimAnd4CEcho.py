@@ -456,6 +456,114 @@ class TestRoutineAndCustomFlowWiring(unittest.TestCase):
             routine._run_entry_with_restart_retry.assert_not_called()
             self.assertEqual(routine.results, [('weekly_boss', 'skipped', '')])
 
+    def test_custom_flow_run_task_step_dispatches_nightmare_domain_and_boss_configs(self):
+        from src.task.CustomFlowTask import CustomFlowTask
+        from src.task.NightmareNestTask import NightmareNestTask
+        from src.task.TacetTask import TacetTask
+        from src.task.TrainingGuideTask import BUDGET_KEY, CATEGORY_KEYS, ROLE_KEY, TrainingGuideTask
+        from src.task.routine.FlowSteps import (
+            BOSS_CHALLENGE_COUNT_KEY, BOSS_CHALLENGE_NAME_KEY, BOSS_CHALLENGE_TASK_NAME,
+            GUIDE_BOSS_PARAM, GUIDE_BUDGET_PARAM, GUIDE_FORGERY_PARAM,
+            GUIDE_ROLE_PARAM, GUIDE_WEEKLY_PARAM,
+            NIGHTMARE_MODE_KEY, NIGHTMARE_TARGETS_KEY, NIGHTMARE_TASK_NAME,
+            STAMINA_COUNT_KEY, TACET_TASK_NAME, TACET_ZONE_KEY, TRAINING_GUIDE_TASK_NAME,
+            WEEKLY_BOSS_COUNT_KEY, WEEKLY_BOSS_NAME_KEY, WEEKLY_BOSS_TASK_NAME,
+        )
+
+        nightmare_task = SimpleNamespace(
+            config={'Which to Farm': ['Nightmare Purification', 'Tacet Discord Nest']},
+            default_config={'Which to Farm': ['Nightmare Purification', 'Tacet Discord Nest']},
+            info={}, run=Mock(), run_capture_mode=Mock())
+        tacet_seen = []
+        tacet_task = SimpleNamespace(
+            config={'Which Tacet Suppression to Farm': 1},
+            default_config={'Which Tacet Suppression to Farm': 1},
+            info={},
+            ensure_main=Mock(), wait_in_team_and_world=Mock(),
+            farm_tacet=Mock(side_effect=lambda max_runs=0: tacet_seen.append(
+                (tacet_task.config['Which Tacet Suppression to Farm'], max_runs))))
+        guide_task = SimpleNamespace(config={}, default_config={}, info={})
+        farm_task = _DummyFarmEcho()
+        farm_task.farm_and_claim = Mock(return_value=60)
+
+        mapping = {
+            NightmareNestTask: nightmare_task,
+            TacetTask: tacet_task,
+            TrainingGuideTask: guide_task,
+            FarmEchoTask: farm_task,
+        }
+        all_tasks = list(mapping.values())
+        flow = CustomFlowTask.__new__(CustomFlowTask)
+        flow.config = {}
+        flow.info = {'flow': 1}
+        flow._flow_account_key = ''
+        flow._executor = SimpleNamespace(
+            config_folder=tempfile.gettempdir(),
+            get_task_by_class=lambda cls: mapping.get(cls),
+            get_all_tasks=lambda: all_tasks,
+        )
+        flow.tr = lambda s: s
+        flow.ensure_main = Mock()
+        seen_guide_cfgs = []
+
+        def fake_run_by_class(cls):
+            if cls is TrainingGuideTask:
+                seen_guide_cfgs.append(dict(guide_task.config))
+
+        flow.run_task_by_class = Mock(side_effect=fake_run_by_class)
+
+        # 1) Nightmare Nest capture mode uses selected target & run_capture_mode()
+        CustomFlowTask._run_task_step(flow, {
+            '任务': NIGHTMARE_TASK_NAME,
+            NIGHTMARE_MODE_KEY: '仅补日常声骸',
+            NIGHTMARE_TARGETS_KEY: ['Nightmare Purification'],
+        })
+        nightmare_task.run_capture_mode.assert_called_once_with()
+        self.assertEqual(nightmare_task.config['Which to Farm'], ['Nightmare Purification', 'Tacet Discord Nest'])
+
+        # 2) Tacet Suppression passes configured zone serial & max_runs
+        from src.task.routine import RoutineCatalog as catalog
+        zone = catalog.tacet_zones()[2]
+        CustomFlowTask._run_task_step(flow, {
+            '任务': TACET_TASK_NAME,
+            TACET_ZONE_KEY: zone,
+            STAMINA_COUNT_KEY: 2,
+        })
+        self.assertEqual(tacet_seen, [(3, 2)])
+
+        # 3) Training Guide applies role, budget & domain toggles
+        CustomFlowTask._run_task_step(flow, {
+            '任务': TRAINING_GUIDE_TASK_NAME,
+            GUIDE_ROLE_PARAM: '守岸人',
+            GUIDE_BUDGET_PARAM: 120,
+            GUIDE_FORGERY_PARAM: False,
+            GUIDE_BOSS_PARAM: True,
+            GUIDE_WEEKLY_PARAM: True,
+        })
+        self.assertEqual(seen_guide_cfgs, [{
+            ROLE_KEY: '守岸人',
+            BUDGET_KEY: 120,
+            CATEGORY_KEYS['forgery']: False,
+            CATEGORY_KEYS['boss_challenge']: True,
+            CATEGORY_KEYS['weekly_boss']: True,
+        }])
+
+        # 4) Boss Challenge & Weekly Boss pass farm_and_claim params cleanly
+        CustomFlowTask._run_task_step(flow, {
+            '任务': BOSS_CHALLENGE_TASK_NAME,
+            BOSS_CHALLENGE_NAME_KEY: catalog.boss_challenges()[0],
+            BOSS_CHALLENGE_COUNT_KEY: 2,
+        })
+        farm_task.farm_and_claim.assert_called_once_with(max_runs=2, weekly=False)
+        farm_task.farm_and_claim.reset_mock()
+
+        CustomFlowTask._run_task_step(flow, {
+            '任务': WEEKLY_BOSS_TASK_NAME,
+            WEEKLY_BOSS_NAME_KEY: catalog.weekly_display_names()[0],
+            WEEKLY_BOSS_COUNT_KEY: 1,
+        })
+        farm_task.farm_and_claim.assert_called_once_with(max_runs=1, weekly=True)
+
 
 if __name__ == '__main__':
     unittest.main()

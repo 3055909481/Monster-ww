@@ -27,7 +27,13 @@ from src.task.routine.RedeemCodes import (
     REDEEM_CLAIM_MAIL_KEY, REDEEM_CODES_KEY, REDEEM_SKIP_KEY, REDEEM_TASK_NAME,
     parse_redeem_codes,
 )
-from src.task.routine.RoutineCatalog import echo_4c_bosses
+from src.task.routine.RoutineCatalog import (
+    boss_challenges, echo_4c_bosses, forgery_region_names, forgery_weapon_types,
+    simulation_options, simulation_regions, tacet_zones, weekly_display_names,
+)
+from src.task.routine.RoutinePlans import (
+    NIGHTMARE_MODE_ALL, NIGHTMARE_MODES, NIGHTMARE_TARGETS, USE_ECHO_BOX_KEY,
+)
 
 DEFAULT_FLOW_NAME = '默认流程'
 FLOW_SELECTOR = 'Custom Flow'
@@ -57,6 +63,8 @@ TASK_REFERENCES = {
     '模拟领域': ('src.task.SimulationTask', 'SimulationTask'),
     '培养目标自动补齐': ('src.task.TrainingGuideTask', 'TrainingGuideTask'),
     '刷4C声骸': ('src.task.FarmEchoTask', 'FarmEchoTask'),
+    '讨伐强敌': ('src.task.FarmEchoTask', 'FarmEchoTask'),
+    '战歌重奏': ('src.task.FarmEchoTask', 'FarmEchoTask'),
     '刷取声骸': ('src.task.FarmEchoTask', 'FarmEchoTask'),
     '周度游历奖励': ('src.task.DailyTask', 'DailyTask'),
     REDEEM_TASK_NAME: ('src.task.DailyTask', 'DailyTask'),
@@ -64,9 +72,43 @@ TASK_REFERENCES = {
 
 ROUTINE_TASK_NAME = '日常一条龙'
 ROUTINE_PLAN_KEY = '计划'
+CLAIM_DAILY_TASK_NAME = '领取活跃度与邮件'
+NIGHTMARE_TASK_NAME = '梦魇巢穴'
+NIGHTMARE_MODE_KEY = '模式'
+NIGHTMARE_TARGETS_KEY = '刷取目标'
+TACET_TASK_NAME = '无音清剿'
+TACET_ZONE_KEY = '无音区'
+FORGERY_TASK_NAME = '凝素领域'
+FORGERY_WEAPON_KEY = '武器类型'
+SIMULATION_TASK_NAME = '模拟领域'
+SIMULATION_MATERIAL_KEY = '材料'
+DOMAIN_REGION_KEY = '地区'
+STAMINA_COUNT_KEY = '刷取次数'
+TRAINING_GUIDE_TASK_NAME = '培养目标自动补齐'
+GUIDE_ROLE_PARAM = '目标角色'
+GUIDE_BUDGET_PARAM = '体力预算'
+GUIDE_FORGERY_PARAM = '补凝素领域'
+GUIDE_BOSS_PARAM = '补讨伐强敌'
+GUIDE_WEEKLY_PARAM = '补战歌重奏'
 ECHO_4C_TASK_NAME = '刷4C声骸'
 ECHO_4C_BOSS_KEY = 'BOSS'
 ECHO_4C_COUNT_KEY = '次数'
+BOSS_CHALLENGE_TASK_NAME = '讨伐强敌'
+BOSS_CHALLENGE_NAME_KEY = '讨伐BOSS'
+BOSS_CHALLENGE_COUNT_KEY = '讨伐次数'
+WEEKLY_BOSS_TASK_NAME = '战歌重奏'
+WEEKLY_BOSS_NAME_KEY = '周本'
+WEEKLY_BOSS_COUNT_KEY = '周本次数'
+FARM_ECHO_TASK_NAME = '刷取声骸'
+FARM_ECHO_TELEPORT_KEY = '传送模式'
+FARM_ECHO_TELEPORT_NONE = '不传送（当前位置）'
+FARM_ECHO_TELEPORT_OPTIONS = (FARM_ECHO_TELEPORT_NONE, '讨伐强敌', '战歌重奏', '特殊梦魇')
+FARM_ECHO_SERIAL_KEY = 'Boss序号'
+FARM_ECHO_LEVEL_KEY = 'Boss等级'
+FARM_ECHO_PICKUP_KEY = '声骸拾取方式'
+FARM_ECHO_REPEAT_KEY = '重复次数'
+FARM_ECHO_LIBERATION_KEY = '使用大招'
+FARM_ECHO_HEALER_KEY = '战斗前后切换治疗'
 
 
 @dataclass(frozen=True)
@@ -130,15 +172,63 @@ ENTRIES = [
         'run_task', '执行任务',
         {'任务': ROUTINE_TASK_NAME,
          ROUTINE_PLAN_KEY: '',
+         USE_ECHO_BOX_KEY: False,
+         NIGHTMARE_MODE_KEY: NIGHTMARE_MODE_ALL,
+         NIGHTMARE_TARGETS_KEY: list(NIGHTMARE_TARGETS),
+         TACET_ZONE_KEY: tacet_zones()[0],
+         DOMAIN_REGION_KEY: forgery_region_names()[0],
+         FORGERY_WEAPON_KEY: forgery_weapon_types()[0],
+         SIMULATION_MATERIAL_KEY: 'Shell Credit',
+         STAMINA_COUNT_KEY: 0,
+         GUIDE_ROLE_PARAM: '',
+         GUIDE_BUDGET_PARAM: 240,
+         GUIDE_FORGERY_PARAM: True,
+         GUIDE_BOSS_PARAM: True,
+         GUIDE_WEEKLY_PARAM: False,
          ECHO_4C_BOSS_KEY: echo_4c_bosses()[0],
          ECHO_4C_COUNT_KEY: 1,
+         BOSS_CHALLENGE_NAME_KEY: boss_challenges()[0],
+         BOSS_CHALLENGE_COUNT_KEY: 1,
+         WEEKLY_BOSS_NAME_KEY: weekly_display_names()[0],
+         WEEKLY_BOSS_COUNT_KEY: 3,
+         FARM_ECHO_TELEPORT_KEY: FARM_ECHO_TELEPORT_NONE,
+         FARM_ECHO_SERIAL_KEY: 1,
+         FARM_ECHO_LEVEL_KEY: '80',
+         FARM_ECHO_PICKUP_KEY: 'Walk',
+         FARM_ECHO_REPEAT_KEY: 10000,
+         FARM_ECHO_LIBERATION_KEY: True,
+         FARM_ECHO_HEALER_KEY: True,
          REDEEM_CODES_KEY: '',
          REDEEM_SKIP_KEY: True,
          REDEEM_CLAIM_MAIL_KEY: True},
-        {'任务': '选择要执行的已有任务；日常一条龙可指定计划，「刷4C声骸」可选择 BOSS 与次数，「使用兑换码」可填多个兑换码。',
+        {'任务': '选择要执行的已有任务；不同任务会展开对应的配置选项。',
          ROUTINE_PLAN_KEY: '仅对「日常一条龙」有效；留空使用该任务当前设定的计划。',
+         USE_ECHO_BOX_KEY: '领取活跃度奖励时若活跃度不足，用一个声骸箱完成活跃度任务后重新尝试领取。',
+         NIGHTMARE_MODE_KEY: '全部刷取所有可用巢穴；仅补日常声骸则拿到 1 个声骸即停。',
+         NIGHTMARE_TARGETS_KEY: '梦魇拔除 / 残象探寻；可多选，至少保留一项。',
+         TACET_ZONE_KEY: '从 F2 手册从上往下选择无音区；一次 60 体力。',
+         DOMAIN_REGION_KEY: '按地区选择副本（凝素/模拟领域各一次 40 体力）。',
+         FORGERY_WEAPON_KEY: '长刃 / 迅刃 / 佩枪 / 臂铠 / 音感仪。',
+         SIMULATION_MATERIAL_KEY: '共鸣者经验 / 武器经验 / 贝币；一次 40 体力。',
+         STAMINA_COUNT_KEY: '刷取次数；0 表示刷到体力耗尽。',
+         GUIDE_ROLE_PARAM: '角色中文名（如 西格莉卡）；留空沿用游戏当前培养目标。',
+         GUIDE_BUDGET_PARAM: '本次运行总预算；0 表示不限。凝素 40 / 讨伐·战歌 60。',
+         GUIDE_FORGERY_PARAM: '自动补齐武器与技能素材缺口。',
+         GUIDE_BOSS_PARAM: '自动补齐共鸣者突破材料缺口。',
+         GUIDE_WEEKLY_PARAM: '自动补齐技能升级材料缺口。',
          ECHO_4C_BOSS_KEY: '仅对「刷4C声骸」有效；可选讨伐强敌或战歌重奏副本 BOSS（只刷声骸不领奖励）。',
          ECHO_4C_COUNT_KEY: '仅对「刷4C声骸」有效；填 0 表示持续刷取（不限次数）。',
+         BOSS_CHALLENGE_NAME_KEY: '选择要讨伐的强敌 BOSS（领取奖励，一次 60 体力）。',
+         BOSS_CHALLENGE_COUNT_KEY: '重复挑战并领奖次数；填 0 表示刷到体力耗尽。',
+         WEEKLY_BOSS_NAME_KEY: '按 BOSS 名称展示，实际按副本名称查找；一次 60 体力。',
+         WEEKLY_BOSS_COUNT_KEY: '每周最多 3 次；填 0 表示按周上限与体力刷取。',
+         FARM_ECHO_TELEPORT_KEY: '从 F2 手册传送至对应副本或原地刷取当前位置 BOSS。',
+         FARM_ECHO_SERIAL_KEY: 'F2 列表从上往下第几个 BOSS（从 1 开始）。',
+         FARM_ECHO_LEVEL_KEY: '选择会掉落声骸的最低副本等级。',
+         FARM_ECHO_PICKUP_KEY: '击败 BOSS 后拾取声骸的寻路方式。',
+         FARM_ECHO_REPEAT_KEY: '重复击杀并拾取声骸的次数上限。',
+         FARM_ECHO_LIBERATION_KEY: '关闭可节省部分简单 BOSS 的技能动画时间。',
+         FARM_ECHO_HEALER_KEY: '战斗前后切治疗角色以提升生存能力。',
          REDEEM_CODES_KEY: '仅对「使用兑换码」有效；每行或用逗号/空格分隔填写多个兑换码。',
          REDEEM_SKIP_KEY: '仅对「使用兑换码」有效；自动跳过同一账号已兑换或已失效的兑换码。',
          REDEEM_CLAIM_MAIL_KEY: '仅对「使用兑换码」有效；成功兑换后自动打开邮箱领奖。'},
@@ -146,12 +236,63 @@ ENTRIES = [
                   'options': list(TASK_REFERENCES),
                   'sub_configs': {
                       ROUTINE_TASK_NAME: [ROUTINE_PLAN_KEY],
+                      CLAIM_DAILY_TASK_NAME: [USE_ECHO_BOX_KEY],
+                      NIGHTMARE_TASK_NAME: [NIGHTMARE_MODE_KEY, NIGHTMARE_TARGETS_KEY],
+                      '梦幻游园（周常乐园）': [],
+                      TACET_TASK_NAME: [TACET_ZONE_KEY, STAMINA_COUNT_KEY],
+                      FORGERY_TASK_NAME: [DOMAIN_REGION_KEY, FORGERY_WEAPON_KEY, STAMINA_COUNT_KEY],
+                      SIMULATION_TASK_NAME: [DOMAIN_REGION_KEY, SIMULATION_MATERIAL_KEY, STAMINA_COUNT_KEY],
+                      TRAINING_GUIDE_TASK_NAME: [
+                          GUIDE_ROLE_PARAM, GUIDE_BUDGET_PARAM,
+                          GUIDE_FORGERY_PARAM, GUIDE_BOSS_PARAM, GUIDE_WEEKLY_PARAM,
+                      ],
                       ECHO_4C_TASK_NAME: [ECHO_4C_BOSS_KEY, ECHO_4C_COUNT_KEY],
+                      BOSS_CHALLENGE_TASK_NAME: [BOSS_CHALLENGE_NAME_KEY, BOSS_CHALLENGE_COUNT_KEY],
+                      WEEKLY_BOSS_TASK_NAME: [WEEKLY_BOSS_NAME_KEY, WEEKLY_BOSS_COUNT_KEY],
+                      FARM_ECHO_TASK_NAME: [
+                          FARM_ECHO_TELEPORT_KEY, FARM_ECHO_SERIAL_KEY, FARM_ECHO_LEVEL_KEY,
+                          FARM_ECHO_PICKUP_KEY, FARM_ECHO_REPEAT_KEY,
+                          FARM_ECHO_LIBERATION_KEY, FARM_ECHO_HEALER_KEY,
+                      ],
+                      '周度游历奖励': [],
                       REDEEM_TASK_NAME: [REDEEM_CODES_KEY, REDEEM_SKIP_KEY, REDEEM_CLAIM_MAIL_KEY],
                   }},
          ROUTINE_PLAN_KEY: {'type': 'line_edit'},
+         USE_ECHO_BOX_KEY: {},
+         NIGHTMARE_MODE_KEY: {'type': 'drop_down', 'options': list(NIGHTMARE_MODES)},
+         NIGHTMARE_TARGETS_KEY: {'type': 'multi_selection', 'options': list(NIGHTMARE_TARGETS)},
+         TACET_ZONE_KEY: {'type': 'drop_down', 'options': tacet_zones()},
+         DOMAIN_REGION_KEY: {'type': 'drop_down', 'options': forgery_region_names()},
+         FORGERY_WEAPON_KEY: {'type': 'drop_down', 'options': forgery_weapon_types()},
+         SIMULATION_MATERIAL_KEY: {'type': 'drop_down', 'options': simulation_options()},
+         STAMINA_COUNT_KEY: {'min': 0, 'max': 99},
+         GUIDE_ROLE_PARAM: {'type': 'line_edit'},
+         GUIDE_BUDGET_PARAM: {'min': 0, 'max': 100000},
+         GUIDE_FORGERY_PARAM: {},
+         GUIDE_BOSS_PARAM: {},
+         GUIDE_WEEKLY_PARAM: {},
          ECHO_4C_BOSS_KEY: {'type': 'drop_down', 'options': echo_4c_bosses()},
          ECHO_4C_COUNT_KEY: {'min': 0, 'max': 9999},
+         BOSS_CHALLENGE_NAME_KEY: {'type': 'drop_down', 'options': boss_challenges()},
+         BOSS_CHALLENGE_COUNT_KEY: {'min': 0, 'max': 99},
+         WEEKLY_BOSS_NAME_KEY: {'type': 'drop_down', 'options': weekly_display_names()},
+         WEEKLY_BOSS_COUNT_KEY: {'min': 0, 'max': 3},
+         FARM_ECHO_TELEPORT_KEY: {
+             'type': 'drop_down',
+             'options': list(FARM_ECHO_TELEPORT_OPTIONS),
+             'sub_configs': {
+                 FARM_ECHO_TELEPORT_NONE: [],
+                 '讨伐强敌': [FARM_ECHO_SERIAL_KEY, FARM_ECHO_LEVEL_KEY],
+                 '战歌重奏': [FARM_ECHO_SERIAL_KEY, FARM_ECHO_LEVEL_KEY],
+                 '特殊梦魇': [FARM_ECHO_SERIAL_KEY, FARM_ECHO_LEVEL_KEY],
+             },
+         },
+         FARM_ECHO_SERIAL_KEY: {'min': 1, 'max': 99},
+         FARM_ECHO_LEVEL_KEY: {'type': 'drop_down', 'options': ['50', '60', '70', '80', '90']},
+         FARM_ECHO_PICKUP_KEY: {'type': 'drop_down', 'options': ['Walk', 'Yolo', 'Run in Circle']},
+         FARM_ECHO_REPEAT_KEY: {'min': 1, 'max': 10000},
+         FARM_ECHO_LIBERATION_KEY: {},
+         FARM_ECHO_HEALER_KEY: {},
          REDEEM_CODES_KEY: {'type': 'text_edit'},
          REDEEM_SKIP_KEY: {},
          REDEEM_CLAIM_MAIL_KEY: {}},
@@ -216,17 +357,50 @@ ENTRIES_BY_ID = {entry.task_id: entry for entry in ENTRIES}
 def visible_param_keys(entry, params):
     """Return parameter keys active for ``entry`` under current ``params``."""
     values = params if isinstance(params, dict) else {}
-    keys = list(entry.default_config)
-    if entry.task_id != 'run_task':
-        return keys
-    selected_task = values.get('任务', ROUTINE_TASK_NAME)
-    if selected_task != ROUTINE_TASK_NAME and ROUTINE_PLAN_KEY in keys:
-        keys.remove(ROUTINE_PLAN_KEY)
-    if selected_task != ECHO_4C_TASK_NAME:
-        keys = [k for k in keys if k not in (ECHO_4C_BOSS_KEY, ECHO_4C_COUNT_KEY)]
-    if selected_task != REDEEM_TASK_NAME:
-        keys = [k for k in keys if k not in (REDEEM_CODES_KEY, REDEEM_SKIP_KEY, REDEEM_CLAIM_MAIL_KEY)]
-    return keys
+    rules = {}
+    controlled = set()
+    for parent_key, cfg_type in entry.config_type.items():
+        if isinstance(cfg_type, dict) and isinstance(cfg_type.get('sub_configs'), dict):
+            sub_map = cfg_type['sub_configs']
+            rules[parent_key] = sub_map
+            for sub_keys in sub_map.values():
+                controlled.update(sub_keys or ())
+
+    def _is_visible(key, visiting):
+        if key in visiting:
+            return False
+        checking = visiting | {key}
+        for parent_key, sub_map in rules.items():
+            if not any(key in (sub_keys or ()) for sub_keys in sub_map.values()):
+                continue
+            if not _is_visible(parent_key, checking):
+                return False
+            parent_val = values.get(parent_key, entry.default_config.get(parent_key))
+            allowed = sub_map.get(parent_val, []) if not isinstance(parent_val, list) else []
+            if key not in allowed:
+                return False
+        return True
+
+    if not rules:
+        return list(entry.default_config)
+
+    ordered = []
+    seen = set()
+
+    def _collect(key):
+        if key in seen or key not in entry.default_config or not _is_visible(key, set()):
+            return
+        seen.add(key)
+        ordered.append(key)
+        if key in rules:
+            val = values.get(key, entry.default_config.get(key))
+            for sub_key in (rules[key].get(val, []) if not isinstance(val, list) else []):
+                _collect(sub_key)
+
+    for key in entry.default_config:
+        if key not in controlled:
+            _collect(key)
+    return ordered
 
 
 def describe_params(entry, params):
@@ -244,6 +418,12 @@ def describe_params(entry, params):
             continue
         if isinstance(value, bool):
             pairs.append(f"{key} {'已开启' if value else '未开启'}")
+            continue
+        if isinstance(value, (list, tuple)):
+            text = ', '.join(str(item) for item in value if str(item))
+            if not text:
+                continue
+            pairs.append(f'{key} {text}')
             continue
         if value is None or value == '' or value == SERVER_FOLLOW:
             continue

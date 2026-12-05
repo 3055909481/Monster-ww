@@ -401,6 +401,7 @@ class CustomFlowDialog(Dialog):
         if entry.default_config:
             def on_change(new_values):
                 widget_item.setData(PARAMS_ROLE, deepcopy(new_values))
+                self._update_summary(widget_item)
 
             config = FlowItemConfig(params, entry.default_config, on_change)
             config_type = self.task.config_type_for(step_id)
@@ -437,6 +438,9 @@ class CustomFlowDialog(Dialog):
             hint = description.split('。')[0].split('；')[0] if description else ''
             if isinstance(current, bool):
                 shown = '已开启' if current else '未开启'
+            elif isinstance(current, (list, tuple)):
+                joined = ', '.join(str(v) for v in current if str(v))
+                shown = joined if joined else self.task.tr('未设置')
             elif current in ('', None):
                 shown = self.task.tr('未设置')
             else:
@@ -458,6 +462,13 @@ class CustomFlowDialog(Dialog):
 
     def _show_tab(self, key):
         info = key == 'info'
+        if info:
+            current = self.step_list.currentItem()
+            if current is not None:
+                entry = ENTRIES_BY_ID.get(current.data(ID_ROLE))
+                if entry is not None:
+                    self._clear_layout(self.info_layout)
+                    self._fill_info(entry, current.data(PARAMS_ROLE) or entry.default_config)
         self.info_scroll.setVisible(info)
         self.form_scroll.setVisible(not info)
 

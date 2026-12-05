@@ -523,5 +523,165 @@ class TestFlowSteps(unittest.TestCase):
         self.assertIn("'adb': 2", patch_src)
 
 
+class TestRunTaskPerTaskConfig(unittest.TestCase):
+    def test_every_task_reference_is_registered_in_sub_configs(self):
+        from src.task.routine.FlowSteps import (
+            NIGHTMARE_MODE_KEY, NIGHTMARE_TARGETS_KEY, NIGHTMARE_TASK_NAME,
+            TASK_REFERENCES, visible_param_keys,
+        )
+        entry = ENTRIES_BY_ID['run_task']
+        sub = entry.config_type['任务']['sub_configs']
+        self.assertEqual(set(sub), set(TASK_REFERENCES))
+        self.assertEqual(
+            visible_param_keys(entry, {'任务': NIGHTMARE_TASK_NAME}),
+            ['任务', NIGHTMARE_MODE_KEY, NIGHTMARE_TARGETS_KEY],
+        )
+        pairs = describe_params(entry, {
+            '任务': NIGHTMARE_TASK_NAME,
+            NIGHTMARE_MODE_KEY: '仅补日常声骸',
+            NIGHTMARE_TARGETS_KEY: ['Nightmare Purification'],
+        })
+        self.assertEqual(
+            pairs,
+            ['任务 梦魇巢穴', '模式 仅补日常声骸', '刷取目标 Nightmare Purification'],
+        )
+
+    def test_nested_sub_configs_for_farm_echo_visibility(self):
+        from src.task.routine.FlowSteps import (
+            FARM_ECHO_LEVEL_KEY, FARM_ECHO_PICKUP_KEY, FARM_ECHO_REPEAT_KEY,
+            FARM_ECHO_SERIAL_KEY, FARM_ECHO_TASK_NAME, FARM_ECHO_TELEPORT_KEY,
+            FARM_ECHO_TELEPORT_NONE, visible_param_keys,
+        )
+        entry = ENTRIES_BY_ID['run_task']
+        hidden = visible_param_keys(entry, {
+            '任务': FARM_ECHO_TASK_NAME,
+            FARM_ECHO_TELEPORT_KEY: FARM_ECHO_TELEPORT_NONE,
+        })
+        self.assertNotIn(FARM_ECHO_SERIAL_KEY, hidden)
+        self.assertNotIn(FARM_ECHO_LEVEL_KEY, hidden)
+        self.assertIn(FARM_ECHO_PICKUP_KEY, hidden)
+        self.assertIn(FARM_ECHO_REPEAT_KEY, hidden)
+
+        shown = visible_param_keys(entry, {
+            '任务': FARM_ECHO_TASK_NAME,
+            FARM_ECHO_TELEPORT_KEY: '特殊梦魇',
+        })
+        self.assertIn(FARM_ECHO_SERIAL_KEY, shown)
+        self.assertIn(FARM_ECHO_LEVEL_KEY, shown)
+
+    def test_qt_custom_flow_dialog_shows_nightmare_and_tacet_sub_configs(self):
+        import os
+        os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
+        from PySide6.QtWidgets import QApplication, QWidget
+        app = QApplication.instance() or QApplication([])
+        from types import SimpleNamespace
+        from src.gui.CustomFlowDialog import CustomFlowDialog
+
+        with tempfile.TemporaryDirectory() as folder:
+            FlowStepStore(folder).save({
+                DEFAULT_FLOW_NAME: [{'id': 'run_task', 'enabled': True, 'params': {'任务': '梦魇巢穴'}}],
+            })
+            fake_task = SimpleNamespace(
+                executor=SimpleNamespace(config_folder=folder),
+                config={FLOW_SELECTOR: DEFAULT_FLOW_NAME},
+                config_type={FLOW_SELECTOR: {'type': 'drop_down', 'options': [DEFAULT_FLOW_NAME]}},
+                config_type_for=lambda step_id: entry_config_type(step_id, accounts=[], plans=['默认']),
+                tr=lambda s: s,
+            )
+            parent = QWidget()
+            dlg = CustomFlowDialog(parent, fake_task)
+            visible_rows = [
+                k for k, w in dlg._form.config_widget_by_key.items() if not w.isHidden()
+            ]
+            self.assertEqual(visible_rows, ['任务', '模式', '刷取目标'])
+
+            # Switching task dynamically updates visible options to Tacet Suppression.
+            task_editor = dlg._form.config_widget_by_key['任务']
+            task_editor.combo_box.setCurrentIndex(task_editor.options.index('无音清剿'))
+            app.processEvents()
+            tacet_rows = [
+                k for k, w in dlg._form.config_widget_by_key.items() if not w.isHidden()
+            ]
+            self.assertEqual(tacet_rows, ['任务', '无音区', '刷取次数'])
+            dlg.deleteLater()
+            parent.deleteLater()
+            app.processEvents()
+
+    def test_start_client_does_not_reuse_dead_window_and_skips_server_steps_on_failure(self):
+        from types import SimpleNamespace
+        from unittest.mock import Mock
+        from src.task.CustomFlowTask import CustomFlowTask
+
+        # 1) _start_client ignores stale exe_full_path when hwnd_window is dead (exists=False, hwnd=0)
+        flow = CustomFlowTask.__new__(CustomFlowTask)
+        flow.tr = lambda s: s
+        flow.log_info = Mock()
+        flow.log_warning = Mock()
+        flow.sleep_unattended = Mock()
+        flow._graceful_stop_client = Mock()
+        flow._game_window_connected = Mock(return_value=False)
+        flow.start_device = Mock(return_value=True)
+        flow._wait_for_login_or_main = Mock()
+
+        dead_hwnd = SimpleNamespace(exists=False, hwnd=0, exe_full_path=r'D:\WW\Client\Wuthering Waves.exe')
+        fake_dm = SimpleNamespace(hwnd_window=dead_hwnd, stop_hwnd=Mock(), do_refresh=Mock())
+        with patch('Mon.og', SimpleNamespace(device_manager=fake_dm)), \
+             patch('config.configured_client_path', return_value=r'D:\WW\Client\Wuthering Waves.exe'), \
+             patch('config.get_current_server', return_value=SERVER_CN), \
+             patch('config.set_server_override'), \
+             patch('src.device_selection_patch._client_dir_matches_target', return_value=True), \
+             patch('src.ak_accel_patch.ensure_accelerated_for_server'):
+            CustomFlowTask._start_client(flow, SERVER_CN)
+
+        fake_dm.stop_hwnd.assert_called_once()
+        flow._graceful_stop_client.assert_not_called()
+        flow.start_device.assert_called_once()
+
+        # 2) start_game failure skips login / switch_account / run_task / exit_game on that server,
+        #    and resumes only at the next start_game / ak_stop / exit_app boundary.
+        with tempfile.TemporaryDirectory() as folder:
+            steps = [
+                {'id': 'start_game', 'enabled': True, 'params': {'服务器': SERVER_CN}},
+                {'id': 'login', 'enabled': True, 'params': {'账号来源': ACCOUNT_SOURCE_SELECT, '选择账号': 'a', '服务器': SERVER_CN}},
+                {'id': 'run_task', 'enabled': True, 'params': {'任务': ROUTINE_TASK_NAME}},
+                {'id': 'switch_account', 'enabled': True, 'params': {'账号来源': ACCOUNT_SOURCE_SELECT, '选择账号': 'b', '服务器': SERVER_CN}},
+                {'id': 'exit_game', 'enabled': True, 'params': {}},
+                {'id': 'start_game', 'enabled': True, 'params': {'服务器': SERVER_GLOBAL}},
+                {'id': 'login', 'enabled': True, 'params': {'账号来源': ACCOUNT_SOURCE_SELECT, '选择账号': 'c', '服务器': SERVER_GLOBAL}},
+                {'id': 'exit_app', 'enabled': True, 'params': {}},
+            ]
+            FlowStepStore(folder).save({DEFAULT_FLOW_NAME: steps})
+            runner = CustomFlowTask.__new__(CustomFlowTask)
+            runner.config = {FLOW_SELECTOR: DEFAULT_FLOW_NAME}
+            runner._executor = SimpleNamespace(config_folder=folder, get_all_tasks=lambda: [])
+            runner.tr = lambda s: s
+            runner.log_info = Mock()
+            runner.log_warning = Mock()
+            runner.log_error = Mock()
+            runner.info_set = Mock()
+            runner.screenshot = Mock()
+            runner.ensure_main = Mock()
+            runner._game_window_connected = Mock(return_value=False)
+
+            executed = []
+
+            def run_step(step_id, params):
+                executed.append(step_id)
+                if step_id == 'start_game' and params.get('服务器') == SERVER_CN:
+                    raise RuntimeError('boom')
+
+            runner._run_step_with_restart_retry = Mock(side_effect=run_step)
+            with patch('src.task.CustomFlowTask.WWOneTimeTask.run', Mock()), \
+                 patch('src.schedule_runtime.scheduled_plan_for', return_value=None), \
+                 patch('config.set_server_override'):
+                CustomFlowTask.run(runner)
+
+            self.assertEqual(executed, ['start_game', 'start_game', 'login', 'exit_app'])
+            self.assertEqual(
+                [status for _, status, _ in runner.results],
+                ['failed', 'skipped', 'skipped', 'skipped', 'skipped', 'success', 'success', 'success'],
+            )
+
+
 if __name__ == '__main__':
     unittest.main()
