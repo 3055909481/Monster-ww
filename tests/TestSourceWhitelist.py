@@ -107,6 +107,14 @@ class TestSourceWhitelist(unittest.TestCase):
         # 注释里保留恢复提示，只校验没有实际的注册行
         self.assertNotIn('["src.recorder.', cfg, 'config.py 仍注册了跑轴任务/tab')
 
+    def test_legacy_updater_fully_removed(self):
+        """旧版独立全量更新栈（MonsterUpdate.exe）已移除，统一由 PyAppify 负责更新。"""
+        for rel in ('update_core.py', 'updater_app.py', 'src/updater.py',
+                    'MonsterUpdate.spec', '.github/scripts/MonsterUpdater.manifest.xml'):
+            self.assertFalse((ROOT / rel).exists(), f'{rel} 应已删除')
+        reqs = (ROOT / 'requirements.txt').read_text(encoding='utf-8')
+        self.assertNotIn('py7zr', reqs, 'requirements.txt 不应再残留 py7zr')
+
     def test_online_keep_source(self):
         block = re.search(r'\$keepSource\s*=\s*@\((.*?)\)', ONLINE, re.S).group(1)
         for name in SOURCE_MODULES:

@@ -39,10 +39,14 @@ class TestBrandingResidue(unittest.TestCase):
     def test_mon_script_dependency_pinned_to_rebranded_tag(self):
         match = re.search(r'Mon-script\[ocr,qt\] @ (\S+)', REQS)
         self.assertIsNotNone(match, 'requirements.txt 缺 Mon-script 依赖')
-        self.assertIn('v3.0.17-mon1', match.group(1), '未指向清洗后的 fork tag')
+        req_url = match.group(1)
+        tag_match = re.search(r'v(\d+)\.(\d+)\.(\d+)-mon(\d+)', req_url)
+        self.assertIsNotNone(tag_match, f'未指向合法的 Mon-script fork tag: {req_url}')
+        version_tuple = tuple(int(part) for part in tag_match.groups())
+        self.assertGreaterEqual(version_tuple, (3, 0, 17, 1), '未指向清洗后的 fork tag')
 
-        for pinned in re.findall(r'Mon-script(?:\[[^\]]+\])? @ (\S+)', PYPROJECT):
-            self.assertIn('v3.0.17-mon1', pinned, 'pyproject.toml 的 Mon-script pin 与 requirements.txt 不一致')
+        for pinned in re.findall(r'Mon-script(?:\[[^\]]+\])? @ ([^\s"\']+)', PYPROJECT):
+            self.assertEqual(req_url, pinned, 'pyproject.toml 的 Mon-script pin 与 requirements.txt 不一致')
 
     def test_identity_source_has_no_plaintext_legacy_tokens(self):
         """identity.py 随包以源码发布，不能明文陈列它要清洗的遗留标识。"""

@@ -90,7 +90,9 @@ class TestResourceVerifyRecovery(unittest.TestCase):
 
     def test_runtime_diagnostics_patch_installed(self):
         main = (ROOT / 'main.py').read_text(encoding='utf-8')
-        self.assertIn('from src.runtime_diagnostics_patch import install', main)
+        bootstrap = (ROOT / 'src' / 'bootstrap.py').read_text(encoding='utf-8')
+        self.assertIn('from src.bootstrap import bootstrap', main)
+        self.assertIn('"src.runtime_diagnostics_patch"', bootstrap)
         patch = (ROOT / 'src' / 'runtime_diagnostics_patch.py').read_text(encoding='utf-8')
         self.assertIn("'click', 'send_key'", patch)
         self.assertIn('window.bring_to_front()', patch)

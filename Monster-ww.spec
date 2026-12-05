@@ -49,8 +49,6 @@ for name in ('__init__.py', 'identity.py', 'schedule_patch.py', 'schedule_serial
     src = root / 'src' / name
     if src.is_file():
         datas.append((str(src), 'src'))
-# Offline build has no PyAppify launcher and no in-app updater; src/updater.py is
-# compiled to .pyd like other src modules and never installed at runtime.
 
 # .pyd 模块由 datas 原样复制到 exe 同级 src/ 下，运行时靠 sys.path 加载
 # （xjtu 同款模式）。patch 模块是源码，显式列出确保被记录。
@@ -66,7 +64,6 @@ hiddenimports += ['adb_probe']
 # 「未知」、下次运行为空、任务删不掉。显式收集，并在 TestSourceWhitelist 守卫。
 hiddenimports += ['win32timezone']
 binaries = collect_dynamic_libs('openvino')
-# Offline build ships no updater; update_core.py is not part of this package.
 # config.py still imports pyappify for the version string, so keep it bundled.
 hiddenimports += ['pyappify']
 # Our framework fork is named Mon (upstream is ok). Workshop character code
