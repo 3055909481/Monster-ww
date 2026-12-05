@@ -2,6 +2,10 @@
 
 Release history starts at v3.0.0.
 
+## v1.1.44 (2026-12-05)
+
+- Fixed a Cython compilation decorator-order bug in `BaseCombatTask._con_polar_grid` where stacking `@staticmethod` above `@functools.lru_cache` caused Cython to apply `lru_cache` around `staticmethod`, breaking `measure_con_arc` and compiled-module tests (`TypeError` on `self` binding).
+
 ## v1.1.43 (2026-12-05)
 
 - Fixed a missing `CharRevivedException` import in `DomainTask.py` that broke Cython native compilation during portable release packaging and would have raised `NameError` when recovering from combat deaths inside domains.

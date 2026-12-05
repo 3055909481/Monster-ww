@@ -55,6 +55,18 @@ mismatched_names = {
 }
 
 
+@functools.lru_cache(maxsize=16)
+def _cached_con_polar_grid(h, w):
+    center_y, center_x = (h - 1) / 2, (w - 1) / 2
+    yy, xx = np.mgrid[0:h, 0:w]
+    distance = np.hypot(yy - center_y, xx - center_x)
+    band = (distance >= h * CON_RING_INNER_RATIO) & (distance <= h * CON_RING_OUTER_RATIO + 1)
+    angles = (np.degrees(np.arctan2(xx - center_x, center_y - yy)) + 360) % 360
+    bin_size = 360 / CON_ANGLE_BINS
+    angle_bins = (angles / bin_size).astype(np.int32) % CON_ANGLE_BINS
+    return band, angle_bins
+
+
 class BaseCombatTask(CombatCheck):
     owns_switch_healer_config = False
     """基础战斗任务类，封装了游戏"鸣潮"中角色自动化操作的通用逻辑。"""
@@ -1326,17 +1338,9 @@ class BaseCombatTask(CombatCheck):
         self.draw_boxes(f'is_con_full_{self}', box)
         return percent
 
-    @staticmethod
-    @functools.lru_cache(maxsize=16)
-    def _con_polar_grid(h, w):
-        center_y, center_x = (h - 1) / 2, (w - 1) / 2
-        yy, xx = np.mgrid[0:h, 0:w]
-        distance = np.hypot(yy - center_y, xx - center_x)
-        band = (distance >= h * CON_RING_INNER_RATIO) & (distance <= h * CON_RING_OUTER_RATIO + 1)
-        angles = (np.degrees(np.arctan2(xx - center_x, center_y - yy)) + 360) % 360
-        bin_size = 360 / CON_ANGLE_BINS
-        angle_bins = (angles / bin_size).astype(np.int32) % CON_ANGLE_BINS
-        return band, angle_bins
+    # 保持单层显式 staticmethod(_cached_con_polar_grid)，避免 Cython 在类体内把
+    # @staticmethod + @lru_cache 叠放顺序反转而触发多传 self 的 TypeError。
+    _con_polar_grid = staticmethod(_cached_con_polar_grid)
 
     def measure_con_arc(self, image, ring_index):
         """Return the fraction (0..1) of the concerto ring covered by its element colour.

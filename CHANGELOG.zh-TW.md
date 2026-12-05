@@ -2,6 +2,10 @@
 
 版本歷史從v3.0.0開始。
 
+## v1.1.44 (2026-12-05)
+
+- 修復 `BaseCombatTask._con_polar_grid` 在 Cython 編譯下因 `@staticmethod` 與 `@functools.lru_cache` 疊放導致裝飾器順序反轉、觸發 `measure_con_arc` 傳入多餘 `self` 參數報錯的問題。
+
 ## v1.1.43 (2026-12-05)
 
 - 修復 `DomainTask.py` 缺少 `CharRevivedException` 匯入的問題（修正可攜版 Cython 編譯失敗及副本內死亡恢復時的 `NameError` 隱患）。

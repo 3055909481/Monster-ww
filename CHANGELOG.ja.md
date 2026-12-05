@@ -2,6 +2,10 @@
 
 履歴はv3.0.0から掲載しています。
 
+## v1.1.44 (2026-12-05)
+
+- `BaseCombatTask._con_polar_grid` で `@staticmethod` と `@functools.lru_cache` を重ねた際に Cython が適用順を反転させ、コンパイル済み環境で `measure_con_arc` が `TypeError` になっていた不具合を修正しました。
+
 ## v1.1.43 (2026-12-05)
 
 - `DomainTask.py` で `CharRevivedException` のインポートが抜けていたため Cython ネイティブコンパイルおよび秘境内死亡復帰時にエラーとなっていた問題を修正しました。

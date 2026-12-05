@@ -2,6 +2,10 @@
 
 El historial comienza en v3.0.0.
 
+## v1.1.44 (2026-12-05)
+
+- Se corrige un fallo de orden de decoradores en Cython en `BaseCombatTask._con_polar_grid` (`@staticmethod` sobre `@functools.lru_cache`), que rompía `measure_con_arc` en los módulos compilados.
+
 ## v1.1.43 (2026-12-05)
 
 - Se corrige la importación faltante de `CharRevivedException` en `DomainTask.py` que impedía la compilación nativa con Cython en el flujo de lanzamiento portátil y causaba `NameError` al recuperarse tras morir en dominios.

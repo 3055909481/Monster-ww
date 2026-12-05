@@ -2,6 +2,10 @@
 
 버전 기록은 v3.0.0부터 시작합니다.
 
+## v1.1.44 (2026-12-05)
+
+- `BaseCombatTask._con_polar_grid`에서 `@staticmethod`와 `@functools.lru_cache` 중첩 시 Cython이 데코레이터 순서를 반대로 적용해 컴파일 환경에서 `measure_con_arc`가 실패하던 문제를 수정했습니다.
+
 ## v1.1.43 (2026-12-05)
 
 - `DomainTask.py`에서 `CharRevivedException` 임포트가 누락되어 휴대용 릴리스의 Cython 네이티브 컴파일 및 비경 내 사망 복구 시 오류가 발생하던 문제를 수정했습니다.
