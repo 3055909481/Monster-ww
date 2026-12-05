@@ -88,8 +88,12 @@ class PlanStaminaWaitTest(unittest.TestCase):
         self.assertEqual(plan_stamina_wait(100, 160, 240), (True, 160))
 
     def test_capped_by_daily_budget(self):
-        # 30 remaining but a run needs 60: not worth waiting at all.
-        self.assertEqual(plan_stamina_wait(100, 160, 30), (False, 100))
+        # 100 -> 110 (budget 10) still cannot reach 120 (2nd run of 60): skip waiting.
+        self.assertEqual(plan_stamina_wait(100, 160, 10, need=60), (False, 100))
+        # 100 -> 130 (budget 30) crosses 120 and unlocks a 2nd run of 60: worth waiting.
+        self.assertEqual(plan_stamina_wait(100, 160, 30, need=60), (True, 130))
+        # 55 -> 60 (only 5 stamina short of 1 run) unlocks a full run: worth waiting!
+        self.assertEqual(plan_stamina_wait(55, 60, 240, need=60), (True, 60))
         # With a smaller per-run cost the capped wait is still useful.
         self.assertEqual(plan_stamina_wait(100, 160, 30, need=20), (True, 130))
 

@@ -233,8 +233,15 @@ def ak_exe_path():
 
 def calculate_pc_exe_path(running_path=None):
     # An explicit per-server path always wins: it is the whole point of the
-    # dual-client config. Fall back to auto-detection only when unset/missing.
-    explicit = configured_client_path()
+    # dual-client config. Resolve task-selected server first (e.g. MultiAccount
+    # / CustomFlow) before falling back to get_current_server().
+    server = None
+    try:
+        from src.device_selection_patch import _desired_server
+        server = _desired_server()
+    except Exception:
+        server = None
+    explicit = configured_client_path(server)
     if explicit:
         return explicit
     if running_path is None:

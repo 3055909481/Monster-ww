@@ -312,24 +312,29 @@ class TrainingGuideTask(DomainTask):
         return None
 
     def _nearest_domain(self, groups, y):
+        height = getattr(self, 'height', 0) or 1
+        tol = Config.SAME_ROW_TOLERANCE * height if y > 1 else Config.SAME_ROW_TOLERANCE
         best = None
         for box, domain in groups:
             d = abs(box.center()[1] - y)
-            if d <= Config.SAME_ROW_TOLERANCE and (best is None or d < best[0]):
+            if d <= tol and (best is None or d < best[0]):
                 best = (d, domain)
         return best[1] if best else None
 
     def _nearest_numbers(self, numbers, y):
+        height = getattr(self, 'height', 0) or 1
+        tol = Config.SAME_ROW_TOLERANCE * height if y > 1 else Config.SAME_ROW_TOLERANCE
         best = None
         for box, have, need in numbers:
             d = abs(box.center()[1] - y)
-            if d <= Config.SAME_ROW_TOLERANCE and (best is None or d < best[0]):
+            if d <= tol and (best is None or d < best[0]):
                 best = (d, have, need)
         return (best[1], best[2]) if best else None
 
     # ---------------------------------------------------------------- 战斗
     def _farm_one(self, row):
         """点「直接挑战」→ 战斗一次 → 退出."""
+        from Mon.task.exceptions import TaskDisabledException
         try:
             self.click_box(row['button'], after_sleep=Config.AFTER_CLICK_SLEEP)
             self.wait_in_team_and_world(time_out=Config.WAIT_COMBAT_TIMEOUT)
@@ -337,7 +342,13 @@ class TrainingGuideTask(DomainTask):
             self.make_sure_in_world()
             self.sleep(Config.AFTER_EXIT_SLEEP)
             return self.in_team_and_world()
+        except TaskDisabledException:
+            raise
         except Exception as exc:  # noqa: BLE001
             self.log_warning(self.tr('挑战失败：{error}').format(error=exc))
             self.screenshot('培养目标_挑战失败')
+            try:
+                self.make_sure_in_world()
+            except Exception:
+                pass
             return False

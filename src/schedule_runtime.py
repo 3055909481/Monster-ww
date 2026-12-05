@@ -25,7 +25,29 @@ _current_account = None
 # 后续手动运行中继续生效。这里记录是否已被启动任务消费过；嵌套任务仍可通过
 # scheduled_plan() 读到原参数，不受影响。
 _launch_plan_used = False
+_launch_account_used = False
+_launch_server_used = False
 _LAUNCH_PLAN_LOCK = threading.Lock()
+
+
+def reset_launch_consumption():
+    """测试辅助：重置一次性启动参数消费标记。"""
+    global _launch_plan_used, _launch_account_used, _launch_server_used
+    with _LAUNCH_PLAN_LOCK:
+        _launch_plan_used = False
+        _launch_account_used = False
+        _launch_server_used = False
+
+
+def mark_launch_task_finished(task):
+    """由启动任务结束时调用：标记本次 -t 计划参数全部失效，防止污染后续手动任务。"""
+    if not _is_launch_task(task):
+        return
+    global _launch_plan_used, _launch_account_used, _launch_server_used
+    with _LAUNCH_PLAN_LOCK:
+        _launch_plan_used = True
+        _launch_account_used = True
+        _launch_server_used = True
 
 
 def set_current_account(account):
@@ -124,22 +146,42 @@ def scheduled_plan_for(task, consume: bool = False) -> Optional[str]:
     plan = scheduled_plan()
     if not plan or not _is_launch_task(task):
         return None
-    if consume:
-        global _launch_plan_used
-        with _LAUNCH_PLAN_LOCK:
-            if _launch_plan_used:
-                return None
+    global _launch_plan_used
+    with _LAUNCH_PLAN_LOCK:
+        if _launch_plan_used:
+            return None
+        if consume:
             _launch_plan_used = True
     return plan
 
 
 def scheduled_account() -> Optional[str]:
-    """本次定时任务指定的执行账号 key；未指定返回 None。"""
+    """本次定时任务指定的执行账号 key；未指定或启动任务已结束返回 None。"""
+    if _launch_account_used:
+        return None
     return _read_arg(ACCOUNT_ARG)
 
 
+def scheduled_account_for(task, consume: bool = False) -> Optional[str]:
+    """返回该任务应采用的定时账号；已消费或非启动任务返回 None（无 -t 时允许直接读取）。"""
+    account = _read_arg(ACCOUNT_ARG)
+    if not account:
+        return None
+    if _read_task_arg() is not None and not _is_launch_task(task):
+        return None
+    global _launch_account_used
+    with _LAUNCH_PLAN_LOCK:
+        if _launch_account_used:
+            return None
+        if consume:
+            _launch_account_used = True
+    return account
+
+
 def scheduled_server() -> Optional[str]:
-    """本次定时任务指定的客户端服务器（国服/国际服）；未指定返回 None。"""
+    """本次定时任务指定的客户端服务器（国服/国际服）；未指定或启动任务已结束返回 None。"""
+    if _launch_server_used:
+        return None
     return _read_arg(SERVER_ARG)
 
 

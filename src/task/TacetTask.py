@@ -71,6 +71,8 @@ class TacetTask(WWOneTimeTask, BaseCombatTask):
         else:
             must_use = 0
         self.info_incr('used stamina', 0)
+        stamina_spent = 0
+        return_spent = (open_entry is not None) or bool(daily)
         recovery_retries = 0
         runs = 0
         stamina_waited = False
@@ -129,7 +131,7 @@ class TacetTask(WWOneTimeTask, BaseCombatTask):
                             self.ensure_main(time_out=120)
                         except Exception:
                             pass  # 清理失败不应掩盖已到上限的退出
-                        return None
+                        return stamina_spent if return_spent else None
                     revived = isinstance(death_error, CharRevivedException)
                     self.log_info(self.tr('farm_tacet: {kind}, re-enter from F2 book').format(
                         kind='death recovered' if revived else 'revive failed'))
@@ -150,7 +152,7 @@ class TacetTask(WWOneTimeTask, BaseCombatTask):
                         self.log_info(self.tr('farm_tacet: exceeded recovery retries ({max_recovery_retries}), stop farming').format(max_recovery_retries=max_recovery_retries),
                                       notify=True)
                         self.ensure_main(time_out=120)
-                        return None
+                        return stamina_spent if return_spent else None
                     self.log_warning(self.tr('farm_tacet: claim reward failed ({error}), exiting domain to retry').format(error=claim_error))
                     self.ensure_main(time_out=120)
                     self.realm_entry_at_heal_point = False
@@ -165,7 +167,7 @@ class TacetTask(WWOneTimeTask, BaseCombatTask):
                         self.log_info(self.tr('farm_tacet: exceeded recovery retries ({max_recovery_retries}), stop farming').format(max_recovery_retries=max_recovery_retries),
                                       notify=True)
                         self.ensure_main(time_out=120)
-                        return None
+                        return stamina_spent if return_spent else None
                     self.esc_cancel()
                     self.log_info(self.tr('is not claim treasure, re-enter from F2 book ({attempt}/{max})').format(
                         attempt=recovery_retries, max=max_recovery_retries))
@@ -177,6 +179,7 @@ class TacetTask(WWOneTimeTask, BaseCombatTask):
                 force_single = bool(max_runs and remaining_runs <= 1)
                 can_continue, used = self.use_stamina(once=self.stamina_once, must_use=must_use,
                                                       force_single=force_single)
+                stamina_spent += used
                 self.info_incr('used stamina', used)
                 self.report_stamina_used(used)
                 self.sleep(4)
@@ -187,22 +190,30 @@ class TacetTask(WWOneTimeTask, BaseCombatTask):
                     self.click_relative(0.365, 0.853, hcenter=True)
                     self.wait_in_team_and_world(time_out=120)
                     self.log_info(self.tr('reached configured run count ({runs})').format(runs=runs))
-                    return None
+                    return stamina_spent if return_spent else None
                 if not can_continue:
                     self.click_relative(0.365, 0.853, hcenter=True)
                     self.wait_in_team_and_world(time_out=120)
-                    # 次数不限刷到体力不足时，若开了等待且还没等过，等恢复后
-                    # 补刷一轮再结束，尽量把当天恢复的体力耗尽。
-                    if (not max_runs and not stamina_waited
+                    # 次数不限或有限次数未刷满且体力不足时，若开了等待且还没等过，
+                    # 先打开 F2 体力页再等恢复，补刷一轮耗尽当天体力。
+                    wants_wait = (
+                        (not max_runs and getattr(self, '_routine_stamina_single_run', False))
+                        or (bool(max_runs) and runs < max_runs)
+                    )
+                    if (wants_wait and not stamina_waited
                             and getattr(self, '_routine_wait_stamina', False)
-                            and getattr(self, '_routine_stamina_single_run', False)
                             and self.stamina_once):
                         stamina_waited = True
                         gap = getattr(self, '_routine_stamina_gap', 10)
+                        if open_entry is None:
+                            self.openF2Book("gray_book_boss")
+                        else:
+                            open_entry()
                         if self.wait_for_stamina_enough(self.stamina_once, gap):
-                            max_runs = runs + 1  # 补刷一轮后由次数判断正常结束
+                            if not max_runs:
+                                max_runs = runs + 1  # 补刷一轮后由次数判断正常结束
                             break  # 回外层重新进本
-                    return None
+                    return stamina_spent if return_spent else None
                 else:
                     self.rechallenge_tacet()
                 must_use -= used

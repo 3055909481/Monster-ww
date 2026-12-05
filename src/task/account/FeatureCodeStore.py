@@ -14,8 +14,8 @@ import re
 import tempfile
 from pathlib import Path
 
-# "特征码: 109506193" / "特征码 109506193" / 纯数字行
-FEATURE_CODE_RE = re.compile(r'特征码?\s*[:：]?\s*(\d{6,15})')
+# "特征码: 109506193" / "特徵碼: 109506193" / "UID: 109506193"
+FEATURE_CODE_RE = re.compile(r'(?:特征码?|特徵碼?|UID)\s*[:：]?\s*(\d{6,15})', re.IGNORECASE)
 
 
 def extract_feature_code(text):

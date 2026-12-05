@@ -173,23 +173,41 @@ class RoutineTask(WWOneTimeTask, BaseCombatTask):
         return super().click(x, y, *args, **kwargs)
 
     def _login_combo(self):
-        return find_login_combo(self.hwnd.hwnd if self.hwnd else 0)
+        hwnd = self.hwnd.hwnd if self.hwnd else 0
+        return find_login_combo(hwnd) if isinstance(hwnd, int) and hwnd > 0 else None
 
     def _switch_to_login(self):
         self.log_info(self.tr('Switching back to login screen'))
-        self.send_key('esc', after_sleep=1.5)
-        self.wait_feature('esc_setting')
+        esc_found = False
+        for _ in range(3):
+            self.send_key('esc', after_sleep=1.5)
+            if self.wait_feature('esc_setting', time_out=5, raise_if_not_found=False):
+                esc_found = True
+                break
+        if not esc_found:
+            self.wait_feature('esc_setting')
         self.click_relative(0.04, 0.96, after_sleep=1)
         self.click_confirm(timeout=10)
-        self.wait_until(lambda: self._login_combo() or self._at_login_screen(),
-                        time_out=60, settle_time=2, raise_if_not_found=True)
+        self.wait_until(
+            lambda: (not self.check_update_restart_during_login()) and (self._login_combo() or self._at_login_screen()),
+            time_out=60, settle_time=2, raise_if_not_found=True)
         self.log_info(self.tr('Back at login screen'))
 
     def _at_login_screen(self):
+        import re as _re
         texts = self.ocr()
-        if not self.find_boxes(texts, LOGIN_TEXTS):
+        login_hits = [
+            b for b in self.find_boxes(texts, LOGIN_TEXTS)
+            if not _re.search(r'登[录錄]状[态態]', getattr(b, 'name', '') or '')
+        ]
+        if not login_hits:
             return None
-        boxes = [box for box in texts if '*' in box.name or '@' in box.name]
+        height = getattr(self, 'height', 0) or 0
+        boxes = [
+            box for box in texts
+            if (_re.search(r'\w\*+\w', box.name) or '@' in box.name)
+            and (not height or (box.y + box.height / 2) / height < 0.88)
+        ]
         return max(boxes, key=lambda box: box.y + box.height / 2) if boxes else None
 
     def _select_target_account(self, account_key):
@@ -272,6 +290,9 @@ class RoutineTask(WWOneTimeTask, BaseCombatTask):
                               attempt=attempt + 1)
                 return
             except LoginRestartedException as error:
+                # 若由 CustomFlowTask 外层统一编排更新重启重试（需重跑 gate + 账号列表判定），直接透传。
+                if getattr(self, '_outer_handles_login_restart', False):
+                    raise
                 _routine_diag('login-restarted', level=logging.WARNING,
                               target=display_account(account_key), attempt=attempt + 1,
                               error='{}: {}'.format(type(error).__name__, error))
@@ -285,6 +306,11 @@ class RoutineTask(WWOneTimeTask, BaseCombatTask):
                 self.log_warning(self.tr('{error}; waiting for restart and selecting again').format(error=error))
                 if self.recover_login_after_update(account_key):
                     # 特征码确认重启后已经是目标账号，跳过登录直接执行任务。
+                    try:
+                        from src.schedule_runtime import set_current_account
+                        set_current_account(account_key)
+                    except Exception:
+                        pass
                     _routine_diag('login-recovery-skip', target=display_account(account_key),
                                   attempt=attempt + 1)
                     return
@@ -293,9 +319,10 @@ class RoutineTask(WWOneTimeTask, BaseCombatTask):
         was_enabled = False
         mouse_reset = self.executor.get_task_by_class(MouseResetTask)
         if mouse_reset:
-            was_enabled = mouse_reset.enabled
+            was_enabled = bool(getattr(mouse_reset, '_enabled', mouse_reset.enabled))
             if was_enabled:
-                mouse_reset.disable()
+                # 仅在内存中临时暂停 MouseResetTask，避免写入 MouseResetTask.json 导致崩溃后永久禁用。
+                mouse_reset._enabled = False
         try:
             self._select_target_account(account_key)
             _routine_diag('select-done', target=display_account(account_key))
@@ -315,6 +342,7 @@ class RoutineTask(WWOneTimeTask, BaseCombatTask):
                 _routine_diag('login-click', target=display_account(account_key),
                               source='ocr' if login else 'coordinate')
                 self.logged_in = False
+                self._update_restart_observed = False
                 # 登录进入大世界偶发超时：重试一次再确认失败，避免偶发
                 # 加载慢导致整条流水线/账号队列被误判为失败。
                 from Mon.task.exceptions import TaskDisabledException as _TaskDisabled
@@ -331,22 +359,36 @@ class RoutineTask(WWOneTimeTask, BaseCombatTask):
                                   error='{}: {}'.format(type(first_error).__name__, first_error))
                     self.log_warning(self.tr('Login did not reach the game world ({error}); retrying once.').format(error=first_error))
                     self.ensure_main(time_out=180)
+                # 若在点击登录后的进世界过程中触发了热更新重启，校验当前实际进入的账号，
+                # 防止重启后自动登入旧缓存号并把错误特征码覆盖进 FeatureCodes.json。
+                try:
+                    from src.task.account.FeatureCodeStore import learn_account, resolve_account
+                    existing, _ = resolve_account(self, self.executor.config_folder)
+                    if existing and existing != account_key:
+                        _routine_diag('login-world-account-mismatch', level=logging.WARNING,
+                                      target=display_account(account_key),
+                                      actual=display_account(existing))
+                        raise LoginRestartedException(
+                            self.tr('Logged into a different account after restart; reselecting'))
+                    if getattr(self, '_update_restart_observed', False) and not existing:
+                        # 重启后进入未知账号，同样要求重新选号确认（而非直接盲认目标号）。
+                        self._update_restart_observed = False
+                        raise LoginRestartedException(
+                            self.tr('Game restarted after clicking login; confirming target account'))
+                    code = learn_account(self, account_key, self.executor.config_folder)
+                    if code:
+                        self.log_info(self.tr('Feature code {code} linked to {account}').format(
+                            code=code, account=display_account(account_key)))
+                except LoginRestartedException:
+                    raise
+                except Exception:
+                    pass
                 # Record the actually logged-in account for per-account budgets
                 # (stamina ledger). Must survive _no_scheduled_account() which
                 # only hides the CLI arg for nested tasks.
                 try:
                     from src.schedule_runtime import set_current_account
                     set_current_account(account_key)
-                except Exception:
-                    pass
-                # 登录成功后学习"特征码 -> 账号"，以后直接在日常页点运行时
-                # 也能从游戏内画面反查当前账号，无需回登录界面。
-                try:
-                    from src.task.account.FeatureCodeStore import learn_account
-                    code = learn_account(self, account_key, self.executor.config_folder)
-                    if code:
-                        self.log_info(self.tr('Feature code {code} linked to {account}').format(
-                            code=code, account=display_account(account_key)))
                 except Exception:
                     pass
                 _routine_diag('login-world-confirmed', target=display_account(account_key))
@@ -356,18 +398,18 @@ class RoutineTask(WWOneTimeTask, BaseCombatTask):
                 self._login_cursor_active = previous
         finally:
             if was_enabled and mouse_reset:
-                mouse_reset.enable()
+                mouse_reset._enabled = True
 
     # ------------------------------------------------------------------ run
     def run(self):
         WWOneTimeTask.run(self)
         self.results = []
-        from src.schedule_runtime import scheduled_account, scheduled_plan
+        from src.schedule_runtime import scheduled_account, scheduled_plan_for
 
         store = RoutinePlanStore(self.executor.config_folder)
         plans = store.load()
-        # 定时任务可以在命令行指定计划配置和账号，优先于配置里的默认值。
-        scheduled = scheduled_plan()
+        # 定时任务可以在命令行指定计划配置和账号，优先于配置里的默认值（消费一次避免污染后续手动运行）。
+        scheduled = scheduled_plan_for(self, consume=True)
         if scheduled and scheduled in plans:
             self.plan_name = scheduled
         else:
@@ -379,12 +421,28 @@ class RoutineTask(WWOneTimeTask, BaseCombatTask):
             return
 
         # 执行账号：定时任务命令行指定优先；未指定时不切号（沿用当前登录账号）。
+        # 状态感知登录：支持游戏刚启动停在登录/标题页或已在目标号，避免盲目按 ESC 切号导致定时启动崩溃。
         account_key = scheduled_account() or RoutinePlanAccountStore(
             self.executor.config_folder).get(self.plan_name)
         if account_key:
             self.info_set('执行账号', display_account(account_key))
-            self._switch_to_login()
-            self._login_target_account(account_key)
+            from src.task.CustomFlowTask import CustomFlowTask
+            raw_flow = self.executor.get_task_by_class(CustomFlowTask) if getattr(self, 'executor', None) else None
+            flow_owner = raw_flow if isinstance(raw_flow, CustomFlowTask) else None
+            if flow_owner is not None and hasattr(flow_owner, '_login_step'):
+                flow_owner._login_step(account_key, from_game=False)
+            else:
+                combo = self._login_combo() if hasattr(self, '_login_combo') else None
+                try:
+                    at_screen = self._at_login_screen() if hasattr(self, '_at_login_screen') else None
+                except Exception:
+                    at_screen = None
+                at_login = (isinstance(combo, int) and combo > 0) or (
+                    at_screen is not None and isinstance(getattr(at_screen, 'name', None), str)
+                )
+                if not at_login:
+                    self._switch_to_login()
+                self._login_target_account(account_key)
 
         # 结构化步骤状态供任务监控页展示（与 CustomFlowTask 同格式）。只有
         # 日常一条龙自己运行时传 status_list；自定义工作流复用 run_selected_plan
@@ -410,7 +468,7 @@ class RoutineTask(WWOneTimeTask, BaseCombatTask):
         server = ''
         try:
             from src.schedule_runtime import scheduled_account, scheduled_server, current_account
-            account = scheduled_account() or current_account() or ''
+            account = current_account() or scheduled_account() or ''
             server = scheduled_server() or ''
         except Exception:
             pass
@@ -466,10 +524,17 @@ class RoutineTask(WWOneTimeTask, BaseCombatTask):
         if not selected:
             self.log_info(self.tr('流水线没有启用的步骤，无需执行。'), notify=True)
             return
-        # 同一实例可被自定义工作流多次调用；每次运行只统计本轮步骤，避免
-        # results 跨轮累积成 3 组、把完成数算成 12/12。
+        # 同一实例可被自定义工作流多次调用；每次运行同步 plan_name 并重置体力探针与本轮统计，
+        # 避免旧 plan_name / 旧 _probe_stamina 污染本次执行报告。
+        self.plan_name = plan_name
         self.results = []
-        self.ensure_main(time_out=180)
+        try:
+            from src.daily_report import reset_probe
+            reset_probe()
+        except Exception:
+            pass
+        if selected[0]['id'] != AK_START:
+            self.ensure_main(time_out=180)
         # 直接运行日常一条龙（未指定账号）时，用游戏内特征码反查当前账号，
         # 注入进程级 current_account 供统计/体力账本使用。已由登录流程设置的
         # 账号优先，避免多账号工作流里重复 OCR 或覆盖刚切好的账号。
@@ -485,15 +550,23 @@ class RoutineTask(WWOneTimeTask, BaseCombatTask):
                         code=code, account=display_account(account)))
         except Exception:
             pass
-        # 鸣潮自然日 04:00 重置; 用游戏日而非 date.today(), 否则 0:00-4:00
-        # 跑周常会按新的一天误判。
-        from src.task.routine.StaminaBudget import reset_day
-        today = reset_day()
+        # 鸣潮自然日 04:00 重置、周常（周本/游园）周一 04:00 重置；每步动态重算 game-day 避免跨 04:00 漂移。
+        from src.task.routine.StaminaBudget import WeeklyCompletionStore, reset_day
+        weekly_store = WeeklyCompletionStore(self.executor.config_folder)
+        weekly_entries = {'weekly_boss', 'weekly_garden'}
         for index, item in enumerate(selected, 1):
             entry_id = item['id']
             entry = status_list[index - 1] if status_list else None
+            today = reset_day()
             if not is_scheduled_today(item['params'], today):
                 self.log_info(self.tr('步骤「{id}」今日非运行日，跳过。').format(id=entry_id))
+                self.results.append((entry_id, 'skipped', ''))
+                if entry is not None:
+                    entry['status'] = 'skipped'
+                continue
+            acct_for_week, _ = self._report_identity(self.plan_name)
+            if entry_id in weekly_entries and weekly_store.is_done(entry_id, account=acct_for_week):
+                self.log_info(self.tr('步骤「{id}」本周已完成，跳过。').format(id=entry_id))
                 self.results.append((entry_id, 'skipped', ''))
                 if entry is not None:
                     entry['status'] = 'skipped'
@@ -503,6 +576,11 @@ class RoutineTask(WWOneTimeTask, BaseCombatTask):
                 entry['status'] = 'running'
                 entry['error'] = ''
             self.info_set('当前步骤', f'{index}/{len(selected)} · {entry["label"] if entry else entry_id}')
+            try:
+                from src.daily_report import reset_probe
+                reset_probe()
+            except Exception:
+                pass
             try:
                 self._run_entry_with_restart_retry(entry_id, item['params'])
             except TaskDisabledException:
@@ -528,11 +606,22 @@ class RoutineTask(WWOneTimeTask, BaseCombatTask):
                 self._record_daily_step(entry_id, item['params'], 'failed')
                 self.log_error(self.tr('流水线步骤失败：{id}').format(id=entry_id), error)
                 self.screenshot(f'routine_fail_{entry_id}')
-                self.ensure_main(time_out=180)
+                try:
+                    self.ensure_main(time_out=180)
+                except TaskDisabledException:
+                    raise
+                except Exception as recover_err:
+                    self.log_warning(self.tr('Failed to return to main screen after step failure: {error}').format(
+                        error=recover_err))
             else:
                 self.results.append((entry_id, 'success', ''))
                 if entry is not None:
                     entry['status'] = 'success'
+                if entry_id in weekly_entries:
+                    try:
+                        weekly_store.mark_done(entry_id, account=acct_for_week)
+                    except Exception:
+                        pass
                 self._record_daily_step(entry_id, item['params'], 'success')
         self.info_set('流水线结果', self.results)
         acted = [row for row in self.results if row[1] != 'skipped']
@@ -562,25 +651,37 @@ class RoutineTask(WWOneTimeTask, BaseCombatTask):
     def _configure_stamina_wait(self, task, max_runs):
         """Tell a domain task whether to wait for stamina recovery when short.
 
-        Finite counts (max_runs>0) wait so the configured runs can finish.
-        Unlimited counts (max_runs=0) also wait, but only for a single run: after
-        recovery one run is performed and the domain ends, so an idle account
-        still finishes with stamina instead of burning it all immediately.
+        Returns a restore callback (or previous snapshot) so callers can revert
+        temporary routine settings on shared singleton domain tasks in finally.
         """
+        prev = (
+            getattr(task, '_routine_wait_stamina', False),
+            getattr(task, '_routine_stamina_gap', 0),
+            getattr(task, '_routine_stamina_single_run', False),
+        )
         enabled = bool(self.config.get(WAIT_STAMINA_KEY, False))
         task._routine_wait_stamina = enabled
         task._routine_stamina_gap = int(self.config.get(STAMINA_GAP_KEY, 10) or 0)
         task._routine_stamina_single_run = enabled and max_runs <= 0
+        return prev
+
+    @staticmethod
+    def _restore_stamina_wait(task, prev):
+        if prev is None:
+            return
+        task._routine_wait_stamina, task._routine_stamina_gap, task._routine_stamina_single_run = prev
 
     def _run_entry(self, entry_id, params):
-        """Run one pipeline step; suppress standalone-task double counting."""
+        """Run one pipeline step; suppress standalone-task double counting and nested scheduled relogin."""
+        from src.task.CustomFlowTask import _no_scheduled_account
         try:
             from src.daily_report import set_routine_active
             set_routine_active(True)
         except Exception:
             pass
         try:
-            self._run_entry_impl(entry_id, params)
+            with _no_scheduled_account():
+                self._run_entry_impl(entry_id, params)
         finally:
             try:
                 from src.daily_report import set_routine_active
@@ -605,31 +706,40 @@ class RoutineTask(WWOneTimeTask, BaseCombatTask):
         elif entry_id == 'battle_pass':
             self.get_task_by_class(DailyTask).claim_battle_pass()
         elif entry_id == 'weekly_garden':
-            self.get_task_by_class(DailyTask).check_weekly_garden()
+            self.get_task_by_class(DailyTask).check_weekly_garden(raise_on_error=True)
         elif entry_id == 'simulation':
             task = self.get_task_by_class(SimulationTask)
             max_runs = int(params.get('次数', 0) or 0)
-            self._configure_stamina_wait(task, max_runs)
-            with account_task_config(task, {
-                    'Region Selection': params.get('地区', catalog.simulation_regions()[0]),
-                    'Material Selection': params.get('材料', 'Shell Credit'),
-            }):
-                task.farm_simulation(max_runs=max_runs)
+            prev_wait = self._configure_stamina_wait(task, max_runs)
+            try:
+                with account_task_config(task, {
+                        'Region Selection': params.get('地区', catalog.simulation_regions()[0]),
+                        'Material Selection': params.get('材料', 'Shell Credit'),
+                }):
+                    task.farm_simulation(max_runs=max_runs)
+            finally:
+                self._restore_stamina_wait(task, prev_wait)
         elif entry_id == 'forgery':
             task = self.get_task_by_class(ForgeryTask)
             max_runs = int(params.get('次数', 0) or 0)
-            self._configure_stamina_wait(task, max_runs)
-            serial = catalog.forgery_serial(params.get('地区', catalog.forgery_region_names()[0]),
-                                            params.get('武器类型', catalog.forgery_weapon_types()[0]))
-            with account_task_config(task, {'Which Forgery Challenge to Farm': serial}):
-                task.farm_forgery(max_runs=max_runs)
+            prev_wait = self._configure_stamina_wait(task, max_runs)
+            try:
+                serial = catalog.forgery_serial(params.get('地区', catalog.forgery_region_names()[0]),
+                                                params.get('武器类型', catalog.forgery_weapon_types()[0]))
+                with account_task_config(task, {'Which Forgery Challenge to Farm': serial}):
+                    task.farm_forgery(max_runs=max_runs)
+            finally:
+                self._restore_stamina_wait(task, prev_wait)
         elif entry_id == 'tacet':
             task = self.get_task_by_class(TacetTask)
             max_runs = int(params.get('次数', 0) or 0)
-            self._configure_stamina_wait(task, max_runs)
-            serial = catalog.tacet_serial(params.get('无音区', catalog.tacet_zones()[0]))
-            with account_task_config(task, {'Which Tacet Suppression to Farm': serial}):
-                task.farm_tacet(max_runs=max_runs)
+            prev_wait = self._configure_stamina_wait(task, max_runs)
+            try:
+                serial = catalog.tacet_serial(params.get('无音区', catalog.tacet_zones()[0]))
+                with account_task_config(task, {'Which Tacet Suppression to Farm': serial}):
+                    task.farm_tacet(max_runs=max_runs)
+            finally:
+                self._restore_stamina_wait(task, prev_wait)
         elif entry_id == 'nightmare_nest':
             task = self.get_task_by_class(NightmareNestTask)
             task_config, mode = nightmare_nest_runtime_config(params)
@@ -667,6 +777,8 @@ class RoutineTask(WWOneTimeTask, BaseCombatTask):
                 guide.run()
         elif entry_id in (AK_START, AK_STOP):
             self._ak_control_step(entry_id, params)
+            if entry_id == AK_STOP:
+                return
         else:
             raise ValueError(self.tr('未知流水线步骤：{id}').format(id=entry_id))
         self.ensure_main()

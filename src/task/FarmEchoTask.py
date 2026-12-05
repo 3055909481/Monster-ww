@@ -239,6 +239,11 @@ class FarmEchoTask(WWOneTimeTask, BaseCombatTask):
                 raise
             except Exception as e:
                 if self.should_reteleport_after_farm_exception():
+                    recovery_retries += 1
+                    if recovery_retries >= max_recovery_retries:
+                        self.log_error(self.tr('farm 4c: exceeded recovery retries ({max_recovery_retries}), stop farming').format(
+                            max_recovery_retries=max_recovery_retries), e)
+                        raise
                     self.log_error(self.tr('Farm failed after walking into boss combat, teleporting again'), e)
                     self.is_revived = False
                     self.teleport_to_configured_boss_and_prepare()

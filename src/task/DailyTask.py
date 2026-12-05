@@ -122,15 +122,33 @@ class DailyTask(EchoBoxMixin, WWOneTimeTask, BaseCombatTask):
                     self.log_error(self.tr('CultivationTask Failed'), e)
                     self.ensure_main(time_out=180)
             elif target == self.support_tasks[0]:
-                spent = self.get_task_by_class(TacetTask).farm_tacet(daily=True, used_stamina=used_stamina,
-                                                                     config=self.config)
-                tacet_farmed = bool(spent and spent > 0)
+                try:
+                    spent = self.get_task_by_class(TacetTask).farm_tacet(daily=True, used_stamina=used_stamina,
+                                                                         config=self.config)
+                    tacet_farmed = bool(spent and spent > 0)
+                except TaskDisabledException:
+                    raise
+                except Exception as e:
+                    self.log_error(self.tr('TacetTask Failed'), e)
+                    self.ensure_main(time_out=180)
             elif target == self.support_tasks[1]:
-                self.get_task_by_class(ForgeryTask).farm_forgery(daily=True, used_stamina=used_stamina,
-                                                                 config=self.config)
+                try:
+                    self.get_task_by_class(ForgeryTask).farm_forgery(daily=True, used_stamina=used_stamina,
+                                                                     config=self.config)
+                except TaskDisabledException:
+                    raise
+                except Exception as e:
+                    self.log_error(self.tr('ForgeryTask Failed'), e)
+                    self.ensure_main(time_out=180)
             else:
-                self.get_task_by_class(SimulationTask).farm_simulation(daily=True, used_stamina=used_stamina,
-                                                                       config=self.config)
+                try:
+                    self.get_task_by_class(SimulationTask).farm_simulation(daily=True, used_stamina=used_stamina,
+                                                                           config=self.config)
+                except TaskDisabledException:
+                    raise
+                except Exception as e:
+                    self.log_error(self.tr('SimulationTask Failed'), e)
+                    self.ensure_main(time_out=180)
             self.sleep(4)
 
         if tacet_farmed:
@@ -146,10 +164,9 @@ class DailyTask(EchoBoxMixin, WWOneTimeTask, BaseCombatTask):
         if need_nightmare:
             nightmare_task = self.get_task_by_class(NightmareNestTask)
             try:
-                # Without stamina farming the guidebook must stay open for the
-                # later daily claim; hijack ensure_main only in that case.
-                if not tacet_farmed:
-                    nightmare_task.ensure_main = lambda *args, **kwargs: None
+                # 仅跳过启动阶段首次 ensure_main，绝不覆盖整个运行期的 ensure_main，
+                # 否则巢穴内死亡复活时 revive_action -> ensure_main 会变成空操作导致卡死！
+                nightmare_task._skip_initial_ensure_main = not tacet_farmed
 
                 if condition1:
                     self.log_debug('Auto Farm all Nightmare Nest')
@@ -164,8 +181,7 @@ class DailyTask(EchoBoxMixin, WWOneTimeTask, BaseCombatTask):
                 self.screenshot('NightmareNestTask')
                 self.ensure_main(time_out=180)
             finally:
-                if not tacet_farmed:
-                    nightmare_task.__dict__.pop('ensure_main', None)
+                nightmare_task._skip_initial_ensure_main = False
 
         if not tacet_farmed:
             self.claim_daily()
@@ -309,7 +325,7 @@ class DailyTask(EchoBoxMixin, WWOneTimeTask, BaseCombatTask):
             self.log_info(self.tr('Daily task completed, start teleport to farm 4C echo'), notify=True)
             self.run_task_by_class(FarmEchoTask)
 
-    def check_weekly_garden(self):
+    def check_weekly_garden(self, raise_on_error=False):
         self.info_set('current task', 'check weekly garden')
         self.log_info(self.tr('check weekly garden'))
         try:
@@ -317,16 +333,24 @@ class DailyTask(EchoBoxMixin, WWOneTimeTask, BaseCombatTask):
             garden_task.open_garden_weekly_page()
             if garden_task.is_weekly_garden_completed():
                 self.log_info(self.tr('weekly garden already completed'))
-                return
+                self.ensure_main(time_out=60)
+                return True
             self.log_info(self.tr('weekly garden not completed, run GardenTask'))
             self.run_task_by_class(GardenTask)
             self.report_reward('weekly_garden')
+            return True
         except TaskDisabledException:
             raise
         except Exception as e:
             self.log_error(self.tr('GardenTask Failed'), e)
             self.screenshot('GardenTask')
-            self.ensure_main(time_out=180)
+            try:
+                self.ensure_main(time_out=180)
+            except Exception:
+                pass
+            if raise_on_error:
+                raise
+            return False
 
     def check_discarded_echo(self):
         self.info_set('current task', 'check discarded echo')

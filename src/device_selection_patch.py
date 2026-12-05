@@ -117,6 +117,8 @@ def _task_selected_server(task):
             from src.schedule_runtime import scheduled_plan_for
             flows = FlowStepStore(folder).load()
             name = scheduled_plan_for(task) or task.config.get(FLOW_SELECTOR, DEFAULT_FLOW_NAME)
+            if name not in flows:
+                name = DEFAULT_FLOW_NAME
             for step in normalize_items(flows.get(name, [])):
                 if not step.get('enabled') or step.get('id') != 'start_game':
                     continue
@@ -127,6 +129,10 @@ def _task_selected_server(task):
 
     # 多账号任务：按卡片顺序取第一个启用账号的服务器。
     if cls in ('MultiAccountDailyTask', 'MultiAccountConfigTask') and folder:
+        if cls == 'MultiAccountDailyTask':
+            cfg = getattr(task, 'config', None)
+            if isinstance(cfg, dict) and 'Per-account Configuration' in cfg and not cfg.get('Per-account Configuration'):
+                return None
         try:
             from src.task.account.MultiAccountConfigStore import MultiAccountConfigStore
             for account in MultiAccountConfigStore(folder).load():
@@ -225,14 +231,30 @@ def _desired_server(task=None):
 
 
 def _client_dir_matches_target(full_path, target):
-    """运行中客户端是否属于目标安装目录（窗口选择与多余客户端清理共用）。"""
+    """运行中客户端是否属于目标安装目录（窗口选择与多余客户端清理共用）。
+
+    支持用户把客户端路径配置为：
+    1. ``<root>/Wuthering Waves.exe``（标准，Client-Win64-Shipping.exe 向上 4 层）；
+    2. ``<root>/Client/Binaries/Win64/Client-Win64-Shipping.exe``（直指游戏本体）；
+    3. ``<launcher_dir>/launcher.exe``（启动器目录，游戏本体位于子目录 ``Wuthering Waves Game``）。
+    """
     if not target or not full_path:
         return False
-    target_dir = os.path.normcase(os.path.dirname(target))
+    norm_full = os.path.normcase(os.path.normpath(full_path))
+    norm_target = os.path.normcase(os.path.normpath(target))
+    if norm_full == norm_target:
+        return True
+    target_dir = os.path.normcase(os.path.dirname(norm_target))
     parts = os.path.normpath(full_path).split(os.sep)
-    # .../Wuthering Waves Game/Client/Binaries/Win64/Client.exe
-    return (len(parts) >= 4
-            and os.path.normcase(os.sep.join(parts[:-4])) == target_dir)
+    if len(parts) < 4:
+        return False
+    game_root = os.path.normcase(os.sep.join(parts[:-4]))
+    if game_root == target_dir:
+        return True
+    if os.path.basename(norm_target) == 'launcher.exe':
+        if game_root == os.path.normcase(os.path.join(target_dir, 'Wuthering Waves Game')):
+            return True
+    return False
 
 
 def _window_hwnd_for_server(self, server):
@@ -281,7 +303,14 @@ def _window_hwnd_for_server(self, server):
 
 
 def _update_pc_device(self, *args, **kwargs):
-    """刷新 PC 设备前，把窗口锁定到本次任务选择的服务器客户端。"""
+    """刷新 PC 设备前，把窗口锁定到本次任务选择的服务器客户端。
+
+    若本次任务明确指定了目标服务器且配置了独立路径，但当前仅运行着另一区服的
+    客户端，则拒绝框架默认 ``find_hwnd()`` 误绑到异服窗口，把 PC 设备标记为未连接，
+    以便 ``start_device()`` 拉起正确区服客户端。
+    """
+    server = None
+    hwnd = None
     try:
         server = _desired_server()
         hwnd = _window_hwnd_for_server(self, server)
@@ -290,7 +319,27 @@ def _update_pc_device(self, *args, **kwargs):
             logger.info('task client window selected: %s hwnd=%s', server, hwnd)
     except Exception as error:
         logger.debug('task client window preselect failed: %s', error)
-    return _original_update_pc_device(self, *args, **kwargs)
+    result = _original_update_pc_device(self, *args, **kwargs)
+    try:
+        if server and not hwnd:
+            from config import configured_client_path
+            target = configured_client_path(server)
+            pc_dev = getattr(self, 'pc_device', None)
+            if target and isinstance(pc_dev, dict) and pc_dev.get('connected'):
+                attached_path = pc_dev.get('full_path') or ''
+                if attached_path and not _client_dir_matches_target(attached_path, target):
+                    logger.info(
+                        'rejecting wrong-server client attachment (%s): %s != %s',
+                        server, attached_path, target,
+                    )
+                    pc_dev['connected'] = False
+                    pc_dev['hwnd'] = 0
+                    pc_dev['full_path'] = ''
+                    if isinstance(getattr(self, 'config', None), dict):
+                        self.config['selected_hwnd'] = 0
+    except Exception as error:
+        logger.debug('wrong-server attachment guard failed: %s', error)
+    return result
 
 
 def _wants_extra_client_cleanup():
@@ -340,15 +389,23 @@ def _close_extra_clients(task=None):
 
 
 def _running_client_exes(target):
-    """列出正在运行、且属于目标服务器安装目录的客户端 exe 路径。"""
+    """列出正在运行、且属于目标服务器安装目录的鸣潮游戏客户端 exe 路径（去重）。"""
     import psutil
 
     found = []
+    seen = set()
     for proc in psutil.process_iter(['pid', 'exe', 'name']):
         try:
             exe = proc.info.get('exe')
-            if exe and _client_dir_matches_target(exe, target):
-                found.append(exe)
+            if not exe:
+                continue
+            if _CLIENT_EXE not in os.path.basename(exe).lower():
+                continue
+            if _client_dir_matches_target(exe, target):
+                key = os.path.normcase(os.path.abspath(exe))
+                if key not in seen:
+                    seen.add(key)
+                    found.append(exe)
         except (psutil.NoSuchProcess, psutil.AccessDenied, psutil.ZombieProcess):
             continue
         except Exception:
@@ -418,8 +475,8 @@ def _ensure_target_client(task):
         logger.debug('target client health check failed: %s', error)
 
 
-def _do_start(self, task=None, *args, **kwargs):
-    """任务启动前：按需清理多余客户端；始终校验目标客户端是否可复用。"""
+def _before_start_hook(controller, task=None):
+    """任务启动前钩子：按需清理多余客户端；仅在框架需要自动启动游戏时校验目标客户端。"""
     try:
         # 关闭其他客户端是可选行为，完全由 Basic Options 开关控制。
         if _wants_extra_client_cleanup():
@@ -427,11 +484,22 @@ def _do_start(self, task=None, *args, **kwargs):
     except Exception as error:
         logger.debug('extra client cleanup failed: %s', error)
     try:
-        # 复用/重启判断是基础修复：已存在且可用就不重复启动；
-        # 存在但窗口或截图异常则重启；不存在交给框架按原流程启动。
+        # 当「运行任务自动启动游戏」关闭或工作流自行负责 start_game 时，
+        # 不应提前杀掉正在启动/未就绪的客户端。
+        try:
+            from src.flow_start_patch import _should_skip_start_device
+            if _should_skip_start_device(task):
+                return
+        except Exception:
+            pass
         _ensure_target_client(task)
     except Exception as error:
         logger.debug('target client preflight failed: %s', error)
+
+
+def _do_start(self, task=None, *args, **kwargs):
+    """旧框架兜底补丁：任务启动前执行客户端清理与健康检查。"""
+    _before_start_hook(self, task)
     return _original_do_start(self, task, *args, **kwargs)
 
 
@@ -463,16 +531,27 @@ def install():
         _PATCHED = patched_get
         _PATCHED_UPDATE = patched_update
 
-        # 任务启动钩子：按需清理多余客户端 + 校验目标客户端可用性。
-        # 独立 try：Mon.core 的导入失败不应让设备补丁整体失效。
+        # 任务启动钩子：优先通过 Mon.hooks 注册，旧框架回退补丁。
+        registered_hook = False
         try:
-            from Mon.core.start_controller import StartController
-            _original_do_start = StartController.do_start
-            patched_start = _BoundMethod(_do_start)
-            StartController.do_start = patched_start
-            _PATCHED_START = patched_start
+            from Mon.hooks import hooks
+            hooks.register_before_start(
+                _before_start_hook, name='monster_ww.device_selection.before_start', order=10
+            )
+            registered_hook = True
+        except ImportError:
+            pass
         except Exception as error:
-            logger.debug('task start hook skipped: %s', error)
+            logger.debug('device selection Mon.hooks registration failed: %s', error)
+        if not registered_hook:
+            try:
+                from Mon.core.start_controller import StartController
+                _original_do_start = StartController.do_start
+                patched_start = _BoundMethod(_do_start)
+                StartController.do_start = patched_start
+                _PATCHED_START = patched_start
+            except Exception as error:
+                logger.debug('task start hook skipped: %s', error)
 
         _INSTALLED = True
         logger.info('device selection patch installed (PC first, task server window)')

@@ -1,3 +1,4 @@
+import functools
 import re
 import time
 import unicodedata
@@ -58,8 +59,6 @@ class BaseCombatTask(CombatCheck):
     owns_switch_healer_config = False
     """基础战斗任务类，封装了游戏"鸣潮"中角色自动化操作的通用逻辑。"""
     CD_OCR_REFERENCE_ASPECT_RATIO = 16 / 9
-    hot_key_verified = False  # 热键是否已验证
-    freeze_durations = []  # 记录冻结/卡肉的持续时间
 
     def __init__(self, *args, **kwargs):
         """初始化战斗任务。
@@ -69,6 +68,8 @@ class BaseCombatTask(CombatCheck):
             **kwargs: 传递给父类的关键字参数。
         """
         super().__init__(*args, **kwargs)
+        self.hot_key_verified = False  # 热键是否已验证（实例级，避免跨任务污染）
+        self.freeze_durations = []  # 记录冻结/卡肉的持续时间（实例级，避免共享可变列表）
         self.chars = [None, None, None]  # 角色列表
         self.char_texts = ['char_1_text', 'char_2_text', 'char_3_text']  # 角色文本标识符列表
         self.mouse_pos = None  # 当前鼠标位置
@@ -78,7 +79,6 @@ class BaseCombatTask(CombatCheck):
         self._abyss_timer_checked_at = 0
         self._abyss_timer_value = None
 
-        self.char_texts = ['char_1_text', 'char_2_text', 'char_3_text']
         self.add_text_fix({'Ｅ': 'e'})
         self.use_liberation = True
         # 由副本恢复循环维护: 本轮从信标直接进本时, 退本即回到信标并自动回血
@@ -349,31 +349,69 @@ class BaseCombatTask(CombatCheck):
             exception_type = NotInCombatException
         raise exception_type(message)
 
+    _ALL_DEAD_REVIVE_TEXT = re.compile(r'立即复[活活]|立即復[活活]|复[活活]|復[活活]|Revive', re.IGNORECASE)
+
+    def _try_immediate_revive_popup(self):
+        """全队阵亡时检测「立即复活」界面并直接点击复活，返回 True 表示已点击并复活。"""
+        if not hasattr(self, 'ocr') or not hasattr(self, 'find_boxes'):
+            return False
+        try:
+            texts = self.ocr(log=getattr(self, 'debug', False))
+            if not texts:
+                return False
+            btn = self.find_boxes(texts, match=self._ALL_DEAD_REVIVE_TEXT)
+            if not btn:
+                return False
+            self.log_info(self.tr('All characters defeated; clicking immediate revive'))
+            self.click(btn[0], after_sleep=2)
+            # 等待全队复活回到可操作队伍状态
+            if hasattr(self, 'wait_in_team_and_world'):
+                if self.wait_in_team_and_world(time_out=60, raise_if_not_found=False):
+                    return True
+            return bool(self.in_team()[0])
+        except Exception as error:
+            if type(error).__name__ in ('TaskDisabledException', 'FinishedException'):
+                raise
+            logger.debug(f'immediate revive check failed: {error}')
+            return False
+
     def _revive_on_combat_exit(self, not_in_combat_error):
-        """战斗异常退出时的死亡兜底检测。
+        """战斗退出（含正常脱战与异常脱战）时的死亡兜底检测。
 
         ``raise_not_in_combat`` 的复活检测窗口较短，死亡弹窗若晚于脱战判定
         渲染（过场/动画延迟）就会漏检，把死亡当成普通脱战走进领奖流程，最终
         卡在「请在大世界并在队伍中」。这里用较长窗口再查一次弹窗，并要求
-        「不在队伍」持续存在，避免过场动画短暂隐藏 HUD 造成误判。
+        「不在队伍」持续存在，避免过场动画短暂隐藏 HUD 造成误判；若全队阵亡
+        弹出「立即复活」界面，直接点击复活并抛 ``CharRevivedException``。
 
         命中且复活成功抛 ``CharRevivedException``，失败抛 ``CharDeadException``，
         两者都会打断当前战斗上下文，交给上层任务的死亡恢复链路重进。
         """
         revive_popup = 'revive_confirm_hcenter_vcenter'
+        found_popup = False
         try:
             if self.in_team()[0]:
                 return
             # 给死亡弹窗留出渲染时间；短于此直接返回，正常脱战不受影响。
-            if not self.wait_feature(revive_popup, threshold=0.8, time_out=5):
-                return
-            self.next_frame()
-            if self.in_team()[0] or not self.find_one(revive_popup, threshold=0.8):
+            if self.wait_feature(revive_popup, threshold=0.8, time_out=5):
+                self.next_frame()
+                if not self.in_team()[0] and self.find_one(revive_popup, threshold=0.8):
+                    found_popup = True
+            elif not self.in_team()[0]:
+                # 全队阵亡「立即复活」界面（非单角色复苏吸雾器弹窗）：点击直接复活继续。
+                from src.task.AutoCombatTask import AutoCombatTask
+                if not isinstance(self, AutoCombatTask) and self._try_immediate_revive_popup():
+                    self.info_set('Revive', 'Success')
+                    raise CharRevivedException(str(not_in_combat_error))
                 return
         except CharDeadException:
             raise
         except Exception as error:
+            if type(error).__name__ in ('TaskDisabledException', 'FinishedException'):
+                raise
             logger.debug(f'revive-on-exit probe failed: {error}')
+            return
+        if not found_popup:
             return
 
         from src.task.AutoCombatTask import AutoCombatTask
@@ -602,6 +640,7 @@ class BaseCombatTask(CombatCheck):
             wait_combat_time (int, optional): 等待进入战斗状态的超时时间 (秒)。默认为 200。
             raise_if_not_found (bool, optional): 如果未找到战斗状态是否抛出异常。默认为 True。
         """
+        result = None
         if wait_combat_time > 0:
             result = self.wait_combat(target=target, time_out=wait_combat_time, raise_if_not_found=raise_if_not_found)
         if self.switch_healer_enabled():
@@ -617,6 +656,9 @@ class BaseCombatTask(CombatCheck):
                 self.next_frame()
                 if self.find_one(revive_popup, threshold=0.8) and not self.in_team()[0]:
                     self.raise_not_in_combat('combat_once ended with revive popup')
+            elif not self.in_team()[0]:
+                # 正常脱战分支（while self.in_combat() 返回 False）同样可能遭遇延迟渲染的死亡/全灭弹窗。
+                self._revive_on_combat_exit(NotInCombatException('combat_once ended not in team'))
         except CharDeadException as e:
             raise e
         except NotInCombatException as e:
@@ -628,6 +670,9 @@ class BaseCombatTask(CombatCheck):
         self.combat_end()
         if self.switch_healer_enabled():
             self.switch_healer()
+            # 切治疗位时若治疗角色刚阵亡，会在此刻弹出复活确认框；立即兜底处理。
+            if not self.in_team()[0]:
+                self._revive_on_combat_exit(NotInCombatException('switch_healer triggered revive popup'))
         self.wait_in_team_and_world(time_out=10, raise_if_not_found=False)
         return result
 
@@ -1115,9 +1160,16 @@ class BaseCombatTask(CombatCheck):
         return self.key_config
 
     def has_char(self, char_cls):
+        target_name = getattr(char_cls, '__name__', None)
         for char in self.chars:
+            if char is None:
+                continue
             if isinstance(char, char_cls):
                 return char
+            # 工坊自定义角色继承 BaseChar 而非内置子类，按规范类名匹配以保持队友联动生效
+            if target_name and type(char).__name__ == target_name:
+                return char
+        return None
 
     def load_chars(self):
         """加载队伍中的角色信息。"""
@@ -1140,6 +1192,13 @@ class BaseCombatTask(CombatCheck):
             if len(self.chars) == 3:
                 self.chars = self.chars[:2]
                 logger.info(f'team size changed to 2')
+
+        # 完整识别三人队伍后应用工坊/自定义队伍角色类
+        try:
+            from src.char.CharFactory import apply_team_char_classes
+            apply_team_char_classes(self, self.chars)
+        except Exception as exc:
+            logger.warning(f'apply_team_char_classes skipped: {exc}')
 
         for char in self.chars:
             if char is not None:
@@ -1165,7 +1224,8 @@ class BaseCombatTask(CombatCheck):
                         translated_names.append(translated_name)
                 self.info_set('Chars', ', '.join(translated_names))
                 for c in self.chars:
-                    self.log_info(self.tr('loaded chars success {c} {confidence}').format(c=c, confidence=c.confidence))
+                    if c is not None:
+                        self.log_info(self.tr('loaded chars success {c} {confidence}').format(c=c, confidence=c.confidence))
             return True
 
     @staticmethod
@@ -1266,6 +1326,18 @@ class BaseCombatTask(CombatCheck):
         self.draw_boxes(f'is_con_full_{self}', box)
         return percent
 
+    @staticmethod
+    @functools.lru_cache(maxsize=16)
+    def _con_polar_grid(h, w):
+        center_y, center_x = (h - 1) / 2, (w - 1) / 2
+        yy, xx = np.mgrid[0:h, 0:w]
+        distance = np.hypot(yy - center_y, xx - center_x)
+        band = (distance >= h * CON_RING_INNER_RATIO) & (distance <= h * CON_RING_OUTER_RATIO + 1)
+        angles = (np.degrees(np.arctan2(xx - center_x, center_y - yy)) + 360) % 360
+        bin_size = 360 / CON_ANGLE_BINS
+        angle_bins = (angles / bin_size).astype(np.int32) % CON_ANGLE_BINS
+        return band, angle_bins
+
     def measure_con_arc(self, image, ring_index):
         """Return the fraction (0..1) of the concerto ring covered by its element colour.
 
@@ -1276,19 +1348,13 @@ class BaseCombatTask(CombatCheck):
         if image is None or image.size == 0 or ring_index < 0:
             return 0
         h, w = image.shape[:2]
-        center_y, center_x = (h - 1) / 2, (w - 1) / 2
+        band, angle_bins = self._con_polar_grid(h, w)
         hsv = cv2.cvtColor(image, cv2.COLOR_BGR2HSV)
-        yy, xx = np.mgrid[0:h, 0:w]
-        distance = np.hypot(yy - center_y, xx - center_x)
-        band = (distance >= h * CON_RING_INNER_RATIO) & (distance <= h * CON_RING_OUTER_RATIO + 1)
         hue_diff = np.abs(hsv[..., 0].astype(np.int16) - con_hues[ring_index])
         hue_diff = np.minimum(hue_diff, 180 - hue_diff)
         mask = (band & (hue_diff <= CON_HUE_TOLERANCE) & (hsv[..., 1] >= CON_MIN_SATURATION)
                 & (hsv[..., 2] >= CON_MIN_VALUE))
-        angles = (np.degrees(np.arctan2(xx - center_x, center_y - yy)) + 360) % 360
-        bin_size = 360 / CON_ANGLE_BINS
-        counts = np.bincount((angles[mask] / bin_size).astype(int) % CON_ANGLE_BINS,
-                             minlength=CON_ANGLE_BINS)
+        counts = np.bincount(angle_bins[mask], minlength=CON_ANGLE_BINS)
         covered = counts >= CON_MIN_PIXELS_PER_BIN
         if covered.all():
             return 1
@@ -1308,6 +1374,8 @@ class BaseCombatTask(CombatCheck):
         for i in range(len(self.chars)):
             char_index = i + 1
             char = self.chars[i]
+            if char is None:
+                continue
             if not char.is_current_char and char.ring_index >= 0 and not char._liberation_available:
                 box = self.get_box_by_name("lib_mark_char_{}".format(char_index))
                 match = self.find_one(lib_ready_templates[char.ring_index], box=box, threshold=0.8)

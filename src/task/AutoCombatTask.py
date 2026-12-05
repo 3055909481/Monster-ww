@@ -147,15 +147,24 @@ class AutoCombatTask(BaseCombatTask, TriggerTask):
                     self.switch_healer()
                     switched_to_healer = True
                 current = self.get_current_char()
+                before_skills = (
+                    getattr(current, 'last_liberation', 0),
+                    getattr(current, 'last_res', 0),
+                    getattr(current, 'last_echo', 0),
+                )
                 current.perform()
                 now = time.time()
-                # 只在观测到「换人成功 / 仍在解放动画」时刷新进度时间；
-                # 超时只复位任务并退出本轮，由下一轮重新按原战斗轴进入。
-                # 测试/异常路径里 CombatCheck 的 _in_liberation 可能尚未初始化；
-                # 直接读属性而不是 property，避免诊断逻辑自己抛 AttributeError。
+                after_skills = (
+                    getattr(current, 'last_liberation', 0),
+                    getattr(current, 'last_res', 0),
+                    getattr(current, 'last_echo', 0),
+                )
+                # 观测到「换人成功 / 仍在解放动画 / 释放了技能或声骸」均视为有效进展，
+                # 避免长轴驻场主 C 正常输出 >20s 时被误判卡死触发软复位。
                 in_liberation = bool(getattr(self, '_in_liberation', False))
                 still_current = bool(getattr(current, 'is_current_char', True))
-                if in_liberation or not still_current:
+                skill_progressed = after_skills != before_skills
+                if in_liberation or not still_current or skill_progressed:
                     last_progress = now
                     self._no_progress_stalls = 0
                 elif now - last_progress > self.NO_PROGRESS_SECONDS:
@@ -166,6 +175,7 @@ class AutoCombatTask(BaseCombatTask, TriggerTask):
                     break
             except CharDeadException:
                 self.log_error(self.tr('Characters dead'), notify=True)
+                ret = False
                 break
             except NotInCombatException as e:
                 logger.info(f'auto_combat_task_out_of_combat {int(time.time() - combat_start)} {e}')

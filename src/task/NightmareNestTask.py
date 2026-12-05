@@ -3,7 +3,7 @@ import cv2
 from dataclasses import dataclass
 
 from Mon import Logger
-from src.task.BaseCombatTask import BaseCombatTask, CharRevivedException
+from src.task.BaseCombatTask import BaseCombatTask, CharDeadException, CharRevivedException
 from src.task.BaseWWTask import TEAM_SCREEN_FEATURES
 from src.task.WWOneTimeTask import WWOneTimeTask
 from src.task.task_icons import task_icon
@@ -50,7 +50,8 @@ class NightmareNestTask(WWOneTimeTask, BaseCombatTask):
         self._unreachable_nests.clear()
         self._nest_deaths.clear()
         WWOneTimeTask.run(self)
-        self.ensure_main(time_out=30)
+        if not getattr(self, '_skip_initial_ensure_main', False):
+            self.ensure_main(time_out=30)
         self._init_queue()
         self.log_info(self.tr('opened gray_book_boss'))
         while nest := self.get_nest_to_go():
@@ -63,7 +64,8 @@ class NightmareNestTask(WWOneTimeTask, BaseCombatTask):
         self._unreachable_nests.clear()
         self._nest_deaths.clear()
         WWOneTimeTask.run(self)
-        self.ensure_main(time_out=30)
+        if not getattr(self, '_skip_initial_ensure_main', False):
+            self.ensure_main(time_out=30)
         self._init_queue()
         self.log_info(self.tr('opened gray_book_boss'))
         while nest := self.get_nest_to_go():
@@ -109,7 +111,8 @@ class NightmareNestTask(WWOneTimeTask, BaseCombatTask):
             try:
                 need_find = self.combat_once(wait_combat_time=wait_combat_time, target=True,
                                              raise_if_not_found=False)
-            except CharRevivedException:
+            except CharDeadException as death_err:
+                revived = isinstance(death_err, CharRevivedException)
                 if isinstance(nest, NestTarget):
                     deaths = self._nest_deaths.get(nest.cache_key, 0) + 1
                     self._nest_deaths[nest.cache_key] = deaths
@@ -117,7 +120,17 @@ class NightmareNestTask(WWOneTimeTask, BaseCombatTask):
                         self._unreachable_nests.add(nest.cache_key)
                         self.log_info(self.tr('nightmare nest: died {deaths} times, skip this run: {cache_key}').format(deaths=deaths, cache_key=nest.cache_key),
                                       notify=True)
+                        if not revived:
+                            try:
+                                self.ensure_main(time_out=120)
+                            except Exception:
+                                pass
                         return
+                if not revived:
+                    try:
+                        self.ensure_main(time_out=120)
+                    except Exception:
+                        pass
                 self.log_info(self.tr('nightmare nest: death recovered, re-enter from F2 book'))
                 return
             captured_early = False

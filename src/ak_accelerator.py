@@ -70,19 +70,32 @@ class AKAccelerator:
         except Exception:
             return None
 
-    def _log_contains(self, needle, since_pos=0):
-        """在最近的 AK 日志里查找关键字，返回匹配位置（字节偏移）。"""
+    def _read_log_since(self, since_pos=0, expected_path=None):
+        """以二进制字节偏移读取最新 AK 日志并解码，自动处理跨日轮转与截断。"""
         path = self._latest_log()
         if not path:
-            return None
+            return None, '', 0
         try:
-            with open(path, 'r', encoding='utf-8', errors='ignore') as handle:
-                handle.seek(since_pos)
-                text = handle.read()
-            idx = text.find(needle)
-            return (since_pos + idx) if idx >= 0 else None
+            size = os.path.getsize(path)
+            # 跨日切分到新文件或文件被截断时，从 0 重新读
+            if (expected_path and os.path.normcase(os.path.abspath(path))
+                    != os.path.normcase(os.path.abspath(expected_path))) or size < since_pos:
+                since_pos = 0
+            with open(path, 'rb') as handle:
+                handle.seek(max(0, int(since_pos)))
+                raw = handle.read()
+            return path, raw.decode('utf-8', errors='ignore'), since_pos
         except Exception:
+            return path, '', since_pos
+
+    def _log_contains(self, needle, since_pos=0):
+        """在最近的 AK 日志里查找关键字，返回匹配位置的字符索引（二进制安全读取，兼容跨日轮转）。"""
+        expected = getattr(self, '_initial_log_path', None)
+        _path, text, _effective_pos = self._read_log_since(since_pos, expected_path=expected)
+        if not text:
             return None
+        idx = text.find(needle)
+        return idx if idx >= 0 else None
 
     def _log_size(self):
         path = self._latest_log()
@@ -92,32 +105,43 @@ class AKAccelerator:
             return 0
 
     def _apply_overrides(self, ak_exe=None, log_info=None, log_warning=None):
-        """应用本次调用的可选参数（不污染单例的长期状态）。"""
+        """应用本次调用的可选参数并返回旧值快照，供 finally 恢复，避免污染单例。"""
+        prev = (self.ak_exe, self._log_info, self._log_warning)
         if ak_exe:
             self.ak_exe = ak_exe
         if log_info is not None:
             self._log_info = log_info
         if log_warning is not None:
             self._log_warning = log_warning
+        return prev
+
+    def _restore_overrides(self, prev):
+        if prev is not None:
+            self.ak_exe, self._log_info, self._log_warning = prev
 
     # --------------------------------------------------------------- start
     def start(self, timeout=ACCEL_START_TIMEOUT, ak_exe=None,
-              log_info=None, log_warning=None):
+              log_info=None, log_warning=None, cancel_check=None):
         """用一键加速协议启动鸣潮国际服加速。返回是否检测到加速成功。
 
         失败一律降级：记日志并返回 False，绝不抛异常。
         """
+        prev = None
         try:
-            self._apply_overrides(ak_exe, log_info, log_warning)
+            prev = self._apply_overrides(ak_exe, log_info, log_warning)
             if self._accel_started:
-                # 全局自动开关与流水线显式步骤可能同时启用；已加速时不重复触发协议。
-                self._info('AK 已加速鸣潮国际服，跳过重复启动')
-                return True
+                # 若本实例先前实际发起过启动，但 AK 进程已不在运行（外部退出/崩溃），则重新启动。
+                if not getattr(self, '_launch_triggered', False) or self._ak_processes():
+                    # 全局自动开关与流水线显式步骤可能同时启用；已加速时不重复触发协议。
+                    self._info('AK 已加速鸣潮国际服，跳过重复启动')
+                    return True
+                self._accel_started = False
             if not os.path.isfile(self.ak_exe):
                 self._warn('AK 加速器未找到：{}；跳过自动加速（请检查 AK 路径配置）'.format(
                     self.ak_exe))
                 return False
 
+            self._initial_log_path = self._latest_log()
             log_pos = self._log_size()
             url = ONEACCEL_PROTOCOL.format(gameid=GLOBAL_GAME_ID)
             self._info('启动 AK 一键加速：{}'.format(url))
@@ -130,16 +154,21 @@ class AKAccelerator:
             except Exception as error:
                 self._warn('AK 一键加速协议调用失败：{}；跳过自动加速'.format(error))
                 return False
+            self._launch_triggered = True
 
             # 轮询日志确认加速成功（只认本 gameid，避免误判其它游戏）
+            # 使用二进制字节偏移 log_pos 切片读取新增日志，避免 UTF-8 字符索引与字节偏移混算。
             deadline = time.time() + timeout
             success_text = '加速成功'
             id_text = 'gameid:{}'.format(GLOBAL_GAME_ID)
             while time.time() < deadline:
+                if callable(cancel_check) and cancel_check():
+                    self._warn('AK 加速等待被取消，任务继续')
+                    return False
                 pos = self._log_contains(success_text, log_pos)
                 if pos is not None:
-                    if self._log_contains(id_text, max(log_pos, pos - 2000)) is not None \
-                            or self._log_contains('gamename:鸣潮国际服', max(log_pos, pos - 2000)) is not None:
+                    if (self._log_contains(id_text, log_pos) is not None
+                            or self._log_contains('gamename:鸣潮国际服', log_pos) is not None):
                         self._info('AK 加速成功（鸣潮国际服 gameid={}）'.format(GLOBAL_GAME_ID))
                         self._accel_started = True
                         return True
@@ -151,6 +180,8 @@ class AKAccelerator:
         except Exception as error:
             self._warn('AK 自动加速异常：{}；任务继续'.format(error))
             return False
+        finally:
+            self._restore_overrides(prev)
 
     # --------------------------------------------------------------- stop
     def _find_ak_windows(self):
@@ -202,12 +233,26 @@ class AKAccelerator:
             self._warn('AK 窗口关闭流程异常：{}'.format(error))
             return False
 
+    @staticmethod
+    def _is_under_dir(exe_path, base_dir):
+        """严格目录归属校验（避免 startswith 误匹配同前缀目录或整个磁盘根目录）。"""
+        try:
+            norm_base = os.path.normcase(os.path.abspath(base_dir))
+            norm_exe = os.path.normcase(os.path.abspath(exe_path))
+            # 保护：若 base_dir 退化为磁盘根目录（如 D:\），只匹配精确的 AK.exe，绝不扫全盘
+            if os.path.dirname(norm_base) == norm_base:
+                return False
+            return os.path.commonpath([norm_base, norm_exe]) == norm_base
+        except ValueError:
+            return False
+
     def _ak_processes(self):
         """列出 AK 主进程及其加速辅助进程（同一安装目录下的 exe）。"""
         try:
             import psutil
 
-            ak_dir = os.path.normcase(os.path.dirname(os.path.abspath(self.ak_exe)))
+            ak_exe_norm = os.path.normcase(os.path.abspath(self.ak_exe))
+            ak_dir = os.path.dirname(ak_exe_norm)
             found = []
             for proc in psutil.process_iter(['pid', 'exe']):
                 try:
@@ -215,7 +260,7 @@ class AKAccelerator:
                     if not exe:
                         continue
                     norm = os.path.normcase(os.path.abspath(exe))
-                    if norm.startswith(ak_dir):
+                    if norm == ak_exe_norm or self._is_under_dir(norm, ak_dir):
                         found.append(proc)
                 except Exception:
                     continue
@@ -224,12 +269,12 @@ class AKAccelerator:
             return []
 
     def _wait_ak_exit(self, timeout=ACCEL_STOP_TIMEOUT):
-        deadline = time.time() + timeout
-        while time.time() < deadline:
-            if not self._find_ak_windows():
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            if not self._find_ak_windows() and not self._ak_processes():
                 return True
             time.sleep(0.5)
-        return not self._find_ak_windows()
+        return not self._find_ak_windows() and not self._ak_processes()
 
     def _force_kill_ak(self):
         """仅在优雅退出超时后兜底强杀 AK 进程，避免驱动残留。"""
@@ -257,8 +302,9 @@ class AKAccelerator:
 
         无论是否启动过加速都可安全调用；失败只记日志。
         """
+        prev = None
         try:
-            self._apply_overrides(ak_exe, log_info, log_warning)
+            prev = self._apply_overrides(ak_exe, log_info, log_warning)
             if not self._accel_started and not self._find_ak_windows():
                 # 没启动过加速、也没 AK 窗口，无需操作
                 return
@@ -272,6 +318,8 @@ class AKAccelerator:
         except Exception as error:
             self._warn('AK 停止流程异常：{}；任务继续'.format(error))
             self._accel_started = False
+        finally:
+            self._restore_overrides(prev)
 
 
 _accelerator = AKAccelerator()

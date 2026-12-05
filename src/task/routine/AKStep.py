@@ -46,7 +46,7 @@ def resolve_server(config_folder=None, plan_name=None, preferred=None):
     account = ''
     try:
         from src.schedule_runtime import current_account, scheduled_account
-        account = scheduled_account() or current_account() or ''
+        account = current_account() or scheduled_account() or ''
     except Exception:
         pass
     if not account and config_folder and plan_name:
@@ -112,16 +112,23 @@ def run_ak_step(entry_id, params=None, server=None, log_info=None,
         callbacks = {'log_info': info, 'log_warning': warning}
         if entry_id == AK_START:
             info('流水线步骤：启动 AK 加速器')
+            ctrl._launch_triggered = False
             started = bool(ctrl.start(ak_exe=path, **callbacks))
-            if started and ak_accel_patch is not None:
+            if (started or getattr(ctrl, '_launch_triggered', False)) and ak_accel_patch is not None:
                 # 让执行器在任务结束时兜底停止，避免用户只加了启动步骤时
                 # 加速器/计时一直留在后台。已停止的步骤会清掉这个标记。
-                ak_accel_patch._accel_owned = True
+                if hasattr(ak_accel_patch, 'set_owned'):
+                    ak_accel_patch.set_owned(True)
+                else:
+                    ak_accel_patch._accel_owned = True
             return started
         info('流水线步骤：停止 AK 加速器')
         ctrl.stop(ak_exe=path, **callbacks)
         if ak_accel_patch is not None:
-            ak_accel_patch._accel_owned = False
+            if hasattr(ak_accel_patch, 'set_owned'):
+                ak_accel_patch.set_owned(False)
+            else:
+                ak_accel_patch._accel_owned = False
         return True
     except Exception as error:
         warning('AK 步骤「{}」异常，任务继续：{}'.format(entry_id, error))

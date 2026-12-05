@@ -122,7 +122,9 @@ class CombatTimeoutTest(unittest.TestCase):
 
     def test_exit_cleanup_installed(self):
         main = Path('main.py').read_text(encoding='utf-8')
-        self.assertIn('from src.exit_cleanup import install as install_exit_cleanup', main)
+        bootstrap = Path('src/bootstrap.py').read_text(encoding='utf-8')
+        self.assertIn('from src.bootstrap import bootstrap', main)
+        self.assertIn('"src.exit_cleanup"', bootstrap)
         source = Path('src/exit_cleanup.py').read_text(encoding='utf-8')
         self.assertIn('app.aboutToQuit.connect(stop_all_manual_tasks)', source)
         # Exit cleanup must abort only the running task via the in-memory flag,
@@ -132,11 +134,10 @@ class CombatTimeoutTest(unittest.TestCase):
         self.assertNotIn('task.disable()', source)
 
     def test_install_defers_when_no_qapplication_yet(self):
-        """main.py calls install() before OK() creates QApplication.
+        """main.py runs bootstrap() before OK() creates QApplication.
 
-        install() must defer via init_app_config instead of silently returning
-        (the old bug: cleanup never registered, trigger tasks stayed enabled
-        at exit and the framework wrote config['_enabled']=False).
+        install() registers via Mon.hooks (with init_app_config fallback for older
+        framework builds) instead of silently returning when QApplication is None.
         """
         source = Path('src/exit_cleanup.py').read_text(encoding='utf-8')
         self.assertIn('from Mon.ui.qt.util import app as app_util', source)
@@ -148,9 +149,9 @@ class CombatTimeoutTest(unittest.TestCase):
         self.assertNotIn('patched._exit_cleanup_wrapped = True', source)
         # The deferred path must still hook aboutToQuit when the app is created.
         self.assertIn('_connect(qapp)', source)
-        # main.py must install before OK() so the wrapper is in place in time.
+        # main.py must run bootstrap() before OK() so hooks are in place in time.
         main = Path('main.py').read_text(encoding='utf-8')
-        self.assertLess(main.index('install_exit_cleanup()'), main.index('ok = OK(config)'))
+        self.assertLess(main.index('bootstrap('), main.index('ok = OK(config)'))
 
 
 if __name__ == "__main__":

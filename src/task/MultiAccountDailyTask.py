@@ -145,37 +145,49 @@ class MultiAccountDailyTask(WWOneTimeTask, BaseCombatTask):
             # Import lazily: the configured runner inherits the shared login helpers.
             from src.task.MultiAccountConfigTask import MultiAccountConfigTask
             return self.run_task_by_class(MultiAccountConfigTask)
+        from src.schedule_runtime import set_current_account
         WWOneTimeTask.run(self)
         self.done_set.clear()
         self.all_accounts.clear()
 
-        self.run_task_by_class(DailyTask)
-        self.ensure_main(time_out=100)
-        self._switch_to_login()
-        detected = self._detect_current_account_from_login()
-        self._mark_done(detected)
-
-        self.info_set('Completed', self.done_set)
-
-        while next_account := self._select_and_login_account():
-            self.info_set('Completed', self.done_set)
+        try:
             try:
                 self.run_task_by_class(DailyTask)
-                self._mark_done(next_account)
             except TaskDisabledException:
-                # 用户主动停止：尊重停止操作。
                 raise
             except Exception as error:
-                # 单账号日常失败不中断队列：记录后回到登录页继续下一个。
-                self.log_error(self.tr('Daily task failed for {account}: {error}; continuing.').format(
-                    account=next_account, error=error))
-                self.info_set('Failed', (self.info.get('Failed') or []) + [next_account])
-            try:
-                self.ensure_main(time_out=100)
-                self._switch_to_login()
-            except Exception as cleanup_error:
-                self.log_warning(self.tr('Failed to return to login screen after account failure: {error}').format(error=cleanup_error))
-                break
+                self.log_error(self.tr('Daily task failed for initial account: {error}; continuing.').format(
+                    error=error))
+            self.ensure_main(time_out=100)
+            self._switch_to_login()
+            detected = self._detect_current_account_from_login()
+            self._mark_done(detected)
+
+            self.info_set('Completed', self.done_set)
+
+            while next_account := self._select_and_login_account():
+                set_current_account(next_account)
+                self.info_set('Completed', self.done_set)
+                try:
+                    self.run_task_by_class(DailyTask)
+                except TaskDisabledException:
+                    # 用户主动停止：尊重停止操作。
+                    raise
+                except Exception as error:
+                    # 单账号日常失败不中断队列：记录后标记已尝试并回到登录页继续下一个，防止无限重选同一失败账号。
+                    self.log_error(self.tr('Daily task failed for {account}: {error}; continuing.').format(
+                        account=next_account, error=error))
+                    self.info_set('Failed', (self.info.get('Failed') or []) + [next_account])
+                finally:
+                    self._mark_done(next_account)
+                try:
+                    self.ensure_main(time_out=100)
+                    self._switch_to_login()
+                except Exception as cleanup_error:
+                    self.log_warning(self.tr('Failed to return to login screen after account failure: {error}').format(error=cleanup_error))
+                    break
+        finally:
+            set_current_account(None)
 
     def configure_accounts(self):
         # Config button callbacks run on the Qt thread; game work stays in run().

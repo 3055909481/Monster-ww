@@ -1,4 +1,5 @@
 import re
+import time
 
 
 from Mon import Logger, run_task
@@ -38,11 +39,17 @@ class GardenTask(WWOneTimeTask, BaseWWTask):
             self.log_info(self.tr('Garden task completed; limit reached'), notify=True)
             return
         self.click(0.246, 0.486, after_sleep=1)
+        last_activity = time.monotonic()
+        overall_deadline = last_activity + 1800  # 最多运行 30 分钟，防止异常界面永久死循环
         while True:
+            now = time.monotonic()
+            if now > overall_deadline:
+                raise RuntimeError(self.tr('Garden task timed out after 30 minutes'))
             self.sleep(0.1)
             target = self.find_best_garden_feature()
             self.sleep(0.2)
             if target:
+                last_activity = time.monotonic()
                 self.info_set("current task", target.name)
                 if target.name == 'garden_get_skip':
                     self.sleep(1)
@@ -69,6 +76,7 @@ class GardenTask(WWOneTimeTask, BaseWWTask):
                 garden_restart = self.find_one('a_garden_restart')
                 garden_back = self.find_one('a_garden_back')
                 if garden_restart and garden_back:
+                    last_activity = time.monotonic()
                     # 避免因点击太快，导致[挑战失败]页面中点击[返回主页]失败
                     self.sleep(2)
                     texts = self.ocr(0.373, 0.346, 0.859, 0.615)
@@ -83,6 +91,12 @@ class GardenTask(WWOneTimeTask, BaseWWTask):
                         break
                     else:
                         self.click(garden_restart, after_sleep=1)
+                else:
+                    if time.monotonic() - last_activity > 90:
+                        if hasattr(self, '_handle_disconnect_popup') and self._handle_disconnect_popup():
+                            last_activity = time.monotonic()
+                            continue
+                        raise RuntimeError(self.tr('Garden task stalled with no recognizable UI for 90s'))
                 self.sleep(0.2)
         self.log_info(self.tr('Garden task completed; limit reached'), notify=True)
 
@@ -94,9 +108,9 @@ class GardenTask(WWOneTimeTask, BaseWWTask):
         self.click(0.927, 0.893, after_sleep=2)
 
     def is_weekly_garden_completed(self):
-        current = self.ocr(0.102, 0.793, 0.284, 0.956, match=self.GARDEN_TARGET_POINTS)
+        current = self.ocr(0.102, 0.793, 0.284, 0.956)
         self.log_info(self.tr('Garden current: {current}').format(current=current))
-        return bool(current)
+        return self.is_garden_done(current)
 
     def is_garden_done(self, texts):
         text = " ".join(str(getattr(box, "name", box)) for box in texts)

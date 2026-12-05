@@ -13,7 +13,9 @@ Cython 编译后的类；任何异常都降级为框架原行为。
 """
 
 import logging
+import math
 import os
+import threading
 import time
 from datetime import datetime
 
@@ -22,6 +24,10 @@ logger = logging.getLogger(__name__)
 _INSTALLED = False
 _ORIGINALS = {}
 _PATCHED = {}
+_DIAG_LOCK = threading.Lock()
+_MAX_DIAG_SCREENSHOTS = 50
+# 释放类事件绝不因失焦拦截，避免系统级卡键或阻断退出清理
+_RELEASE_ACTIONS = frozenset({'send_key_up', 'mouse_up'})
 
 # 输入与画面的对应关系：只在「刚发过输入」的窗口内判断画面是否卡住。
 _RECENT_INPUT_SECONDS = 2.0
@@ -34,7 +40,7 @@ _INPUT_STATE = {
     'held_buttons': set(),
     'signature': None,
     'unchanged_since': 0.0,
-    'last_recovery': 0.0,
+    'last_recovery': -math.inf,
 }
 
 
@@ -84,16 +90,32 @@ def _foreground_description():
         return 'unavailable ({})'.format(error)
 
 
-_last_shot_time = 0
+_last_shot_time = -math.inf
+
+
+def _prune_old_screenshots(folder, max_files=_MAX_DIAG_SCREENSHOTS):
+    try:
+        entries = sorted(
+            (os.path.join(folder, f) for f in os.listdir(folder) if f.endswith('.png')),
+            key=os.path.getmtime,
+        )
+        for stale in entries[:-max_files]:
+            try:
+                os.remove(stale)
+            except OSError:
+                pass
+    except OSError:
+        pass
 
 
 def _save_desktop_screenshot(tag):
-    """节流保存桌面截图，返回路径供诊断日志引用；失败静默。"""
+    """节流保存桌面截图，返回路径供诊断日志引用；失败静默并限制最多保留 50 张。"""
     global _last_shot_time
     now = time.monotonic()
-    if now - _last_shot_time < 30:
-        return None
-    _last_shot_time = now
+    with _DIAG_LOCK:
+        if now - _last_shot_time < 30:
+            return None
+        _last_shot_time = now
     try:
         from PIL import ImageGrab
 
@@ -102,6 +124,7 @@ def _save_desktop_screenshot(tag):
         stamp = datetime.now().strftime('%Y%m%d_%H%M%S')
         path = os.path.join(folder, '{}_{}.png'.format(tag, stamp))
         ImageGrab.grab().save(path)
+        _prune_old_screenshots(folder)
         logger.info('diagnostic desktop screenshot saved: %s tag=%s', path, tag)
         return path
     except Exception as error:
@@ -109,51 +132,76 @@ def _save_desktop_screenshot(tag):
         return None
 
 
-_last_log_time = 0
+_last_log_time = -math.inf
 
 
 def _log_focus_recovery(action, window, foreground, recovered):
     global _last_log_time
     now = time.monotonic()
-    if now - _last_log_time < 5 and not recovered:
-        return
-    _last_log_time = now
-    message = ('interaction diagnostic: %s %s after restoring game foreground; '
-               'game=%s foreground=%s') if recovered else (
-               'interaction diagnostic: %s skipped, game is NOT foreground; '
-               'game=%s foreground=%s')
-    logger.warning(message.format(action, '' if recovered else '', window, foreground))
+    with _DIAG_LOCK:
+        if now - _last_log_time < 5 and not recovered:
+            return
+        _last_log_time = now
+    if recovered:
+        logger.warning(
+            'interaction diagnostic: %s resumed after restoring game foreground; '
+            'game=%s foreground=%s',
+            action, window, foreground,
+        )
+    else:
+        logger.warning(
+            'interaction diagnostic: %s skipped, game is NOT foreground; '
+            'game=%s foreground=%s',
+            action, window, foreground,
+        )
 
 
 def _action_key(action, args, kwargs):
     if action.startswith('send_key'):
         return args[0] if args else kwargs.get('key')
-    if action in ('mouse_down', 'mouse_up'):
+    if action == 'mouse_down':
         return kwargs.get('key', args[3] if len(args) > 3 else 'left')
+    if action == 'mouse_up':
+        return kwargs.get('key', args[0] if args else 'left')
     return None
 
 
 def _note_input(self, action, args, kwargs):
     """记录输入时刻与按住的按键，供画面卡住判定/残留释放使用。"""
-    _INPUT_STATE['instance'] = self
-    _INPUT_STATE['last_input'] = time.monotonic()
     key = _action_key(action, args, kwargs)
-    if key is None:
-        return
-    name = str(key)
-    if action == 'send_key_down':
-        _INPUT_STATE['held_keys'].add(name)
-    elif action == 'send_key_up':
-        _INPUT_STATE['held_keys'].discard(name)
-    elif action == 'mouse_down':
-        _INPUT_STATE['held_buttons'].add(name)
-    elif action == 'mouse_up':
-        _INPUT_STATE['held_buttons'].discard(name)
+    with _DIAG_LOCK:
+        _INPUT_STATE['instance'] = self
+        _INPUT_STATE['last_input'] = time.monotonic()
+        if key is None:
+            return
+        name = str(key)
+        if action == 'send_key_down':
+            _INPUT_STATE['held_keys'].add(name)
+        elif action == 'send_key_up':
+            _INPUT_STATE['held_keys'].discard(name)
+        elif action == 'mouse_down':
+            _INPUT_STATE['held_buttons'].add(name)
+        elif action == 'mouse_up':
+            _INPUT_STATE['held_buttons'].discard(name)
+
+
+def _call_release_unblocked(original, instance, *args, **kwargs):
+    """释放按键/鼠标时临时绕过 PynputInteraction.clickable() 门控，防止失焦后 OS 键位永久卡死。"""
+    had_attr = hasattr(instance, 'check_clickable')
+    prev = getattr(instance, 'check_clickable', True)
+    try:
+        if had_attr:
+            instance.check_clickable = False
+        return original(instance, *args, **kwargs)
+    finally:
+        if had_attr:
+            instance.check_clickable = prev
 
 
 def release_all_inputs():
     """释放补丁记录到的残留按键/鼠标；失败静默，返回是否释放过。"""
-    instance = _INPUT_STATE.get('instance')
+    with _DIAG_LOCK:
+        instance = _INPUT_STATE.get('instance')
     if instance is None:
         return False
     released = False
@@ -162,13 +210,16 @@ def release_all_inputs():
         original = _ORIGINALS.get(name)
         if original is None:
             continue
-        for key in list(keys):
+        with _DIAG_LOCK:
+            snapshot = list(keys)
+        for key in snapshot:
             try:
-                original(instance, key)
+                _call_release_unblocked(original, instance, key)
                 released = True
             except Exception as error:
                 logger.debug('release %s %s failed: %s', name, key, error)
-        keys.clear()
+        with _DIAG_LOCK:
+            keys.clear()
     if released:
         logger.info('input diagnostic: released stale held inputs')
     return released
@@ -176,6 +227,13 @@ def release_all_inputs():
 
 def _make_interaction_wrapper(original, action):
     def wrapper(self, *args, **kwargs):
+        if action in _RELEASE_ACTIONS:
+            result = _call_release_unblocked(original, self, *args, **kwargs)
+            try:
+                _note_input(self, action, args, kwargs)
+            except Exception:
+                pass
+            return result
         window = getattr(self, 'hwnd_window', None)
         try:
             if window is not None and not self.clickable():
@@ -210,7 +268,7 @@ def _make_interaction_wrapper(original, action):
 
 
 _capture_state = {'consecutive': 0, 'first_empty': 0.0,
-                  'last_log': 0.0, 'last_shot': 0.0}
+                  'last_log': -math.inf, 'last_shot': -math.inf}
 
 
 def _recover_from_stall(self, reason):
@@ -249,54 +307,79 @@ def _recover_from_stall(self, reason):
 def _observe_frame(self, frame):
     """输入后画面长时间完全不变时，判定为旧帧/捕获卡死并自愈。"""
     now = time.monotonic()
-    if now - _INPUT_STATE['last_input'] > _RECENT_INPUT_SECONDS:
-        _INPUT_STATE['signature'] = None
-        _INPUT_STATE['unchanged_since'] = 0.0
+    with _DIAG_LOCK:
+        last_input = _INPUT_STATE['last_input']
+    if now - last_input > _RECENT_INPUT_SECONDS:
+        with _DIAG_LOCK:
+            _INPUT_STATE['signature'] = None
+            _INPUT_STATE['unchanged_since'] = 0.0
         return
     try:
+        sample = frame[::40, ::40]
+        # 跳过纯黑/黑屏加载过渡帧，防止加载读条期间反复拆建 WGC 捕获。
+        if hasattr(sample, 'mean') and float(sample.mean()) < 5.0:
+            with _DIAG_LOCK:
+                _INPUT_STATE['signature'] = None
+                _INPUT_STATE['unchanged_since'] = 0.0
+            return
         signature = hash(frame[::40, ::40].tobytes())
     except Exception:
         return
-    if signature != _INPUT_STATE['signature']:
-        _INPUT_STATE['signature'] = signature
-        _INPUT_STATE['unchanged_since'] = now
-        return
-    if not _INPUT_STATE['unchanged_since']:
-        _INPUT_STATE['unchanged_since'] = now
-    elif now - _INPUT_STATE['unchanged_since'] > _STALE_FRAME_SECONDS:
-        _recover_from_stall(self, 'frame unchanged %.1fs after input' % (
-            now - _INPUT_STATE['unchanged_since']))
+    trigger_elapsed = None
+    with _DIAG_LOCK:
+        if signature != _INPUT_STATE['signature']:
+            _INPUT_STATE['signature'] = signature
+            _INPUT_STATE['unchanged_since'] = now
+            return
+        if not _INPUT_STATE['unchanged_since']:
+            _INPUT_STATE['unchanged_since'] = now
+        elif now - _INPUT_STATE['unchanged_since'] > _STALE_FRAME_SECONDS:
+            trigger_elapsed = now - _INPUT_STATE['unchanged_since']
+    if trigger_elapsed is not None:
+        _recover_from_stall(self, 'frame unchanged %.1fs after input' % trigger_elapsed)
 
 
 def _patched_get_frame(self, busy_wait=0):
     frame = _ORIGINALS['get_frame'](self, busy_wait)
     if frame is None:
-        _capture_state['consecutive'] += 1
         now = time.monotonic()
-        if _capture_state['consecutive'] == 1:
-            _capture_state['first_empty'] = now
-        if now - _capture_state['last_log'] >= 15:
-            _capture_state['last_log'] = now
+        should_log = False
+        should_shot = False
+        with _DIAG_LOCK:
+            _capture_state['consecutive'] += 1
+            if _capture_state['consecutive'] == 1:
+                _capture_state['first_empty'] = now
+            consecutive = _capture_state['consecutive']
+            elapsed = now - _capture_state['first_empty']
+            if now - _capture_state['last_log'] >= 15:
+                _capture_state['last_log'] = now
+                should_log = True
+                if now - _capture_state['last_shot'] >= 60:
+                    _capture_state['last_shot'] = now
+                    should_shot = True
+        if should_log:
             window = getattr(self, 'hwnd_window', None)
             logger.warning(
                 'capture diagnostic: %d consecutive empty frames for %.1fs, '
                 'method=%s busy_wait=%s target=%s foreground=%s',
-                _capture_state['consecutive'], now - _capture_state['first_empty'],
+                consecutive, elapsed,
                 type(self).__name__, busy_wait,
                 _window_description(window), _foreground_description())
-            if now - _capture_state['last_shot'] >= 60:
-                _capture_state['last_shot'] = now
+            if should_shot:
                 shot = _save_desktop_screenshot('no_frame')
                 if shot:
                     logger.info('capture diagnostic screenshot: %s', shot)
         return None
-    if _capture_state['consecutive']:
+    with _DIAG_LOCK:
+        prev_consecutive = _capture_state['consecutive']
+        prev_first = _capture_state['first_empty']
+        _capture_state['consecutive'] = 0
+        _capture_state['first_empty'] = 0.0
+    if prev_consecutive:
         logger.info('capture diagnostic: frames resumed after %d empty attempts (%.1fs), method=%s',
-                    _capture_state['consecutive'],
-                    time.monotonic() - _capture_state['first_empty'],
+                    prev_consecutive,
+                    max(0.0, time.monotonic() - prev_first),
                     type(self).__name__)
-    _capture_state['consecutive'] = 0
-    _capture_state['first_empty'] = 0.0
     try:
         _observe_frame(self, frame)
     except Exception as error:

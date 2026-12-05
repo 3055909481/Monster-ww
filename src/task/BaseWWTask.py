@@ -21,7 +21,10 @@ from src.task import BossBook
 logger = Logger.get_logger(__name__)
 number_re = re.compile(r'(\d+)')
 stamina_re = re.compile(r'(\d+)/(\d+)')
-LOGIN_TEXTS = ["登录", re.compile('Log|点击连接|Click to Connect', re.IGNORECASE), '登入']
+LOGIN_TEXTS = ["登录", re.compile(r'\bLog\s*In\b|\bLogin\b|点击连接|點擊連接|Click to Connect', re.IGNORECASE), '登入']
+_LOGIN_STATUS_TEXT_RE = re.compile(r'登[录錄]状[态態]', re.IGNORECASE)
+_DISCONNECT_POPUP_TEXT_RE = re.compile(r'重新连[接線]|重新連[接線]|连[接線]超时|連[接線]超時|重新登[录錄]|服务器数据已更新|伺服器資料已更新|Connection timed out|Reconnect', re.IGNORECASE)
+_DISCONNECT_CONFIRM_TEXTS = ["确认", "確認", "重新连接", "重新連線", "确定", "確定", "Confirm", "Reconnect"]
 LOGIN_CLICK_SETTLE_TIME = 4  # seconds; keep below AutoLoginTask trigger_interval (5) so triggers don't overlap
 # 云游戏网页弹窗, 如「云服务错误：1020」长时间无操作断开连接。
 # 1020 弹窗按钮是"退出游戏", 4012 只有"确定"; 两者都会回到云游戏首页。
@@ -144,11 +147,21 @@ class BaseWWTask(BaseTask):
     def ocr(self, *args, **kwargs):
         """OCR 包一层诊断：无效帧记录日志/截图，并识别资源校验失败弹窗。"""
         frame = kwargs.get('frame')
+        # 判断本次调用是否为局部裁剪 OCR（如战斗 CD 栏、体力数字）：局部 OCR 只复用
+        # 已返回的 texts 匹配弹窗，绝不每 2s 同步补跑全屏 OCR 拖慢战斗。
+        is_cropped = bool(
+            args
+            or kwargs.get('box') is not None
+            or any(kwargs.get(k) not in (None, 0, 1) for k in ('x', 'y', 'to_x', 'to_y'))
+        )
         result = super().ocr(*args, **kwargs)
         try:
             self._diagnose_ocr_frame(frame, result)
+            self._last_ocr_was_cropped = is_cropped
             self._check_resource_verify_failure(result, frame=frame)
         except Exception as error:
+            if type(error).__name__ in ('TaskDisabledException', 'FinishedException'):
+                raise
             logger.debug(f'ocr diagnostics failed: {error}')
         return result
 
@@ -229,7 +242,7 @@ class BaseWWTask(BaseTask):
     def set_check_monthly_card(self, next_day=False):
         if self.monthly_card_config.get('Check Monthly Card'):
             now = datetime.now()
-            hour = self.monthly_card_config.get('Monthly Card Time')
+            hour = int(self.monthly_card_config.get('Monthly Card Time') or 4) % 24
             # Calculate the next 4 o'clock in the morning
             next_four_am = now.replace(hour=hour, minute=0, second=0, microsecond=0)
             if now >= next_four_am or next_day:
@@ -553,13 +566,13 @@ class BaseWWTask(BaseTask):
     def in_realm(self):
         return not bool(getattr(self, 'treat_as_not_in_realm', False)) and self.find_one('illusive_realm_exit',
                                                                                          threshold=0.7,
-                                                                                         frame_processor=convert_bw) and self.in_team() and not self.find_one(
+                                                                                         frame_processor=convert_bw) and self.in_team()[0] and not self.find_one(
             'world_earth_icon', threshold=0.55,
             frame_processor=convert_bw)
 
     def in_world(self):
         return self.find_one('world_earth_icon', threshold=0.55,
-                             frame_processor=convert_bw) and self.in_team() and not self.find_one('illusive_realm_exit',
+                             frame_processor=convert_bw) and self.in_team()[0] and not self.find_one('illusive_realm_exit',
                                                                                                   threshold=0.7,
                                                                                                   frame_processor=convert_bw)
 
@@ -589,18 +602,30 @@ class BaseWWTask(BaseTask):
         boxes = self.wait_ocr(0.49, 0.0, 0.92, 0.10, raise_if_not_found=False,
                               match=[number_re, stamina_re])
         if not boxes:
-            self.screenshot('stamina_error')
+            self._screenshot_stamina_error_throttled()
             return -1, -1, -1
-        current = 0
+        current = -1
         back_up = 0
         for box in boxes:
             if match := stamina_re.search(box.name):
                 current = int(match.group(1))
             elif match := number_re.search(box.name):
                 back_up = int(match.group(1))
+        if current < 0:
+            # 仅读到零散数字（如延迟/FPS/备用结晶）而未读到「当前/240」时视为失败，
+            # 绝不能退回 current=0 误判体力耗尽或触发 90 分钟空等。
+            self._screenshot_stamina_error_throttled()
+            return -1, -1, -1
         self.info_set('current_stamina', current)
         self.info_set('back_up_stamina', back_up)
         return current, back_up, current + back_up
+
+    def _screenshot_stamina_error_throttled(self):
+        now = time.monotonic()
+        last = getattr(self, '_last_stamina_error_shot', -math.inf)
+        if now - last >= 30:
+            self._last_stamina_error_shot = now
+            self.screenshot('stamina_error')
 
     # 自然恢复上限 240 点/天 => 1440/240 = 6 分钟/点。等待估算与账本口径一致；
     # 之前按 4 分钟/点(240s)算会让超时系统性偏短 1/3，攒不够就放弃。
@@ -655,16 +680,35 @@ class BaseWWTask(BaseTask):
                 return False
 
         # +300s 余量: gap 点恢复恰好需要 gap*360 秒, 不留余量会在差 1 点时
-        # 因 OCR 轮询开销必然超时。
+        # 因 OCR 轮询开销必然超时。记录等待开始时间，跨凌晨 4 点时不挤占次日额度。
+        start_now = datetime.now()
         time_out = min(max(gap * self.STAMINA_RECOVER_SECONDS + 300, 60), self.STAMINA_WAIT_HARD_CAP)
         self.log_info(self.tr('Stamina short by {gap}; waiting up to {minutes:.0f} min for recovery.').format(
             gap=gap, minutes=time_out / 60))
+
+        def _poll_recover_if_needed():
+            # 长时间等体力期间：避免紧密轮询刷屏，同时处理月卡/云游戏断线/网络重连弹窗。
+            try:
+                if hasattr(self, 'handle_monthly_card'):
+                    self.handle_monthly_card()
+                if hasattr(self, 'handle_cloud_disconnect'):
+                    self.handle_cloud_disconnect()
+                if hasattr(self, '_handle_disconnect_popup'):
+                    self._handle_disconnect_popup()
+            except Exception as err:
+                if type(err).__name__ in ('TaskDisabledException', 'FinishedException'):
+                    raise
+            sleep_fn = getattr(self, 'sleep', None)
+            if callable(sleep_fn):
+                sleep_fn(15)
+
         result = self.wait_until(
             lambda: self._read_stamina_reliable()[0] >= need,
-            time_out=time_out, settle_time=0, raise_if_not_found=False)
+            time_out=time_out, settle_time=0, raise_if_not_found=False,
+            post_action=_poll_recover_if_needed)
         if result:
             if ledger is not None:
-                ledger.add(gap, account=account)
+                ledger.add(gap, now=start_now, account=account)
             self.log_info(self.tr('Stamina recovered; continue.'))
         else:
             # Credit only what actually recovered so a timeout cannot burn the
@@ -672,9 +716,24 @@ class BaseWWTask(BaseTask):
             after, _, _ = self._read_stamina_reliable()
             actual = max(0, int(after - current)) if after > 0 else 0
             if ledger is not None and actual:
-                ledger.add(actual, account=account)
+                ledger.add(actual, now=start_now, account=account)
             self.log_info(self.tr('Timed out waiting for stamina; continue with remaining steps.'))
         return bool(result)
+
+    def _handle_disconnect_popup(self):
+        """等待体力/长任务期间处理 PC 端网络断线/重连弹窗，防止长时间卡死。"""
+        if not hasattr(self, 'ocr') or not hasattr(self, 'box_of_screen'):
+            return False
+        texts = self.ocr(box=self.box_of_screen(0.2, 0.25, 0.8, 0.75, hcenter=True, vcenter=True),
+                         log=getattr(self, 'debug', False))
+        if not texts or not self.find_boxes(texts, match=_DISCONNECT_POPUP_TEXT_RE):
+            return False
+        btn = self.find_boxes(texts, match=_DISCONNECT_CONFIRM_TEXTS)
+        if btn:
+            self.log_info(self.tr('Network disconnect popup detected; clicking reconnect'))
+            self.click(btn[0], after_sleep=3)
+            return True
+        return False
 
     def _stamina_wait_ledger(self):
         """Best-effort (ledger, account key); (None, '') when unavailable."""
@@ -782,7 +841,9 @@ class BaseWWTask(BaseTask):
         默认 False 保持原行为，不影响日常体力模式与不限次数场景。
         """
         self.sleep(1)
-        current, back_up, total = self.get_stamina()
+        current, back_up, total = self._read_stamina_reliable()
+        if current < 0:
+            current, back_up, total = 0, 0, 0
         if not force_single and current >= once * 2:
             used = once * 2
             use_double = True
@@ -806,18 +867,20 @@ class BaseWWTask(BaseTask):
             self.back(after_sleep=1)
             self.click(btn, after_sleep=1)
 
-        # 只看当前自然体力，不算备用结晶。can_continue 用「扣掉本次消耗后的
-        # 自然体力」判断：119 体力单倍刷 60 后剩 59 < 60，返回 False 让外层
-        # 走等待分支（缺口 1 很小 → 等恢复后补刷一次），而不是直接重新挑战。
+        # 非日常/不限次数模式只看当前自然体力，不算备用结晶（便于外层触发小缺口等待恢复）；
+        # 日常任务（must_use > 0）允许消耗备用结晶完成剩余额度。
         remaining = current - used
+        remaining_total = total - used
         is_daily = must_use > 0  # must_use=0 表示次数不限/非日常，并非额度已用完
         must_use -= used
-        if remaining < once:
-            logger.info(f"current stamina: {remaining} not enough to continue")
-            can_continue = False
-        elif is_daily and must_use <= 0:
+        if is_daily and must_use <= 0:
             can_continue = False
             logger.info(f"current stamina: {remaining} must_use completed, stop")
+        elif is_daily and remaining_total >= once:
+            can_continue = True
+        elif remaining < once:
+            logger.info(f"current stamina: {remaining} not enough to continue")
+            can_continue = False
         else:
             can_continue = True
         # 每日执行统计：旁路累计真实体力消耗，失败静默降级，绝不影响战斗。
@@ -1044,6 +1107,28 @@ class BaseWWTask(BaseTask):
     def sleep(self, timeout):
         return super().sleep(timeout - self.check_for_monthly_card())
 
+    def sleep_unattended(self, seconds):
+        """不受游戏窗口前台/截图状态阻塞的可中断墙钟等待。
+
+        客户端已关闭、正在重启/修复或尚未启动时（尤其是 Pynput/PyDirect 模式），
+        ``TaskExecutor.sleep()`` 会因 ``should_capture() == False`` 永久挂起；
+        本方法按墙钟计时，同时响应 ``exit_event`` 与 ``task.enabled`` 取消。
+        """
+        from Mon.task.exceptions import FinishedException, TaskDisabledException
+        deadline = time.monotonic() + max(0.0, float(seconds or 0.0))
+        executor = getattr(self, 'executor', None)
+        while True:
+            if executor is not None:
+                exit_event = getattr(executor, 'exit_event', None)
+                if exit_event is not None and exit_event.is_set() is True:
+                    raise FinishedException()
+            if getattr(self, 'running', False) is True and getattr(self, 'enabled', True) is False:
+                raise TaskDisabledException()
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                return
+            time.sleep(min(0.25, remaining))
+
     def wait_in_team_and_world(self, time_out=10, raise_if_not_found=True, esc=False):
         success = self.wait_until(self.in_team_and_world, time_out=time_out, raise_if_not_found=raise_if_not_found,
                                   post_action=lambda: self.back(after_sleep=2) if esc else None)
@@ -1054,7 +1139,19 @@ class BaseWWTask(BaseTask):
     def esc_world_confirm(self, send_esc=True):
         if send_esc:
             self.send_key('esc', after_sleep=1)
-        self.click_dialog_right_button()
+        # 兼容常规确认按钮与副本退出界面的 gray_confirm_exit_button（后者需要 relative_x=-1）。
+        confirm = self.wait_feature([
+            Labels.confirm_btn_hcenter_vcenter,
+            Labels.confirm_btn_highlight_hcenter_vcenter,
+            'gray_confirm_exit_button',
+        ], threshold=0.7, time_out=3, raise_if_not_found=False)
+        if confirm:
+            if getattr(confirm, 'name', None) == 'gray_confirm_exit_button':
+                self.click(confirm, relative_x=-1, after_sleep=2)
+            else:
+                self.click(confirm, after_sleep=2)
+        else:
+            self.click_dialog_right_button()
         self.wait_in_team_and_world(time_out=120)
 
     def click_dialog_right_button(self):
@@ -1090,11 +1187,14 @@ class BaseWWTask(BaseTask):
             time_out = 600
         if not self.wait_until(lambda: self.is_main(esc=esc), time_out=time_out, raise_if_not_found=False):
             if not self.logged_in and self.login_screen_visible:
-                # 确实卡在登录页: 让定时批量任务退出, 抛 CannotFindException 走失败路径,
-                # 而不是通用异常被恢复循环接住后无限重试(任务卡住不动)。
+                # 确实卡在登录页: 单账号定时任务触发退出；多账号编排器不提前杀应用，
+                # 交由外层跳过当前账号后继续执行后续账号。
                 try:
                     active_task = self.executor.current_task
-                    if active_task is not None and getattr(active_task, 'exit_after_task', False):
+                    is_batch = type(active_task).__name__ in (
+                        'CustomFlowTask', 'MultiAccountDailyTask', 'MultiAccountConfigTask',
+                    )
+                    if active_task is not None and not is_batch and getattr(active_task, 'exit_after_task', False):
                         from Mon.core.events import communicate
                         # 先让执行器记录失败与截图, 再退出。
                         self.executor.submit(communicate.quit.emit, name='quit after login timeout')
@@ -1117,6 +1217,18 @@ class BaseWWTask(BaseTask):
             return False
         if self.handle_cloud_disconnect():
             return self.in_team_and_world()
+        if self._handle_disconnect_popup():
+            return False
+        # 战斗外（跑图/过场/延迟伤害）弹出复活确认框时优先走复活恢复，避免盲按 ESC 卡死。
+        if self.find_one('revive_confirm_hcenter_vcenter', threshold=0.8):
+            from src.task.AutoCombatTask import AutoCombatTask
+            if not isinstance(self, AutoCombatTask) and hasattr(self, 'revive_action'):
+                self.log_info(self.tr('Revive popup detected outside combat; running revive recovery'))
+                if self.revive_action():
+                    return self.in_team_and_world()
+            elif hasattr(self, 'close_revive_popup'):
+                self.close_revive_popup()
+            return False
         if esc:
             self.log_debug('main esc')
             self.back(after_sleep=2)
@@ -1143,33 +1255,35 @@ class BaseWWTask(BaseTask):
         self.wait_until(self.wait_login, time_out=CLOUD_RELOGIN_TIMEOUT, raise_if_not_found=True, settle_time=1)
         return True
 
-    # 游戏启动时的热更新弹窗：「更新完成，游戏即将重启。」
-    _GAME_UPDATE_RESTART_TEXT = [re.compile("游戏即将重启"), re.compile('遊戲即將重啟')]
+    # 游戏启动时的热更新弹窗：「更新完成，游戏即将重启。」（保持 2 个正则项兼容测试）
+    _GAME_UPDATE_RESTART_TEXT = [
+        re.compile(r'游戏即将重启|请重新启动游戏|game will restart|restart the game', re.IGNORECASE),
+        re.compile(r'遊戲即將重啟|請重新啟動遊戲'),
+    ]
 
     def _game_client_process_names(self):
-        """PC 客户端进程名（游戏本体 + 启动器），用于避免重复拉起游戏。"""
+        """PC 客户端游戏本体进程名（排除常驻后台的启动器，避免干扰退出/重启判定）。"""
         device_manager = getattr(og, 'device_manager', None)
         device = device_manager.get_preferred_device() if device_manager else None
         if not device or device.get('device') != 'windows':
             return set()
 
+        launcher_names = {'wuthering waves.exe', 'launcher.exe'}
         names = set()
         exe_values = device.get('exe') or []
         if isinstance(exe_values, str):
             exe_values = [exe_values]
         for exe in exe_values:
             if exe:
-                names.add(os.path.basename(str(exe)).lower())
+                base = os.path.basename(str(exe)).lower()
+                if base not in launcher_names:
+                    names.add(base)
         config = getattr(device_manager, 'config', {}) or {}
         full_path = device.get('full_path') or config.get('pc_full_path')
         if full_path:
-            names.add(os.path.basename(str(full_path)).lower())
-        try:
-            launcher_path = device_manager.get_exe_path(device)
-            if launcher_path and '://' not in launcher_path:
-                names.add(os.path.basename(str(launcher_path)).lower())
-        except Exception as error:
-            logger.debug(f'game launcher path check failed: {error}')
+            base = os.path.basename(str(full_path)).lower()
+            if base not in launcher_names:
+                names.add(base)
         return names
 
     def _game_client_process_running(self):
@@ -1212,29 +1326,33 @@ class BaseWWTask(BaseTask):
                                         time_out=GAME_UPDATE_RESTART_TIMEOUT,
                                         poll_interval=GAME_UPDATE_RESTART_POLL_INTERVAL):
         """等待更新弹窗触发的自动重启，返回 True 表示不应再手动启动游戏。"""
+        from src.bootstrap import suppress_auto_exit
         device_manager = getattr(og, 'device_manager', None)
         device = device_manager.get_preferred_device() if device_manager else None
         if not device or device.get('device') != 'windows':
             return False
 
+        sleep_fn = getattr(self, 'sleep_unattended', self.sleep)
         initial_hwnd = device.get('real_hwnd')
         saw_disconnect = False
         deadline = time.monotonic() + time_out
-        while time.monotonic() < deadline:
-            try:
-                device_manager.do_refresh(True)
-            except Exception as error:
-                logger.debug(f'refresh during game update restart failed: {error}')
-            if not self._game_window_connected():
-                saw_disconnect = True
-            else:
-                current = device_manager.get_preferred_device() or {}
-                restarted = (saw_disconnect
-                             or bool(initial_hwnd and current.get('real_hwnd') != initial_hwnd))
-                if restarted:
-                    self.log_info(self.tr('Game restarted after update; skipping duplicate launch'))
-                    return True
-            self.sleep(poll_interval)
+        with suppress_auto_exit():
+            while time.monotonic() < deadline:
+                try:
+                    device_manager.do_refresh(True)
+                except Exception as error:
+                    logger.debug(f'refresh during game update restart failed: {error}')
+                if not self._game_window_connected():
+                    saw_disconnect = True
+                else:
+                    current = device_manager.get_preferred_device() or {}
+                    restarted = (saw_disconnect
+                                 or bool(initial_hwnd and current.get('real_hwnd') != initial_hwnd))
+                    if restarted:
+                        self._update_restart_pending = False
+                        self.log_info(self.tr('Game restarted after update; skipping duplicate launch'))
+                        return True
+                sleep_fn(poll_interval)
 
         # 窗口还没回来但游戏进程仍在，也是自动重启还没结束；此时再启动只会
         # 多出一份进程。交给调用方继续等登录界面，而不是兜底 launch。
@@ -1249,17 +1367,21 @@ class BaseWWTask(BaseTask):
 
         返回 True 表示当前确实处于该弹窗（调用方应返回 False 继续等登录）。
         `_update_restart_pending` 防止弹窗在关闭前持续可见时被反复点击/反复
-        start_device；进入游戏世界后（wait_login）会清除该标记，以便日后再次
-        遇到更新时还能处理。供 wait_login 与自定义工作流 start_game 复用。
+        start_device；若超过 20 秒弹窗仍未关闭（首击落空或连续二次热更新），
+        则允许重新点击确认。进入游戏世界后（wait_login）或检测到新窗口后会清除该标记。
         """
         texts = texts if texts is not None else self.ocr(log=self.debug)
         if not self.find_boxes(texts, match=self._GAME_UPDATE_RESTART_TEXT):
             return False
         if getattr(self, '_update_restart_pending', False):
-            return True
+            clicked_at = getattr(self, '_update_restart_clicked_at', 0.0)
+            if clicked_at and (time.monotonic() - clicked_at) < 20.0:
+                return True
         self._update_restart_pending = True
+        self._update_restart_clicked_at = time.monotonic()
+        self._update_restart_observed = True
         self.log_info(self.tr('Game update completed; the game will restart'), notify=True)
-        confirm = self.find_boxes(texts, match=["确认", "確認"])
+        confirm = self.find_boxes(texts, match=["确认", "確認", "Confirm"])
         if confirm:
             self.click(confirm, after_sleep=2)
         else:
@@ -1319,14 +1441,17 @@ class BaseWWTask(BaseTask):
             return False
         try:
             from src.task.account.FeatureCodeStore import resolve_account
+            from src.task.account.MultiAccountConfigStore import display_account
             current, code = resolve_account(self, self.executor.config_folder)
             matched = bool(current) and current == account_key
-            _base_diag('restart-account-check', target=account_key, current=current,
+            _base_diag('restart-account-check', target=display_account(account_key),
+                       current=display_account(current) if current else None,
                        feature_code=code, matched=matched)
             return matched
         except Exception as error:
+            from src.task.account.MultiAccountConfigStore import display_account
             _base_diag('restart-account-check-failed', level=logging.WARNING,
-                       target=account_key,
+                       target=display_account(account_key),
                        error='{}: {}'.format(type(error).__name__, error))
             return False
 
@@ -1337,79 +1462,116 @@ class BaseWWTask(BaseTask):
         账号 —— 调用方应跳过登录。其余情况返回 False 表示已回到登录页，
         由调用方重新按「有框直接选 / 没框走切换账号」选号。
         """
+        from src.task.account.MultiAccountConfigStore import display_account
+        masked_account = display_account(account_key) if account_key else None
         self._login_restart_detected = False
         self.logged_in = False
-        _base_diag('recovery-start', target=account_key, time_out=time_out)
+        _base_diag('recovery-start', target=masked_account, time_out=time_out)
         self.log_info(self.tr('Game restarted during login; reselecting the target account'))
         deadline = time.monotonic() + time_out
         while time.monotonic() < deadline:
             try:
                 texts = self.ocr()
-            except Exception:
+            except Exception as error:
+                if type(error).__name__ in ('TaskDisabledException', 'FinishedException'):
+                    raise
                 texts = []
             if self.check_update_restart_during_login(texts):
-                _base_diag('recovery-update-loop', target=account_key)
+                _base_diag('recovery-update-loop', target=masked_account)
                 self.sleep(2)
                 continue
             try:
                 if self.in_team_and_world():
                     if self._account_after_restart_matches(account_key):
-                        from src.task.account.MultiAccountConfigStore import display_account
-                        _base_diag('recovery-target-in-world', target=account_key,
+                        _base_diag('recovery-target-in-world', target=masked_account,
                                    decision='skip-account-switch')
                         self.log_info(self.tr(
                             'Restarted into the target account {account}; skipping account switch'
-                        ).format(account=display_account(account_key)))
+                        ).format(account=masked_account))
                         self.logged_in = True
                         self._login_restart_detected = False
                         self._update_restart_pending = False
                         return True
                     # 不是目标账号（或特征码无法识别）：退回登录页重新选号，
                     # 绝不沿用记忆账号直接执行任务。
-                    _base_diag('recovery-world-mismatch', target=account_key,
+                    _base_diag('recovery-world-mismatch', target=masked_account,
                                decision='back-to-login')
                     self.ensure_main(time_out=60)
                     if hasattr(self, '_switch_to_login'):
                         self._switch_to_login()
+                    else:
+                        # 子任务（DailyTask/SimulationTask 等）未定义 _switch_to_login，
+                        # 委托给已注册的 CustomFlowTask/RoutineTask 执行登出，避免 300s 空转。
+                        owner = self._resolve_login_owner()
+                        if owner is not None and hasattr(owner, '_switch_to_login'):
+                            owner._switch_to_login()
                     continue
             except Exception as error:
+                if type(error).__name__ in ('TaskDisabledException', 'FinishedException'):
+                    raise
                 _base_diag('recovery-world-check-failed', level=logging.WARNING,
-                           target=account_key,
+                           target=masked_account,
                            error='{}: {}'.format(type(error).__name__, error))
             combo = self._login_combo() if hasattr(self, '_login_combo') else None
-            if combo or self.find_boxes(texts, match=LOGIN_TEXTS):
+            login_matches = [
+                box for box in (self.find_boxes(texts, match=LOGIN_TEXTS) or [])
+                if not _LOGIN_STATUS_TEXT_RE.search(getattr(box, 'name', '') or '')
+            ]
+            if combo or login_matches:
                 # 新客户端已回到登录页：解除旧弹窗的防重复标记，
                 # 后续若再次更新仍能正常确认并重新选号。
                 self._update_restart_pending = False
-                _base_diag('recovery-login-screen', target=account_key,
+                _base_diag('recovery-login-screen', target=masked_account,
                            combo_available=bool(combo))
                 return False
-            self.sleep(2)
+            getattr(self, 'sleep_unattended', self.sleep)(2)
         _base_diag('recovery-timeout', level=logging.ERROR,
-                   target=account_key, seconds=time_out)
+                   target=masked_account, seconds=time_out)
         raise WaitFailedException(self.tr('Timed out waiting for the login screen after update restart.'))
+
+    def _resolve_login_owner(self):
+        """查找可用于登出/选号登录的任务实例（优先 CustomFlowTask，其次 RoutineTask）。"""
+        executor = getattr(self, 'executor', None)
+        if executor is None or not hasattr(executor, 'get_task_by_class'):
+            return None
+        for mod_name, cls_name in (
+            ('src.task.CustomFlowTask', 'CustomFlowTask'),
+            ('src.task.RoutineTask', 'RoutineTask'),
+        ):
+            try:
+                import importlib
+                cls = getattr(importlib.import_module(mod_name), cls_name)
+                owner = executor.get_task_by_class(cls)
+                if owner is not None:
+                    return owner
+            except Exception:
+                continue
+        return None
 
     def _graceful_stop_client(self):
         """切服/重启前先请求游戏窗口自行退出，避免强杀打断资源修复。"""
+        from src.bootstrap import suppress_auto_exit
+        sleep_fn = getattr(self, 'sleep_unattended', self.sleep)
         device_manager = getattr(og, 'device_manager', None)
         hwnd_window = getattr(device_manager, 'hwnd_window', None) if device_manager else None
         hwnd = getattr(hwnd_window, 'hwnd', None) if hwnd_window else None
-        if hwnd:
-            try:
-                import win32con
-                import win32gui
+        with suppress_auto_exit():
+            if hwnd:
+                try:
+                    import win32con
+                    import win32gui
 
-                logger.info(f'graceful stop game window {hwnd}')
-                win32gui.PostMessage(hwnd, win32con.WM_CLOSE, 0, 0)
-                deadline = time.monotonic() + 15
-                while time.monotonic() < deadline:
-                    if not win32gui.IsWindow(hwnd):
-                        break
-                    self.sleep(1)
-            except Exception as error:
-                logger.debug(f'graceful stop failed: {error}')
-        if device_manager is not None:
-            device_manager.stop_hwnd()
+                    logger.info(f'graceful stop game window {hwnd}')
+                    win32gui.PostMessage(hwnd, win32con.WM_CLOSE, 0, 0)
+                    deadline = time.monotonic() + 15
+                    while time.monotonic() < deadline:
+                        if not win32gui.IsWindow(hwnd):
+                            break
+                        sleep_fn(1)
+                except Exception as error:
+                    logger.debug(f'graceful stop failed: {error}')
+            if device_manager is not None:
+                device_manager.stop_hwnd()
 
     # -------------------------------------------- 资源校验失败 / 自动修复重启
     def _target_account_key(self):
@@ -1441,7 +1603,9 @@ class BaseWWTask(BaseTask):
                 found = bool(boxes)
             except Exception:
                 found = False
-        if not found:
+        # 局部裁剪 OCR（如技能 CD/体力栏）或已跑过全屏 OCR 时，不再同步补跑全屏 OCR，
+        # 避免战斗中每 2 秒触发一次全屏推理尖峰；仅在未拿到任何文本且非局部裁剪时兜底。
+        if not found and texts is None and not getattr(self, '_last_ocr_was_cropped', False):
             self._in_resource_verify_check = True
             try:
                 check_frame = frame if frame is not None else self.executor.frame
@@ -1450,6 +1614,8 @@ class BaseWWTask(BaseTask):
                                      log=getattr(self, 'debug', False))
                     found = bool(boxes)
             except Exception as error:
+                if type(error).__name__ in ('TaskDisabledException', 'FinishedException'):
+                    raise
                 _base_diag('resource-verify-check-failed', level=logging.WARNING,
                            error='{}: {}'.format(type(error).__name__, error))
                 found = False
@@ -1473,87 +1639,113 @@ class BaseWWTask(BaseTask):
         手动补启动会和启动器修复进程叠在一起，是「修复完又校验失败」的常见
         诱因，因此这里只等待并观察，不主动干预。
         """
+        from src.bootstrap import suppress_auto_exit
+        sleep_fn = getattr(self, 'sleep_unattended', self.sleep)
         names = self._game_client_process_names()
         _base_diag('resource-wait-start', process_names=names,
                    exit_timeout=exit_timeout, restart_timeout=restart_timeout)
-        if names:
-            deadline = time.monotonic() + exit_timeout
-            while time.monotonic() < deadline and self._game_client_process_running():
-                self.sleep(2)
-            still_running = self._game_client_process_running()
-            _base_diag('resource-wait-exit', still_running=still_running)
-            if still_running:
-                self.log_warning(self.tr('Game is still running after confirming resource repair; waiting'))
-            deadline = time.monotonic() + restart_timeout
-            while time.monotonic() < deadline and not self._game_client_process_running():
-                self.sleep(3)
-            _base_diag('resource-wait-relaunch', running=self._game_client_process_running())
-        deadline = time.monotonic() + 180
-        while time.monotonic() < deadline:
-            try:
-                self.executor.device_manager.do_refresh(True)
-            except Exception as error:
-                _base_diag('resource-wait-refresh-failed', level=logging.WARNING,
-                           error='{}: {}'.format(type(error).__name__, error))
-            if self._game_window_connected():
-                _base_diag('resource-wait-connected')
-                return True
-            # 修复后可能再弹一次热更新，照常确认但不要重复拉起游戏。
-            try:
-                self.check_update_restart_during_login()
-            except Exception as error:
-                _base_diag('resource-wait-update-check-failed', level=logging.WARNING,
-                           error='{}: {}'.format(type(error).__name__, error))
-            self.sleep(2)
+        with suppress_auto_exit():
+            if names:
+                deadline = time.monotonic() + exit_timeout
+                while time.monotonic() < deadline and self._game_client_process_running():
+                    sleep_fn(2)
+                still_running = self._game_client_process_running()
+                _base_diag('resource-wait-exit', still_running=still_running)
+                if still_running:
+                    self.log_warning(self.tr('Game is still running after confirming resource repair; waiting'))
+                deadline = time.monotonic() + restart_timeout
+                while time.monotonic() < deadline and not self._game_client_process_running():
+                    sleep_fn(3)
+                _base_diag('resource-wait-relaunch', running=self._game_client_process_running())
+            deadline = time.monotonic() + 180
+            while time.monotonic() < deadline:
+                try:
+                    self.executor.device_manager.do_refresh(True)
+                except Exception as error:
+                    _base_diag('resource-wait-refresh-failed', level=logging.WARNING,
+                               error='{}: {}'.format(type(error).__name__, error))
+                if self._game_window_connected():
+                    _base_diag('resource-wait-connected')
+                    return True
+                # 修复后可能再弹一次热更新，照常确认但不要重复拉起游戏。
+                try:
+                    self.check_update_restart_during_login()
+                except Exception as error:
+                    _base_diag('resource-wait-update-check-failed', level=logging.WARNING,
+                               error='{}: {}'.format(type(error).__name__, error))
+                sleep_fn(2)
         _base_diag('resource-wait-timeout', level=logging.ERROR, seconds=180)
         self.log_warning(self.tr('Game window did not come back after resource repair'))
         return False
 
     def _handle_resource_verify_failure(self):
         """确认弹窗 → 等启动器修复重启 → 回到目标账号，供上层重试当前步骤。"""
-        try:
-            self._handling_resource_verify = True
-            self._resource_verify_recovered = True
-            self._resource_verify_pending = True
-            self.logged_in = False
-            self.login_screen_visible = False
-            self.log_warning(self.tr(
-                'Resource verification failed; confirming to let the launcher repair and restart the game'))
-            screenshot = self._diag_screenshot('resource_verify_failed')
-            account = self._target_account_key()
-            _base_diag('resource-verify-handler-start', level=logging.WARNING,
-                       target_account=account, screenshot=screenshot)
-            confirm_source = 'coordinate-fallback'
+        from src.bootstrap import suppress_auto_exit
+        with suppress_auto_exit():
             try:
-                frame = self.executor.frame
-                confirm = self.ocr(frame=frame, match=RESOURCE_VERIFY_CONFIRM_TEXTS,
-                                   log=getattr(self, 'debug', False))
-                if confirm:
-                    confirm_source = 'ocr'
-                    self.click(confirm, after_sleep=2)
-                else:
-                    self.click(0.64, 0.65, after_sleep=2)
-            except Exception as error:
-                _base_diag('resource-verify-confirm-failed', level=logging.WARNING,
-                           error='{}: {}'.format(type(error).__name__, error))
+                self._handling_resource_verify = True
+                self._resource_verify_recovered = True
+                # 同步标记当前顶层编排任务（如 CustomFlowTask/RoutineTask），确保子任务内触发修复时
+                # 上层也能感知并重试当前步骤。
                 try:
-                    self.click(0.64, 0.65, after_sleep=2)
+                    top_task = getattr(getattr(self, 'executor', None), 'current_task', None)
+                    if top_task is not None and top_task is not self:
+                        top_task._resource_verify_recovered = True
                 except Exception:
                     pass
-            _base_diag('resource-verify-confirmed', source=confirm_source)
-            window_ready = self._wait_resource_verify_restart()
-            self.recover_login_after_update(account_key=account, time_out=300)
-            self._update_restart_pending = False
-            _base_diag('resource-verify-recovered', target_account=account,
-                       window_ready=window_ready)
-            self.log_info(self.tr('Game repaired and restarted; continuing the same account task'))
-        except Exception as error:
-            _base_diag('resource-verify-recovery-failed', level=logging.ERROR,
-                       error='{}: {}'.format(type(error).__name__, error))
-            self.log_warning(self.tr('Resource verification recovery failed: {error}').format(error=error))
-        finally:
-            self._resource_verify_pending = False
-            self._handling_resource_verify = False
+                self._resource_verify_pending = True
+                self.logged_in = False
+                self.login_screen_visible = False
+                self.log_warning(self.tr(
+                    'Resource verification failed; confirming to let the launcher repair and restart the game'))
+                screenshot = self._diag_screenshot('resource_verify_failed')
+                account = self._target_account_key()
+                from src.task.account.MultiAccountConfigStore import display_account
+                masked_account = display_account(account) if account else None
+                _base_diag('resource-verify-handler-start', level=logging.WARNING,
+                           target_account=masked_account, screenshot=screenshot)
+                confirm_source = 'coordinate-fallback'
+                try:
+                    frame = self.executor.frame
+                    confirm = self.ocr(frame=frame, match=RESOURCE_VERIFY_CONFIRM_TEXTS,
+                                       log=getattr(self, 'debug', False))
+                    if confirm:
+                        confirm_source = 'ocr'
+                        self.click(confirm, after_sleep=2)
+                    else:
+                        self.click(0.64, 0.65, after_sleep=2)
+                except Exception as error:
+                    if type(error).__name__ in ('TaskDisabledException', 'FinishedException'):
+                        raise
+                    _base_diag('resource-verify-confirm-failed', level=logging.WARNING,
+                               error='{}: {}'.format(type(error).__name__, error))
+                    try:
+                        self.click(0.64, 0.65, after_sleep=2)
+                    except Exception:
+                        pass
+                _base_diag('resource-verify-confirmed', source=confirm_source)
+                window_ready = self._wait_resource_verify_restart()
+                in_world_as_target = self.recover_login_after_update(account_key=account, time_out=300)
+                if not in_world_as_target and account:
+                    # 修复重启后停在登录页：显式重新选目标账号，绝不留在登录页或盲登记忆号。
+                    owner = self if hasattr(self, '_login_target_account') else self._resolve_login_owner()
+                    if owner is not None and hasattr(owner, '_login_target_account'):
+                        owner._login_target_account(account)
+                self._update_restart_pending = False
+                _base_diag('resource-verify-recovered', target_account=masked_account,
+                           window_ready=window_ready, in_world=bool(in_world_as_target))
+                self.log_info(self.tr('Game repaired and restarted; continuing the same account task'))
+            except Exception as error:
+                if type(error).__name__ in ('TaskDisabledException', 'FinishedException'):
+                    raise
+                _base_diag('resource-verify-recovery-failed', level=logging.ERROR,
+                           error='{}: {}'.format(type(error).__name__, error))
+                self.log_warning(self.tr('Resource verification recovery failed: {error}').format(error=error))
+                if isinstance(error, WaitFailedException) and self._target_account_key():
+                    raise
+            finally:
+                self._resource_verify_pending = False
+                self._handling_resource_verify = False
 
     def wait_login(self):
         self.login_screen_visible = False
@@ -1568,21 +1760,33 @@ class BaseWWTask(BaseTask):
             if login_close := self.find_one('login_close', horizontal_variance=0.15, vertical_variance=0.1):
                 self.click(login_close, after_sleep=1)
                 self.log_info(self.tr('Close the notice!'))
+                self.login_screen_visible = True
                 return False
             texts = self.ocr(log=self.debug)
 
+            # 优先处理热更新重启弹窗，防止背景里的「登录」字样遮蔽弹窗判定。
+            if self.handle_game_update_restart(texts):
+                self.login_screen_visible = True
+                return False
+
             login_box = self.box_of_screen(0.3, 0.3, 0.7, 0.7, hcenter=True, vcenter=True)
-            if login := self.find_boxes(texts,
-                                        boundary=login_box,
-                                        match=LOGIN_TEXTS):
+            login = [
+                box for box in (self.find_boxes(texts, boundary=login_box, match=LOGIN_TEXTS) or [])
+                if not _LOGIN_STATUS_TEXT_RE.search(getattr(box, 'name', '') or '')
+            ]
+            if login:
                 self.login_screen_visible = True
                 if not self.find_boxes(texts, boundary=login_box, match="+86"):
                     # the game may be auto logging in with saved credentials, wait and
                     # confirm the login button is still there before clicking (#1356)
                     self.sleep(LOGIN_CLICK_SETTLE_TIME)
                     texts = self.ocr(log=self.debug)
-                    login = self.find_boxes(texts, boundary=login_box,
-                                            match=LOGIN_TEXTS)
+                    if self.handle_game_update_restart(texts):
+                        return False
+                    login = [
+                        box for box in (self.find_boxes(texts, boundary=login_box, match=LOGIN_TEXTS) or [])
+                        if not _LOGIN_STATUS_TEXT_RE.search(getattr(box, 'name', '') or '')
+                    ]
                     self.login_screen_visible = bool(login)
                     if login and not self.find_boxes(texts, boundary=login_box,
                                                      match="+86"):
@@ -1590,22 +1794,23 @@ class BaseWWTask(BaseTask):
                         self.log_info(self.tr('Click the Login button!'))
                 return False
             if agree := self.find_boxes(texts, boundary=login_box, match="同意"):
+                self.login_screen_visible = True
                 self.log_debug(f'found agree {agree}')
                 if self.find_boxes(texts, boundary=login_box, match=re.compile("隐私")):
                     self.click(agree, after_sleep=1)
                     self.log_info(self.tr('Click the Agree button!'))
                 return False
-            if self.handle_game_update_restart(texts):
-                return False
 
             if start := self.find_boxes(texts, boundary='bottom_right', match=["开始游戏", re.compile("进入游戏")]):
                 if not self.find_boxes(texts, boundary='bottom_right', match=LOGIN_TEXTS):
+                    self.login_screen_visible = True
                     self.click(start)
                     self.log_info(self.tr('Click Start Game! {start}').format(start=start))
                     return False
             if switch_login := self.find_one(Labels.switch_account, vertical_variance=0.1, threshold=0.7):
                 if boxes := self.find_boxes(texts, boundary=self.box_of_screen(0.37, 0.63, 0.63, 0.99, hcenter=True,
                                                                                vcenter=True)):
+                    self.login_screen_visible = True
                     self.log_info(self.tr('wait_login {switch_login} {boxes}').format(switch_login=switch_login, boxes=boxes))
                     self.click_relative(0.503, 0.926, hcenter=True, vcenter=True, after_sleep=3)
                     return False
@@ -1634,33 +1839,40 @@ class BaseWWTask(BaseTask):
         max_conf = 0
         max_angle = 0
         max_target = None
-        max_mat = None
         (h, w) = arrow_template.mat.shape[:2]
-        # self.log_debug(f'turn_east h:{h} w:{w}')
         center = (w // 2, h // 2)
         target_box = self.get_box_by_name('arrow')
-        # if self.debug:
-        #     self.screenshot('arrow_original', original_ mat)
-        for angle in range(0, 360):
-            # Rotate the template image
-            rotation_matrix = cv2.getRotationMatrix2D(center, -angle, 1.0)
-            template = cv2.warpAffine(original_mat, rotation_matrix, (w, h))
-            # mask = np.where(np.all(template == [0, 0, 0], axis=2), 0, 255).astype(np.uint8)
 
-            target = self.find_one(box=target_box,
-                                   template=template, threshold=0.01)
-            # if self.debug and angle % 90 == 0:
-            #     self.screenshot(f'arrow_rotated_{angle}', arrow_template.mat)
+        def eval_angle(deg):
+            norm_deg = deg % 360
+            rotation_matrix = cv2.getRotationMatrix2D(center, -norm_deg, 1.0)
+            template = cv2.warpAffine(original_mat, rotation_matrix, (w, h))
+            return norm_deg, self.find_one(box=target_box, template=template, threshold=0.01)
+
+        # 粗搜（12° 步长，30 次）+ 精搜（最佳角附近 ±12° 按 1° 步长，24 次），
+        # 从 360 次全扫降至 ~54 次，提速约 6.5x 且保持 1° 精度。
+        coarse_step = 12
+        evaluated = {}
+        for angle in range(0, 360, coarse_step):
+            norm_deg, target = eval_angle(angle)
+            evaluated[norm_deg] = target
             if target and target.confidence > max_conf:
                 max_conf = target.confidence
-                max_angle = angle
+                max_angle = norm_deg
                 max_target = target
-                # max_mat = template
-        # arrow_template.mat = original_mat
-        # arrow_template.mask = None
-        # if self.debug and max_mat is not None:
-        #     self.screenshot('max_mat',frame=max_mat)
-        # self.log_debug(f'turn_east max_conf: {max_conf} {max_angle}')
+
+        coarse_best = max_angle
+        for offset in range(-coarse_step + 1, coarse_step):
+            norm_deg = (coarse_best + offset) % 360
+            if norm_deg in evaluated:
+                continue
+            _, target = eval_angle(norm_deg)
+            evaluated[norm_deg] = target
+            if target and target.confidence > max_conf:
+                max_conf = target.confidence
+                max_angle = norm_deg
+                max_target = target
+
         return max_angle, max_target
 
     def get_mini_map_turn_angle(self, feature, threshold=0.72, x_offset=0, y_offset=0):

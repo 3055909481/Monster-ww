@@ -88,8 +88,14 @@ class MultiAccountConfigTask(MultiAccountDailyTask):
                 store.record_result(account, status, message)
             except (OSError, ValueError) as error:
                 self.log_warning(self.tr('Failed to save account run history: {error}').format(error=error))
+        from config import set_server_override
+        from src.schedule_runtime import set_current_account
+        from src.task.CustomFlowTask import _no_scheduled_account
+
         completed = []
         failed = []
+        initialized = False
+        last_server = None
         self.info_set('状态', '执行中')
         self.info_set('已完成', completed.copy())
         self.info_set('失败账号', failed)
@@ -100,18 +106,26 @@ class MultiAccountConfigTask(MultiAccountDailyTask):
                     self._target_account_key = account['account_key']
                     # Per-account client server: make this account's exe path
                     # override the global Game Server while its task runs.
-                    from config import set_server_override
-                    set_server_override(account.get('server'))
-                    with isolated_task_configs(self.executor.get_all_tasks()):
-                        if index == 0:
+                    target_server = account.get('server')
+                    set_server_override(target_server)
+                    with _no_scheduled_account(), isolated_task_configs(self.executor.get_all_tasks()):
+                        if not initialized:
                             WWOneTimeTask.run(self)
-                            # Another task or a previous run may have logged out.
+                            initialized = True
+                            # 若当前客户端服务器与首个账号不一致，自动切服；随后回到登录页进入目标账号。
+                            if target_server:
+                                self._ensure_server_client_if_needed(target_server)
+                                last_server = target_server
                             self.logged_in = False
                             self.ensure_main(time_out=100)
                             self._switch_to_login()
+                        elif target_server and target_server != last_server:
+                            self._ensure_server_client_if_needed(target_server)
+                            last_server = target_server
                         self.info_set('当前账号', display_account(account['account_key']))
                         self.info_set('执行任务', self.tr(task.name) if task else '无')
                         self._login_target_account(account['account_key'])
+                        set_current_account(account['account_key'])
                         if task is None:
                             self.log_info(self.tr('Login successful; task is set to None, skipping.'))
                         else:
@@ -133,9 +147,16 @@ class MultiAccountConfigTask(MultiAccountDailyTask):
                     failed.append(display_account(account['account_key']))
                     self.info_set('失败账号', failed.copy())
                     try:
-                        self.logged_in = False
-                        self.ensure_main(time_out=100)
-                        self._switch_to_login()
+                        already_login = False
+                        try:
+                            combo = self._login_combo() if hasattr(self, '_login_combo') else None
+                            already_login = isinstance(combo, int) and combo > 0
+                        except Exception:
+                            already_login = False
+                        if not already_login:
+                            self.logged_in = False
+                            self.ensure_main(time_out=100)
+                            self._switch_to_login()
                     except Exception as cleanup_error:
                         self.log_warning(self.tr('Failed to return to login screen after account failure: {error}').format(error=cleanup_error))
                     continue
@@ -152,9 +173,35 @@ class MultiAccountConfigTask(MultiAccountDailyTask):
             self.info_set('Error', str(error))
             raise
         finally:
-            # Never leak a per-account override into later manual launches.
-            from config import set_server_override
+            # Never leak a per-account override or account identity into later manual launches.
+            set_current_account(None)
             set_server_override(None)
+
+    def _ensure_server_client_if_needed(self, server):
+        """当多账号队列跨国服/国际服切换时，关闭异服客户端、按需开启 AK 并拉起目标客户端。"""
+        from config import configured_client_path
+        from Mon import og
+        from src.device_selection_patch import _client_dir_matches_target
+
+        target_path = configured_client_path(server)
+        device_manager = getattr(og, 'device_manager', None)
+        if not target_path or device_manager is None:
+            return
+        hwnd_window = getattr(device_manager, 'hwnd_window', None)
+        running_path = getattr(hwnd_window, 'exe_full_path', None) if hwnd_window else None
+        if running_path and _client_dir_matches_target(running_path, target_path):
+            return
+        try:
+            from src.ak_accel_patch import ensure_accelerated_for_server
+            ensure_accelerated_for_server(server, task=self)
+        except Exception:
+            pass
+        self._graceful_stop_client()
+        getattr(self, 'sleep_unattended', self.sleep)(3)
+        device_manager.do_refresh(True)
+        started = self.start_device()
+        if started is False:
+            raise RuntimeError(self.tr('Failed to start the {server} client').format(server=server))
 
     def _find_target_account(self, account_key):
         matches = [box for box in self.ocr()

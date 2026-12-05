@@ -105,8 +105,9 @@ def plan_stamina_wait(current, target, remaining_budget, need=60):
       * ``should_wait`` False when already at target or no budget left.
       * ``effective_target`` never exceeds current + remaining budget, so the
         step cannot wait beyond today's 240 natural stamina allowance.
-      * The wait must still cover at least one run (``need``) to be useful; a
-        smaller gap than that is pointless and returns False.
+      * Waiting is worthwhile whenever reaching ``effective_target`` unlocks at
+        least one additional run of size ``need`` (e.g. 55 -> 60 with need=60
+        unlocks a run; 155 -> 160 with need=60 does not).
     """
     if current < 0 or target < 0 or remaining_budget <= 0:
         return False, current
@@ -114,6 +115,69 @@ def plan_stamina_wait(current, target, remaining_budget, need=60):
         return False, current
     gap = target - current
     effective_gap = min(gap, float(remaining_budget))
-    if effective_gap < max(1, int(need)):
+    if effective_gap < 1:
         return False, current
-    return True, current + effective_gap
+    step = max(1, int(need or 1))
+    effective_target = current + effective_gap
+    if step > 1 and (int(effective_target) // step) <= (int(current) // step):
+        return False, current
+    return True, effective_target
+
+
+WEEKLY_LEDGER_NAME = 'WeeklyCompletion.json'
+
+
+def reset_week_key(now=None, account=''):
+    """Game-week key (ISO year + ISO week starting Monday 04:00) isolated per account."""
+    iso_year, iso_week, _ = reset_day(now).isocalendar()
+    return f'{iso_year}-W{iso_week:02d}|{str(account or "").strip()}'
+
+
+class WeeklyCompletionStore:
+    """Atomic JSON store tracking weekly tasks (weekly_boss / weekly_garden) per game-week/account."""
+
+    def __init__(self, folder='configs'):
+        self.path = Path(folder) / WEEKLY_LEDGER_NAME
+
+    def load(self, now=None):
+        try:
+            with self.path.open(encoding='utf-8') as stream:
+                data = json.load(stream)
+        except (OSError, ValueError):
+            return {}
+        if not isinstance(data, dict):
+            return {}
+        iso_year, iso_week, _ = reset_day(now).isocalendar()
+        prefix = f'{iso_year}-W{iso_week:02d}|'
+        return {k: v for k, v in data.items()
+                if isinstance(k, str) and k.startswith(prefix) and isinstance(v, list)}
+
+    def is_done(self, entry_id, now=None, account=''):
+        return entry_id in self.load(now=now).get(reset_week_key(now, account), [])
+
+    def mark_done(self, entry_id, now=None, account=''):
+        data = self.load(now=now)
+        key = reset_week_key(now, account)
+        entries = list(data.get(key, []))
+        if entry_id not in entries:
+            entries.append(entry_id)
+        data[key] = entries
+        self._save(data)
+
+    def _save(self, data):
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        content = json.dumps(data, ensure_ascii=False, indent=2, allow_nan=False)
+        temporary = None
+        try:
+            with tempfile.NamedTemporaryFile(mode='w', encoding='utf-8',
+                                             dir=self.path.parent,
+                                             prefix='.WeeklyCompletion-', suffix='.tmp',
+                                             delete=False) as stream:
+                temporary = Path(stream.name)
+                stream.write(content + '\n')
+                stream.flush()
+                os.fsync(stream.fileno())
+            os.replace(temporary, self.path)
+        finally:
+            if temporary is not None and temporary.exists():
+                temporary.unlink()
