@@ -29,6 +29,7 @@ from __future__ import annotations
 
 import logging
 import random
+import threading
 import time
 
 logger = logging.getLogger(__name__)
@@ -66,6 +67,10 @@ _ORIG_PYNPUT_SEND_KEY = None
 _ORIG_PYNPUT_SWIPE = None
 _MICRO_COUNT = 0
 _MICRO_NEXT = 26
+_MICRO_LOCK = threading.Lock()
+# 仅对短按默认时长（<= 0.05s）做随机抖动，显式长按/蓄力（如 0.55~1.4s）绝不截断
+SHORT_PRESS_THRESHOLD = 0.05
+PYNPUT_SHORT_PRESS_THRESHOLD = 0.12
 
 
 def human_down_time() -> float:
@@ -106,19 +111,41 @@ def _activity_wait(timeout: float) -> float:
 
 
 def _maybe_micro_break(self) -> None:
-    """活动点击后的人类式微停顿；用原始 sleep 避免递归进入补丁。"""
+    """活动点击后的人类式微停顿；用原始 sleep 避免递归进入补丁，绝不吞掉停止信号。"""
     global _MICRO_COUNT, _MICRO_NEXT
     if not _is_activity(self) or _ORIG_SLEEP is None:
         return
-    _MICRO_COUNT += 1
-    if _MICRO_COUNT < _MICRO_NEXT:
-        return
-    _MICRO_COUNT = 0
-    _MICRO_NEXT = random.randint(22, 48)
+    with _MICRO_LOCK:
+        _MICRO_COUNT += 1
+        if _MICRO_COUNT < _MICRO_NEXT:
+            return
+        _MICRO_COUNT = 0
+        _MICRO_NEXT = random.randint(22, 48)
     try:
         _ORIG_SLEEP(self, random.uniform(MICRO_BREAK_MIN, MICRO_BREAK_MAX))
-    except Exception:
-        pass
+    except Exception as exc:
+        if type(exc).__name__ in ('TaskDisabledException', 'FinishedException'):
+            raise
+        logger.debug('micro break sleep failed: %s', exc)
+
+
+def _humanize_down_time(down_time, *, threshold=SHORT_PRESS_THRESHOLD):
+    """仅当 down_time 为短按默认值时随机化，保留显式长按/蓄力时长。"""
+    if isinstance(down_time, (int, float)) and not isinstance(down_time, bool) and down_time <= threshold:
+        return human_down_time()
+    return down_time
+
+
+def _click_hook(op, x, y, down_time):
+    if _enabled(getattr(op, 'executor', None)):
+        down_time = _humanize_down_time(down_time)
+    return x, y, down_time
+
+
+def _key_hook(op, key, down_time):
+    if _enabled(getattr(op, 'executor', None)):
+        down_time = _humanize_down_time(down_time)
+    return key, down_time
 
 
 # ---- 补丁实现：显式签名，与框架一致，正确处理位置参数 --------------------
@@ -128,7 +155,7 @@ def _patched_click(self, x=-1, y=-1, move_back=False, name=None, interval=-1,
                    hcenter=False, vcenter=False, *args, **kwargs):
     enabled = _enabled(getattr(self, 'executor', None))
     if enabled:
-        down_time = human_down_time()
+        down_time = _humanize_down_time(down_time)
     result = _ORIG_CLICK(self, x, y, move_back, name, interval, move, down_time,
                          after_sleep, key, hcenter, vcenter, *args, **kwargs)
     if enabled:
@@ -139,7 +166,7 @@ def _patched_click(self, x=-1, y=-1, move_back=False, name=None, interval=-1,
 def _patched_send_key(self, key, down_time=0.02, interval=-1, after_sleep=0,
                       *args, **kwargs):
     if _enabled(getattr(self, 'executor', None)):
-        down_time = human_down_time()
+        down_time = _humanize_down_time(down_time)
     return _ORIG_SEND_KEY(self, key, down_time, interval, after_sleep,
                           *args, **kwargs)
 
@@ -157,7 +184,10 @@ def _patched_swipe(self, x1, y1, x2, y2, duration=3, settle_time=0):
     if not _enabled(getattr(self, 'capture', None)):
         return _ORIG_SWIPE(self, x1, y1, x2, y2, duration, settle_time)
 
-    steps = max(4, int(duration / 100))
+    # duration 兼容秒或毫秒传入（<= 30 视为秒，否则毫秒），确保步数与每步耗时匹配
+    duration_ms = duration * 1000.0 if duration <= 30 else float(duration)
+    steps = max(4, min(60, int(duration_ms / 100.0)))
+    step_sleep = max(0.008, min(0.04, (duration_ms / 1000.0) / steps))
     dx, dy = x2 - x1, y2 - y1
     length = max(1.0, (dx * dx + dy * dy) ** 0.5)
     nx, ny = -dy / length, dx / length
@@ -165,14 +195,16 @@ def _patched_swipe(self, x1, y1, x2, y2, duration=3, settle_time=0):
     self.move(x1, y1)
     time.sleep(random.uniform(0.06, 0.16))
     self.mouse_down(x1, y1)
-    for i in range(steps):
-        t = (i + 1) / steps
-        eased = t * t * (3.0 - 2.0 * t)  # smoothstep
-        noise = random.uniform(-SWIPE_NOISE, SWIPE_NOISE) if 0 < i < steps - 1 else 0.0
-        self.move(x1 + int(dx * eased + nx * noise),
-                  y1 + int(dy * eased + ny * noise), down_btn=1)
-        time.sleep(random.uniform(0.008, 0.032))
-    self.mouse_up()
+    try:
+        for i in range(steps):
+            t = (i + 1) / steps
+            eased = t * t * (3.0 - 2.0 * t)  # smoothstep
+            noise = random.uniform(-SWIPE_NOISE, SWIPE_NOISE) if 0 < i < steps - 1 else 0.0
+            self.move(x1 + int(dx * eased + nx * noise),
+                      y1 + int(dy * eased + ny * noise), down_btn=1)
+            time.sleep(step_sleep * random.uniform(0.85, 1.15))
+    finally:
+        self.mouse_up()
     if settle_time:
         time.sleep(settle_time)
 
@@ -183,7 +215,9 @@ def _pynput_enabled(self) -> bool:
 
 
 def _patched_pynput_send_key(self, key, down_time=0.01):
-    if _pynput_enabled(self):
+    if (_pynput_enabled(self)
+            and isinstance(down_time, (int, float)) and not isinstance(down_time, bool)
+            and down_time <= PYNPUT_SHORT_PRESS_THRESHOLD):
         down_time = random.uniform(PYNPUT_DOWN_MIN, PYNPUT_DOWN_MAX)
     return _ORIG_PYNPUT_SEND_KEY(self, key, down_time)
 
@@ -197,19 +231,32 @@ def _patched_pynput_swipe(self, x1, y1, x2, y2, duration, settle_time=0):
 
 
 def install() -> bool:
-    """安装补丁，幂等。返回 True 表示本次实际安装。"""
+    """安装补丁，幂等。优先通过 Mon.hooks 注册输入变换，旧框架自动回退。"""
     global _INSTALLED, _ORIG_CLICK, _ORIG_SEND_KEY, _ORIG_SWIPE, _ORIG_SLEEP
     global _ORIG_PYNPUT_SEND_KEY, _ORIG_PYNPUT_SWIPE
     if _INSTALLED:
         return False
+
+    used_hooks = False
+    try:
+        from Mon.hooks import hooks
+        hooks.register_click_transform(_click_hook, name='monster_ww.humanize.click', order=20)
+        hooks.register_key_transform(_key_hook, name='monster_ww.humanize.key', order=20)
+        used_hooks = True
+    except ImportError:
+        pass
+    except Exception as exc:
+        logger.warning('humanize Mon.hooks registration failed, falling back: %s', exc)
+
     try:
         from Mon.task.task import BaseTask
-        _ORIG_CLICK = BaseTask.click
-        _ORIG_SEND_KEY = BaseTask.send_key
         _ORIG_SLEEP = BaseTask.sleep
-        BaseTask.click = _patched_click
-        BaseTask.send_key = _patched_send_key
         BaseTask.sleep = _patched_sleep
+        if not used_hooks:
+            _ORIG_CLICK = BaseTask.click
+            _ORIG_SEND_KEY = BaseTask.send_key
+            BaseTask.click = _patched_click
+            BaseTask.send_key = _patched_send_key
     except Exception as exc:
         logger.warning('humanize task patch skipped: %s', exc)
 

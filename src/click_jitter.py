@@ -48,20 +48,48 @@ def _jitter_radius(executor):
     return max(0, min(_MAX_RADIUS, radius))
 
 
+def _jitter_coords(executor, x, y):
+    """Apply bounded coordinate jitter only to valid non-negative pixel coordinates.
+
+    Negative sentinels (such as ``(-1, -1)`` for in-place click) and relative
+    ``(0, 1)`` fractions are left untouched; jittered pixels are clamped to
+    ``>= 0`` so a click near ``(0, 0)`` never turns into the ``-1`` sentinel.
+    """
+    radius = _jitter_radius(executor)
+    if (radius
+            and isinstance(x, (int, float)) and not isinstance(x, bool)
+            and isinstance(y, (int, float)) and not isinstance(y, bool)
+            and x >= 0 and y >= 0
+            and not (0 < x < 1 or 0 < y < 1)):
+        x = max(0, int(round(x + random.uniform(-radius, radius))))
+        y = max(0, int(round(y + random.uniform(-radius, radius))))
+    return x, y
+
+
+def _click_hook(op, x, y, down_time):
+    x, y = _jitter_coords(getattr(op, 'executor', None), x, y)
+    return x, y, down_time
+
+
 def _patched_click(self, x=-1, y=-1, *args, **kwargs):
-    radius = _jitter_radius(getattr(self, 'executor', None))
-    if radius and isinstance(x, (int, float)) and isinstance(y, (int, float)) \
-            and not (0 < x < 1 or 0 < y < 1):
-        x = int(round(x + random.uniform(-radius, radius)))
-        y = int(round(y + random.uniform(-radius, radius)))
+    x, y = _jitter_coords(getattr(self, 'executor', None), x, y)
     return _ORIGINAL_CLICK(self, x, y, *args, **kwargs)
 
 
 def install():
-    """安装补丁，幂等。返回 True 表示本次实际安装。"""
+    """安装点击抖动扩展，幂等。优先注册 Mon.hooks，旧框架自动回退补丁。"""
     global _INSTALLED, _ORIGINAL_CLICK
     if _INSTALLED:
         return False
+    try:
+        from Mon.hooks import hooks
+        hooks.register_click_transform(_click_hook, name='monster_ww.click_jitter', order=10)
+        _INSTALLED = True
+        return True
+    except ImportError:
+        pass
+    except Exception as exc:
+        logger.warning('click jitter Mon.hooks registration failed, falling back: %s', exc)
     try:
         from Mon.task.task import BaseTask
         _ORIGINAL_CLICK = BaseTask.click

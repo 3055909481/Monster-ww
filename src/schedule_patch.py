@@ -161,23 +161,34 @@ def _cached_serials(manager):
     return serials
 
 
-def _serial_for_display_name(name):
-    """按真实显示名查回序列号（映射文件）；找不到返回空串。"""
+def _serials_for_display_name(name):
+    """按真实显示名查回全部关联序列号（映射文件，倒序优先最新）；找不到返回空列表。"""
     target = str(name or '').strip()
     if not target:
-        return ''
+        return []
+    found = []
     try:
+        from pathlib import Path
         from src.schedule_serials import SERIALS_NAME
         folder = _config_folder()
-        path = __import__('pathlib').Path(folder) / SERIALS_NAME
+        path = Path(folder) / SERIALS_NAME
         with path.open(encoding='utf-8') as stream:
             data = json.load(stream)
         for serial, info in (data.get('serials') or {}).items():
             if str((info or {}).get('name', '')).strip() == target:
-                return normalize_serial(serial)
+                norm = normalize_serial(serial)
+                if norm and norm not in found:
+                    found.append(norm)
     except Exception:
         pass
-    return ''
+    found.reverse()
+    return found
+
+
+def _serial_for_display_name(name):
+    """兼容旧调用：返回最新的关联序列号或空串。"""
+    serials = _serials_for_display_name(name)
+    return serials[0] if serials else ''
 
 
 def schedule_delete_candidates(task_name, cached=None, entries=(), root='',
@@ -185,7 +196,7 @@ def schedule_delete_candidates(task_name, cached=None, entries=(), root='',
     """生成删除候选路径：缓存路径 → 序列号 → 描述显示名 → 根目录拼接。
 
     只做纯数据推导，便于本地测试；真正的 COM / schtasks 调用在补丁里完成。
-    ``serials`` 是映射文件里与该显示名关联的序列号，供缓存失效时回退。
+    ``serials`` 是映射文件里与该显示名关联的序列号（支持单个字符串或序列），供缓存失效时回退。
     """
     targets = []
 
@@ -195,7 +206,11 @@ def schedule_delete_candidates(task_name, cached=None, entries=(), root='',
             targets.append(text)
 
     add_target(task_name)
-    for serial in serials or ():
+    if isinstance(serials, str):
+        serial_items = (serials,)
+    else:
+        serial_items = serials or ()
+    for serial in serial_items:
         add_target(normalize_serial(serial))
     if cached is not None:
         add_target(getattr(cached, 'name', ''))
@@ -465,6 +480,7 @@ def _patch_modify_dialog():
             self.schedule_server_combo.setCurrentText(server_value)
             grid.addWidget(self.schedule_server_label, row, 0)
             grid.addWidget(self.schedule_server_combo, row, 1)
+            row += 1
             self.form._row = row
         except Exception:
             logger.exception('failed to add schedule extras to modify dialog')
@@ -542,19 +558,20 @@ def _patch_create_task():
         account = getattr(self, '_next_account', '') or ''
         server = getattr(self, '_next_server', '') or ''
         _clear_manager_extras(self)
-        extra = build_task_args(
-            None if plan.startswith(('不限制', '当前账号')) or not plan else plan,
-            None if account.startswith(('不限制', '当前账号')) or not account else account,
-            None if server.startswith(('跟随全局', '不限制')) or server not in ('国服', '国际服') else server,
-        )
+        effective_plan = None if plan.startswith(('不限制', '当前账号')) or not plan else plan
+        effective_account = None if account.startswith(('不限制', '当前账号')) or not account else account
+        effective_server = None if server.startswith(('跟随全局', '不限制')) or server not in ('国服', '国际服') else server
+        extra = build_task_args(effective_plan, effective_account, effective_server)
         if not extra:
             return xml
         logger.info('schedule task args encoded: plan_set=%s, server=%s',
-                    bool(plan), server or '-')
+                    bool(effective_plan), effective_server or '-')
+        from xml.sax.saxutils import escape as xml_escape
+        escaped_extra = xml_escape(extra)
         # 把自定义参数追加进 <Arguments>main.py -t ...</Arguments>
         def append(match):
             inner = match.group(1).rstrip()
-            return f'<Arguments>{inner} {extra}</Arguments>'
+            return f'<Arguments>{inner} {escaped_extra}</Arguments>'
 
         try:
             xml = re.sub(r'<Arguments>(.*?)</Arguments>', append, xml, count=1, flags=re.S)
@@ -686,6 +703,16 @@ def _patch_com_parse():
                 return _SafeTask(value)
             return value
 
+        def __iter__(self):
+            for item in object.__getattribute__(self, '_wrapped'):
+                yield _SafeTask(item)
+
+        def __len__(self):
+            return len(object.__getattribute__(self, '_wrapped'))
+
+        def __getitem__(self, index):
+            return _SafeTask(object.__getattribute__(self, '_wrapped')[index])
+
     def patched(self, com_task, schedule_root_path=""):
         try:
             return original(self, _SafeTask(com_task), schedule_root_path)
@@ -714,7 +741,7 @@ def _patch_delete_task():
             candidates = schedule_delete_candidates(
                 task_name, cached, _enumerate_schedule_entries(self),
                 getattr(self, 'SCHEDULE_ROOT_PATH', ''),
-                serials=_serial_for_display_name(task_name))
+                serials=_serials_for_display_name(task_name))
             for path in candidates:
                 try:
                     if not self._delete_task_by_path(path):

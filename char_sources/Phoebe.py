@@ -194,10 +194,9 @@ class Phoebe(BaseChar):
                 if time.time() - start > 5:
                     return
                 if time.time() - check_forte > 1:
+                    check_forte = time.time()
                     if condition() or self.judge_forte() == 0:
                         return
-                else:
-                    check_forte = time.time()
                 self.check_combat()
                 self.task.next_frame()
             self.continues_right_click(0.05)
@@ -419,7 +418,7 @@ class Phoebe(BaseChar):
                 amplitude = n[i]
                 frequncy = i
             i += 1
-        return (min_freq <= i <= max_freq) or amplitude >= min_amp
+        return (min_freq <= frequncy <= max_freq) or amplitude >= min_amp
 
     def calculate_forte_num(self, forte_color, box, num=1, min_freq=39, max_freq=41, min_amp=50):
         cropped = box.crop_frame(self.task.frame)

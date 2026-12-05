@@ -273,7 +273,7 @@ class Zani(BaseChar):
         if self.nightfall_time <= 0:
             return 0
         result = 2.2 - self.time_elapsed_accounting_for_freeze(self.nightfall_time, intro_motion_freeze=True)
-        if self.nightfall_time <= 0:
+        if result <= 0:
             self.nightfall_time = -1
             return 0
         self.logger.debug(f'nightfall_time_left: {result}')
@@ -518,7 +518,7 @@ zani_light_color = {
 }
 
 zani_blazes_color = {
-    'r': (231, 257),
+    'r': (231, 255),
     'g': (239, 255),
     'b': (171, 201)
 }

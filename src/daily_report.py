@@ -237,7 +237,8 @@ class DailyReportStore:
             }
         else:
             account_row['server'] = server or account_row.get('server', '')
-            account_row['status'] = status
+            if status == 'failed' or account_row.get('status') != 'failed':
+                account_row['status'] = status
             account_row['finished_at'] = finished_at or datetime.now().astimezone().isoformat(timespec='seconds')
             if plan:
                 account_row['plan'] = plan

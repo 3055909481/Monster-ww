@@ -2,6 +2,21 @@
 
 Release history starts at v3.0.0.
 
+## v1.1.44 (2026-12-05)
+
+- Fixed a Cython compilation decorator-order bug in `BaseCombatTask._con_polar_grid` where stacking `@staticmethod` above `@functools.lru_cache` caused Cython to apply `lru_cache` around `staticmethod`, breaking `measure_con_arc` and compiled-module tests (`TypeError` on `self` binding).
+
+## v1.1.43 (2026-12-05)
+
+- Fixed a missing `CharRevivedException` import in `DomainTask.py` that broke Cython native compilation during portable release packaging and would have raised `NameError` when recovering from combat deaths inside domains.
+
+## v1.1.42 (2026-12-05)
+
+- Removed the legacy standalone updater (`MonsterUpdate.exe` and `py7zr` dependency) in favor of PyAppify incremental updates; unified runtime initialization into `src/bootstrap.py` and migrated runtime extensions to `Mon.hooks` (`v3.0.18-mon1`).
+- Hardened full-automation startup, server selection, AK accelerator, and login flows: AK now accelerates before launching Global clients and cleans up properly on failures/server switches; strict server-client window matching prevents wrong-server attachment; game update restarts and resource verification repairs are suppressed from triggering Exit-App-on-Game-Exit and automatically resume target account login (before login, during account switching, and in-game); account switching isolates per-account failures in multi-account and custom flows so subsequent accounts still run.
+- Hardened auto-combat, death/revive, and runtime self-heal: fixed partial and total party-wipe revive detection ("立即复活" popup, domain vs overworld `in_realm()` tuple truthiness, `DomainTask` re-entry preserving run count, `NightmareNestTask`/`DailyTask` error isolation, `FarmEchoTask` bounded recovery retries, and focus-safe key release under `PynputInteraction`).
+- Hardened stamina management and daily/weekly 04:00 resets: fixed zero/missing stamina misreads, F2 opening before stamina wait polling, unlock-run wait planning (waiting when recovery unlocks at least one additional run), `TacetTask`/`DomainTask` wait caps, Monday 04:00 weekly tracking, and `GardenTask` hang protection.
+
 ## v1.1.41 (2026-12-04)
 
 - Fixed death being treated as a normal combat exit when the revive popup renders later than the "not in combat" check. `combat_once` now re-probes the revive popup (with a longer, team-presence-confirmed check) on the abnormal-exit path, so characters are revived and the task re-enters instead of walking into reward claim and failing with "please be in the overworld and in a team". Normal combat exits (character still in team) are unaffected.

@@ -106,7 +106,7 @@ def _patch_thread_names():
     """
     import threading
 
-    if getattr(threading.Thread, "_monster_ww_name_patched", False):
+    if getattr(threading.Thread.start, "_monster_ww_name_patched", False):
         return False
     original_start = threading.Thread.start
 
@@ -436,7 +436,8 @@ def apply():
     _register_aumid_display()
     # Run before importing Mon: the framework creates the canonical script
     # folders on import, which would make a later migration look like a conflict.
-    _migrate_user_config_to_appdata()
+    # 注：用户 configs/ 迁移统一由带完成标记的 src.config_migration 负责，
+    # 不再在此无条件拷贝旧目录，避免用户删除或清理的废弃配置在重启后复活。
     _migrate_script_folders()
     _patch_logging()
     # 真实线程名要在 Mon 导入/建线程之前改写；日志过滤只管渲染，管不到
