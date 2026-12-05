@@ -435,13 +435,14 @@ class CombatCheck(BaseWWTask):
 
     def keep_boss_text_white(self):
         cropped = self.boss_lv_box.crop_frame(self.frame)
+        total_pixels = max(1, mask_area := cropped.shape[0] * cropped.shape[1])
         mask, area = get_mask_in_color_range(cropped, boss_white_text_color)
-        if area / mask.shape[0] * mask.shape[1] < 0.05:
+        if area / total_pixels < 0.05:
             mask, area = get_mask_in_color_range(cropped, boss_orange_text_color)
-            if area / mask.shape[0] * mask.shape[1] < 0.05:
+            if area / total_pixels < 0.05:
                 mask, area = get_mask_in_color_range(cropped,
                                                      boss_red_text_color)
-                if area / mask.shape[0] * mask.shape[1] < 0.05:
+                if area / total_pixels < 0.05:
                     logger.error(f'keep_boss_text_white cant find text with the correct color')
                     return None, 0
         return cropped, mask

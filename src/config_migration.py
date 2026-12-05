@@ -139,7 +139,7 @@ def prune_obsolete_task_configs(target_dir, active_names=None):
         try:
             backup = target / 'obsolete_backup'
             backup.mkdir(exist_ok=True)
-            path.rename(backup / path.name)
+            os.replace(path, backup / path.name)
             removed += 1
             logger.info('moved obsolete task config %s to backup', path.name)
         except OSError as error:

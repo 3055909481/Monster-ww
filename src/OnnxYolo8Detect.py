@@ -130,40 +130,33 @@ class OnnxYolo8Detect:  # Renamed class
         scores = []
         class_ids = []
 
-        # The 'gain' calculation below replicates the logic from the original OpenVINO-based code.
-        # In the original code, self.input_width stored model height, and self.input_height stored model width.
-        # The gain was calculated as: min(variable_storing_width / original_image_height, variable_storing_height / original_image_width).
-        # To replicate this with current variable names (where preprocess_target_h is height, preprocess_target_w is width):
-        # gain = min(self.preprocess_target_w / orig_shape[0], self.preprocess_target_h / orig_shape[1])
-        # This calculation for 'gain' might be incorrect if orig_shape is (height, width) as it would mix width/height ratios.
-        # A more standard gain calculation would be:
-        # gain = min(self.preprocess_target_h / orig_shape[0], self.preprocess_target_w / orig_shape[1])
-        # However, to adhere to "do not fix bugs", the original logic is replicated.
-        gain = min(self.preprocess_target_w / orig_shape[0], self.preprocess_target_h / orig_shape[1])
+        # orig_shape is (orig_h, orig_w); match preprocess_target_h / orig_h and preprocess_target_w / orig_w.
+        gain = min(self.preprocess_target_h / orig_shape[0], self.preprocess_target_w / orig_shape[1])
 
-        # Adjust detections for padding
-        # padding is (pad_top, pad_left)
-        # processed_outputs[:, 0] are x-centers, processed_outputs[:, 1] are y-centers
+        # Adjust detections for padding (pad_top, pad_left)
         processed_outputs[:, 0] -= padding[1]  # Adjust x-coordinates by left padding
         processed_outputs[:, 1] -= padding[0]  # Adjust y-coordinates by top padding
 
-        for i in range(rows):
-            classes_scores = processed_outputs[i][4:]
-            max_score = np.amax(classes_scores)
-            class_id = np.argmax(classes_scores)
+        scores_data = processed_outputs[:, 4:]
+        max_scores = np.max(scores_data, axis=1)
+        det_class_ids = np.argmax(scores_data, axis=1)
 
-            if max_score >= confidence_threshold and (label == -1 or label == class_id):
-                x, y, w, h = processed_outputs[i][0], processed_outputs[i][1], processed_outputs[i][2], \
-                    processed_outputs[i][3]
+        mask = max_scores >= confidence_threshold
+        if label != -1:
+            mask &= (det_class_ids == label)
 
-                left = int((x - w / 2) / gain)
-                top = int((y - h / 2) / gain)
-                width = int(w / gain)
-                height = int(h / gain)
+        filtered_boxes = processed_outputs[mask, :4]
+        if len(filtered_boxes) == 0:
+            return []
 
-                class_ids.append(class_id)
-                scores.append(max_score)
-                boxes.append([left, top, width, height])
+        left = (filtered_boxes[:, 0] - filtered_boxes[:, 2] / 2) / gain
+        top = (filtered_boxes[:, 1] - filtered_boxes[:, 3] / 2) / gain
+        width = filtered_boxes[:, 2] / gain
+        height = filtered_boxes[:, 3] / gain
+
+        boxes = np.column_stack((left, top, width, height)).astype(int).tolist()
+        scores = max_scores[mask].tolist()
+        class_ids = det_class_ids[mask].tolist()
 
         indices = cv2.dnn.NMSBoxes(boxes, scores, confidence_threshold, self.iou_threshold)
 

@@ -169,14 +169,15 @@ class TestTeamStripRefresh(unittest.TestCase):
 class TestInstall(unittest.TestCase):
 
     def test_install_is_idempotent(self):
-        class FakeRunBar:
-            pass
-
-        with mock_patch.object(to, '_INSTALLED', False), \
-             mock_patch('Mon.ui.qt.shell.run_bar.RunBar', FakeRunBar, create=True):
-            self.assertTrue(to.install())
-            self.assertEqual(FakeRunBar.__init__, to._patched_run_bar_init)
-            self.assertFalse(to.install())
+        from Mon.hooks import hooks
+        hooks.reset()
+        try:
+            with mock_patch.object(to, '_INSTALLED', False):
+                self.assertTrue(to.install())
+                self.assertTrue(hooks.unregister_run_bar_widget_factory('monster_ww.team_overlay'))
+                self.assertFalse(to.install())
+        finally:
+            hooks.reset()
 
     def test_install_failure_returns_false(self):
         with mock_patch.object(to, '_INSTALLED', False), \

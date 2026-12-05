@@ -105,6 +105,33 @@ def _flow_starts_game(task):
         return False
 
 
+def _should_skip_start_device(task):
+    """Return skip reason string if framework start_device should be skipped, else None."""
+    if not _wants_task_start_game():
+        return 'task-start auto launch disabled'
+    if _flow_starts_game(task):
+        return 'custom flow owns game start'
+    return None
+
+
+def _should_start_device_hook(controller, task):
+    reason = _should_skip_start_device(task)
+    if reason:
+        task_name = type(task).__name__ if task is not None else None
+        flow_name = None
+        try:
+            from src.schedule_runtime import scheduled_plan_for
+            flow_name = (scheduled_plan_for(task)
+                         or getattr(task, 'config', {}).get('Custom Flow')
+                         or getattr(task, 'flow_name', None))
+        except Exception:
+            pass
+        logger.info('%s; skipping framework start_device task=%s flow=%s',
+                    reason, task_name, flow_name)
+        return False, reason
+    return True, None
+
+
 def _start_device(self, *args, **kwargs):
     """只拦截框架在任务运行前的预启动，放行任务内部显式启动。
 
@@ -118,22 +145,8 @@ def _start_device(self, *args, **kwargs):
     if not kwargs.get('initial_refresh_done', False):
         return _original_start_device(self, *args, **kwargs)
     task = self.__dict__.get('_active_task')
-    if not _wants_task_start_game():
-        reason = 'task-start auto launch disabled'
-    elif _flow_starts_game(task):
-        reason = 'custom flow owns game start'
-    else:
-        reason = None
-    if reason:
-        task_name = type(task).__name__ if task is not None else None
-        flow_name = None
-        try:
-            flow_name = getattr(task, 'flow_name', None) or getattr(task, 'config', {}).get(
-                'Custom Flow')
-        except Exception:
-            pass
-        logger.info('%s; skipping framework start_device task=%s flow=%s',
-                    reason, task_name, flow_name)
+    allow, _reason = _should_start_device_hook(self, task)
+    if not allow:
         # start_device 成功时会发 starting_emulator(True, None, 0) 通知 UI 收起
         # 启动进度条；这里必须同样发出，否则弹窗会一直转圈。
         try:
@@ -146,10 +159,22 @@ def _start_device(self, *args, **kwargs):
 
 
 def install():
-    """包装 StartController.start_device。失败静默降级为框架原行为。"""
+    """安装预启动控制扩展：优先注册 Mon.hooks，旧框架回退补丁。"""
     global _INSTALLED, _PATCHED, _original_start_device
     if _INSTALLED:
         return
+    try:
+        from Mon.hooks import hooks
+        hooks.register_should_start_device(
+            _should_start_device_hook, name='monster_ww.flow_start', order=10
+        )
+        _INSTALLED = True
+        logger.info('flow start hook registered via Mon.hooks')
+        return
+    except ImportError:
+        pass
+    except Exception as error:
+        logger.warning('flow start Mon.hooks registration failed, falling back: %s', error)
     try:
         from Mon.core.start_controller import StartController
         if _PATCHED is not None and getattr(StartController, '__dict__', {}).get('start_device') is _PATCHED:

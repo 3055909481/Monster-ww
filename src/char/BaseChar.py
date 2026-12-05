@@ -400,7 +400,7 @@ class BaseChar:
         while True:
             if time.time() - start > the_time_out:
                 self.task.in_liberation = False
-                if the_time_out == 0:
+                if time_out == 0:
                     self.alert_skill_failed()
                 break
             elif self.task.in_liberation and time.time() - start > 6:
@@ -416,6 +416,7 @@ class BaseChar:
                     if now - resonance_click_time > 6:
                         self.task.in_liberation = False
                         self.logger.error(f'resonance animation too long, breaking')
+                        break
                     if (click_f and now - animation_start >= animation_min_duration
                             and now - last_f_click >= 0.1):
                         self.task.send_key('f')

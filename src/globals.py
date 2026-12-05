@@ -1,8 +1,7 @@
 import os.path
+import threading
 
-import cv2
-
-from Mon import Config, Logger, get_path_relative_to_exe, og
+from Mon import Logger, get_path_relative_to_exe, og
 
 logger = Logger.get_logger(__name__)
 
@@ -11,6 +10,7 @@ class Globals:
 
     def __init__(self, exit_event):
         self._yolo_model = None
+        self._yolo_lock = threading.Lock()
         self.mini_map_arrow = None
         self.logged_in = False
 
@@ -39,17 +39,19 @@ class Globals:
     @property
     def yolo_model(self):
         if self._yolo_model is None:
-            weights = get_path_relative_to_exe(os.path.join("assets", "echo_model", "echo.onnx"))
-            if og.config.get("ocr").get("params").get("use_openvino"):
-                logger.info("yolo_model Using OpenVinoYolo8Detect")
-                from src.OpenVinoYolo8Detect import OpenVinoYolo8Detect
-                self._yolo_model = OpenVinoYolo8Detect(
-                    weights=weights)
-            else:
-                logger.info("yolo_model Using OnnxYolo8Detect")
-                from src.OnnxYolo8Detect import OnnxYolo8Detect
-                self._yolo_model = OnnxYolo8Detect(
-                    weights=weights)
+            with self._yolo_lock:
+                if self._yolo_model is None:
+                    weights = get_path_relative_to_exe(os.path.join("assets", "echo_model", "echo.onnx"))
+                    ocr_cfg = (og.config or {}).get("ocr") or {}
+                    ocr_params = ocr_cfg.get("params") or {}
+                    if ocr_params.get("use_openvino"):
+                        logger.info("yolo_model Using OpenVinoYolo8Detect")
+                        from src.OpenVinoYolo8Detect import OpenVinoYolo8Detect
+                        self._yolo_model = OpenVinoYolo8Detect(weights=weights)
+                    else:
+                        logger.info("yolo_model Using OnnxYolo8Detect")
+                        from src.OnnxYolo8Detect import OnnxYolo8Detect
+                        self._yolo_model = OnnxYolo8Detect(weights=weights)
         return self._yolo_model
 
     def yolo_detect(self, image, threshold=0.6, label=-1):

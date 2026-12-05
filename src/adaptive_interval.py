@@ -101,17 +101,28 @@ def _resolve_interval_ms(executor):
     return True, (low if low == high else random.uniform(low, high))
 
 
-def _patched_trigger_sleep(self):
+_ORIGINAL_TRIGGER_SLEEP = None
+
+
+def _adaptive_sleep_hook(executor):
+    """Mon.hooks trigger_sleep provider: return True when handled."""
     try:
-        adaptive, interval_ms = _resolve_interval_ms(self)
+        adaptive, interval_ms = _resolve_interval_ms(executor)
     except Exception:
-        adaptive, interval_ms = False, 0
+        return False
+    if not adaptive:
+        return False
+    if interval_ms > 0:
+        executor.sleep(interval_ms / 1000.0)
+    return True
 
-    if adaptive:
-        if interval_ms > 0:
-            self.sleep(interval_ms / 1000.0)
+
+def _patched_trigger_sleep(self):
+    if _adaptive_sleep_hook(self):
         return
-
+    if _ORIGINAL_TRIGGER_SLEEP is not None:
+        _ORIGINAL_TRIGGER_SLEEP(self)
+        return
     # 原行为：完全等价于框架 TaskExecutor.trigger_sleep
     interval = self.basic_options.get('Trigger Interval', 1)
     if interval:
@@ -119,12 +130,22 @@ def _patched_trigger_sleep(self):
 
 
 def install():
-    """安装补丁，幂等。返回 True 表示本次实际安装。"""
-    global _INSTALLED
+    """安装自适应间隔扩展，幂等。优先通过 Mon.hooks 注册，旧框架回退补丁。"""
+    global _INSTALLED, _ORIGINAL_TRIGGER_SLEEP
     if _INSTALLED:
         return False
     try:
+        from Mon.hooks import hooks
+        hooks.register_trigger_sleep(_adaptive_sleep_hook, name='monster_ww.adaptive_interval', order=10)
+        _INSTALLED = True
+        return True
+    except ImportError:
+        pass
+    except Exception as exc:
+        logger.warning('adaptive interval Mon.hooks registration failed, falling back: %s', exc)
+    try:
         from Mon.task.TaskExecutor import TaskExecutor
+        _ORIGINAL_TRIGGER_SLEEP = TaskExecutor.trigger_sleep
         TaskExecutor.trigger_sleep = _patched_trigger_sleep
         _INSTALLED = True
         return True

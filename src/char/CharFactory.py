@@ -203,7 +203,9 @@ def get_char_by_pos(task, box, index, old_char):
         char = _find_registered_char(task, box, info)
         if char:
             cls = info.get('cls')
-            if not isinstance(old_char, cls):
+            # 兼容工坊自定义角色类（继承 BaseChar 但同名）：只要类名与内置类一致则保留实例
+            same_char_class = isinstance(old_char, cls) or (type(old_char).__name__ == cls.__name__)
+            if not same_char_class:
                 return _apply_char_config(task, cls(task, index, char_name=info['canonical_name'],
                                                     confidence=char.confidence,
                                                     ring_index=info.get('ring_index', -1),
@@ -258,7 +260,14 @@ def apply_team_char_classes(task, chars):
             char_type=char.char_type,
             buff_time=char.buff_time,
         )
-        replacement.__dict__.update(char.__dict__)
+        # 仅迁移运行期状态字段，避免旧内置类的 __dict__ 覆盖自定义配队角色在 __init__ 中定制的参数。
+        for field in (
+            'is_current_char', 'last_switch_time', 'last_switch_in_time',
+            'last_buff_time', 'last_full_con_switch_time', 'last_res',
+            'last_echo', 'last_liberation', 'last_perform', 'last_outro_time',
+        ):
+            if hasattr(char, field):
+                setattr(replacement, field, getattr(char, field))
         chars[index] = replacement
     return chars
 

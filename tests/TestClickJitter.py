@@ -98,20 +98,17 @@ class TestPatchedClick(unittest.TestCase):
 class TestInstall(unittest.TestCase):
 
     def test_install_is_idempotent(self):
-        from Mon.task.task import BaseTask
-        real_click = BaseTask.click
-        real_orig = cj._ORIGINAL_CLICK
+        from Mon.hooks import hooks
         real_installed = cj._INSTALLED
+        hooks.reset()
         try:
             cj._INSTALLED = False
-            cj._ORIGINAL_CLICK = None
             self.assertTrue(cj.install())
-            self.assertIs(BaseTask.click, cj._patched_click)
+            self.assertTrue(hooks.unregister_click_transform('monster_ww.click_jitter'))
             self.assertFalse(cj.install())
         finally:
-            BaseTask.click = real_click
-            cj._ORIGINAL_CLICK = real_orig
             cj._INSTALLED = real_installed
+            hooks.reset()
 
 
 if __name__ == '__main__':

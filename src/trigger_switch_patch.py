@@ -21,8 +21,15 @@ _PATCHED = None  # 记录包装后的函数，用于幂等（不用函数属性�
 
 def _persist(task, enabled):
     """同步把开关状态写进任务配置。返回是否成功。"""
+    try:
+        from Mon.hooks import persist_trigger_switch
+        return persist_trigger_switch(task, enabled)
+    except ImportError:
+        pass
     config = getattr(task, 'config', None)
-    if config is None or '_enabled' not in config:
+    if config is None:
+        return False
+    if '_enabled' not in config and not hasattr(task, 'trigger_interval'):
         return False
     try:
         if bool(config.get('_enabled')) != bool(enabled):
@@ -34,7 +41,7 @@ def _persist(task, enabled):
 
 
 def install():
-    """包装 tasks_page.set_trigger_enabled，保证开关状态落盘。失败静默降级。"""
+    """保证触发任务开关状态落盘：若框架已原生持久化则跳过 monkeypatch。"""
     global _INSTALLED, _PATCHED
     if _INSTALLED:
         return
@@ -42,6 +49,10 @@ def install():
         import importlib
         tasks_page = importlib.import_module('Mon.ui.qt.tasks.tasks_page')
         current = tasks_page.set_trigger_enabled
+        if getattr(current, '_mon_persists_trigger_switch', False):
+            _INSTALLED = True
+            logger.info('trigger switch persistence handled natively by Mon-script')
+            return
         # 幂等：已装过就不再包第二层。用模块级 _PATCHED 比对，不依赖函数属性
         # （Cython 编译后函数是 builtin_function_or_method，无法 setattr）。
         if _PATCHED is not None and current is _PATCHED:

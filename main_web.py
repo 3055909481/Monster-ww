@@ -1,8 +1,7 @@
 if __name__ == "__main__":
-    from config import config
-    from Mon import OK
+    from src.bootstrap import bootstrap
 
-    config = config
+    OK, config = bootstrap(gui_type="web")
     config["gui"] = {
         "type": "web",
         "launch_mode": "pywebview",  # default

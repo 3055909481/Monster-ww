@@ -216,12 +216,15 @@ class TestBasicOptionsIntegration(unittest.TestCase):
 class TestInstall(unittest.TestCase):
 
     def test_install_is_idempotent(self):
-        fake_cls = Mock()
-        with mock_patch.object(ai, '_INSTALLED', False), \
-             mock_patch('Mon.task.TaskExecutor.TaskExecutor', fake_cls, create=True):
-            self.assertTrue(ai.install())
-            self.assertEqual(fake_cls.trigger_sleep, ai._patched_trigger_sleep)
-            self.assertFalse(ai.install())
+        from Mon.hooks import hooks
+        hooks.reset()
+        try:
+            with mock_patch.object(ai, '_INSTALLED', False):
+                self.assertTrue(ai.install())
+                self.assertTrue(hooks.unregister_trigger_sleep('monster_ww.adaptive_interval'))
+                self.assertFalse(ai.install())
+        finally:
+            hooks.reset()
 
     def test_install_failure_returns_false(self):
         with mock_patch.object(ai, '_INSTALLED', False), \

@@ -54,8 +54,11 @@ def team_from_tasks(executor):
     for pool_name in ('trigger_tasks', 'onetime_tasks'):
         pools.extend(getattr(executor, pool_name, None) or [])
     for task in pools:
-        chars = getattr(task, 'chars', None)
-        if not chars or len(chars) != 3 or any(char is None for char in chars):
+        raw_chars = getattr(task, 'chars', None)
+        if not raw_chars:
+            continue
+        chars = tuple(raw_chars)
+        if len(chars) != 3 or any(char is None for char in chars):
             continue
         entries = [_class_name(char) for char in chars]
         if not all(cls for cls, _ in entries):
@@ -194,18 +197,24 @@ class TeamStrip(QWidget):
             logger.debug('team strip refresh skipped: %s', exc)
 
 
+def _create_team_strip(run_bar):
+    strip = TeamStrip(run_bar)
+    run_bar._team_strip = strip
+    strip.refresh()
+    timer = getattr(run_bar, 'timer', None)
+    if timer is not None and hasattr(timer, 'timeout'):
+        timer.timeout.connect(strip.refresh)
+    return strip
+
+
 def _patched_run_bar_init(self, exit_event, parent=None):
     # 先执行原构造，再插入队伍条
     _original_run_bar_init(self, exit_event, parent)
     try:
-        strip = TeamStrip(self)
-        self._team_strip = strip
+        strip = _create_team_strip(self)
         layout = self.layout()
         # connection_pill 是第 0 个控件，插到它右侧、addStretch 之前
         layout.insertWidget(1, strip, 0, Qt.AlignmentFlag.AlignVCenter)
-        strip.refresh()
-        # 复用 RunBar 已有 1s timer 一起刷新，避免多开定时器
-        self.timer.timeout.connect(strip.refresh)
     except Exception as exc:
         logger.warning('team overlay install skipped: %s', exc)
 
@@ -214,10 +223,19 @@ _original_run_bar_init = None
 
 
 def install():
-    """安装补丁，幂等。返回 True 表示本次实际安装。"""
+    """安装队伍条扩展，幂等。优先注册 Mon.hooks，旧框架回退补丁。"""
     global _INSTALLED, _original_run_bar_init
     if _INSTALLED:
         return False
+    try:
+        from Mon.hooks import hooks
+        hooks.register_run_bar_widget_factory(_create_team_strip, name='monster_ww.team_overlay', order=10)
+        _INSTALLED = True
+        return True
+    except ImportError:
+        pass
+    except Exception as exc:
+        logger.warning('team overlay Mon.hooks registration failed, falling back: %s', exc)
     try:
         from Mon.ui.qt.shell.run_bar import RunBar
         _original_run_bar_init = RunBar.__init__

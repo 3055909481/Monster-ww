@@ -1,14 +1,15 @@
 from Mon import Logger, BaseScene
 
 logger = Logger.get_logger(__name__)
+_UNSET = object()
 
 
 class WWScene(BaseScene):
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
-        self._in_team = None
-        self._echo_enhance_btn = None
+        self._in_team = _UNSET
+        self._echo_enhance_btn = _UNSET
         self._in_combat = None
         self.cd_refreshed = False
         self.reset_abyss_start()
@@ -19,8 +20,9 @@ class WWScene(BaseScene):
         self.abyss_start_marker_box = None
 
     def reset(self):
-        self._in_team = None
-        self._echo_enhance_btn = None
+        super().reset()
+        self._in_team = _UNSET
+        self._echo_enhance_btn = _UNSET
         self._in_combat = None
         self.cd_refreshed = False
 
@@ -36,11 +38,11 @@ class WWScene(BaseScene):
         return False
 
     def in_team(self, fun):
-        if self._in_team is None:
+        if self._in_team is _UNSET:
             self._in_team = fun()
         return self._in_team
 
     def echo_enhance_btn(self, fun):
-        if self._echo_enhance_btn is None:
+        if self._echo_enhance_btn is _UNSET:
             self._echo_enhance_btn = fun()
         return self._echo_enhance_btn
