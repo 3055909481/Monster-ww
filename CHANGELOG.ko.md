@@ -2,6 +2,12 @@
 
 버전 기록은 v3.0.0부터 시작합니다.
 
+## v1.1.52 (2026-12-05)
+
+- `1600×900` 및 `1280×720` 해상도에서 가득 찬 협주 링이 `0.89`/`0.92`/`0.94`로 오인식되던 문제를 수정했습니다(`BaseCombatTask.measure_con_arc`): `1080p`(`63px`) 기준의 `CON_MIN_PIXELS_PER_BIN=3`을 박스 높이에 맞춰 비례 조정해 `Aemeath_Lynae_Mornye` 워크숍 로테이션 등에서 모르니가 교체되지 못한 채 전멸하던 현상을 해결했습니다.
+- **파티 워크숍 (`WorkshopDialog`)** 및 관련 대화상자(`ExportTeamDialog`, `ImportTeamDialog`, `TeamInfoDialog`, `VariantDeleteDialog`, 상세 보기)가 `Dialog._fit()`의 기본 `440px` 너비로 찌그러져 UI가 겹치던 문제를 수정했습니다(`TranslatedDialog.__init__`로 `width` 전달 및 상단 필터 바 여백/최소 너비 개선).
+- 내장된 87개 워크숍 파티 아카이브 전체가 `CustomCharLoader`로 정상 검사·로드됨을 검증하고, `Aemeath_Lynae_Mornye_楽山_3.2.0-mon1.zip` 내 모르니의 `mouse_up()` 해제 보장, `last_heavy` 갱신, `time_out=5` 제한 및 `click_echo()` 오타를 수정했습니다.
+
 ## v1.1.51 (2026-12-05)
 
 - **사용자 정의 흐름 → 작업 실행 (`run_task`)**에 선택한 작업에 따라 동적으로 표시되는 세부 설정 옵션을 추가했습니다(`FlowSteps`, `CustomFlowDialog`, `CustomFlowTask`): 일일 루틴과 동일하게 **악몽 둥지**(모드/목표), **활약도 및 우편 수령**(에코 상자 사용), **무음 구역**, **응소 영역**, **모의 영역**, **육성 목표 자동 보충**, **강적 토벌**, **전가중주**, **에코 파밍**(다단계 하위 설정)을 개별 구성할 수 있습니다.

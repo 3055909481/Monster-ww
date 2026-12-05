@@ -1359,7 +1359,10 @@ class BaseCombatTask(CombatCheck):
         mask = (band & (hue_diff <= CON_HUE_TOLERANCE) & (hsv[..., 1] >= CON_MIN_SATURATION)
                 & (hsv[..., 2] >= CON_MIN_VALUE))
         counts = np.bincount(angle_bins[mask], minlength=CON_ANGLE_BINS)
-        covered = counts >= CON_MIN_PIXELS_PER_BIN
+        # CON_MIN_PIXELS_PER_BIN (=3) was calibrated for 1080p (h=63); at 900p/720p
+        # bins contain only ~5-6 ring pixels so full rings drop to 0.89-0.94.
+        min_pixels = max(1, (h * CON_MIN_PIXELS_PER_BIN) // 63)
+        covered = counts >= min_pixels
         if covered.all():
             return 1
         if not covered.any():

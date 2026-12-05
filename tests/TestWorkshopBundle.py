@@ -18,9 +18,22 @@ class TestWorkshopBundle(unittest.TestCase):
         self.assertEqual(len(listed), self.index['totalCodes'])
 
     def test_aemeath_mon1_fix_included(self):
+        import zipfile
+        from src.char.CustomCharLoader import inspect_team_archive
+
         aemeath = next(t for t in self.index['teams'] if t['slug'] == 'Aemeath_Lynae_Mornye')
         names = {c['filename'] for c in aemeath['codes']}
         self.assertIn('Aemeath_Lynae_Mornye_楽山_3.2.0-mon1.zip', names)
+
+        archive_path = ROOT / 'workshop_bundle' / 'codes' / 'Aemeath_Lynae_Mornye_楽山_3.2.0-mon1.zip'
+        info = inspect_team_archive(archive_path)
+        mornye_code = info['codes']['Mornye']
+        self.assertIn('self.task.mouse_up()', mornye_code)
+        self.assertIn('self.last_heavy = time.time()', mornye_code)
+        self.assertIn('time_out=5', mornye_code)
+        self.assertNotIn('self,self.click_echo()', mornye_code)
+        with zipfile.ZipFile(archive_path) as zf:
+            self.assertIn('Mornye.py', zf.namelist())
 
 
 if __name__ == '__main__':

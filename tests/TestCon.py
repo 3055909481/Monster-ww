@@ -79,6 +79,32 @@ class TestCon(TaskTestCase):
                 self.assertGreaterEqual(con, low)
                 self.assertLessEqual(con, high)
 
+    def test_con_arc_full_rings_scale_to_900p_and_720p(self):
+        full_samples = [
+            ('con_full.png', Elements.FIRE),
+            ('con_full2.png', Elements.HAVOC),
+            ('all_cd_1080p.png', Elements.SPECTRO),
+            ('in_combat.png', Elements.WIND),
+        ]
+        for fname, element in full_samples:
+            img = cv2.imread(f'tests/images/{fname}')
+            h, w = img.shape[:2]
+            scale = h / 2160.0
+            x1 = int(round(w / 2 + (1431 - 1920) * scale))
+            x2 = int(round(w / 2 + (1557 - 1920) * scale))
+            y1 = int(round(1942 * scale))
+            y2 = int(round(2068 * scale))
+            crop = img[y1:y2, x1:x2]
+            for box_size in (63, 53, 42):
+                with self.subTest(fname=fname, box_size=box_size):
+                    resized = cv2.resize(crop, (box_size, box_size), interpolation=cv2.INTER_AREA)
+                    self.assertEqual(self.task.measure_con_arc(resized, element), 1)
+        not_full = cv2.imread('tests/images/con_arc_spectro_96.png')
+        for box_size in (63, 53, 42):
+            with self.subTest(sample='con_arc_spectro_96', box_size=box_size):
+                resized = cv2.resize(not_full, (box_size, box_size), interpolation=cv2.INTER_AREA)
+                self.assertLess(self.task.measure_con_arc(resized, Elements.SPECTRO), 1)
+
 
 if __name__ == '__main__':
     unittest.main()

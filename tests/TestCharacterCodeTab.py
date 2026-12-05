@@ -1073,6 +1073,54 @@ class TestCharacterCodeTab(unittest.TestCase):
         finally:
             tab.deleteLater()
 
+    def test_workshop_and_translated_dialogs_preserve_configured_width_when_open(self):
+        tab = CharacterCodeTab()
+        tab.resize(1280, 932)
+        tab.show()
+        try:
+            workshop_dialog = WorkshopDialog([{
+                "name": "Aemeath_Lynae_Mornye",
+                "description": "【矩阵/深塔】\n测试说明",
+                "author": "Author",
+                "version": "3.2.0",
+                "members": ["Aemeath", "Linnai", "Mornye"],
+                "timestamp": 1795516753,
+                "sizeFormatted": "12 KB",
+            }], parent=tab)
+            workshop_dialog.open()
+            QApplication.processEvents()
+            self.assertEqual(workshop_dialog.panel.width(), 1100)
+            self.assertGreaterEqual(workshop_dialog.search_edit.width(), 220)
+            # Filter bar controls must not overlap horizontally.
+            controls = (
+                workshop_dialog.search_edit,
+                workshop_dialog.char_filter_combo,
+                workshop_dialog.count_label,
+                workshop_dialog.refresh_button,
+            )
+            for prev, nxt in zip(controls, controls[1:]):
+                self.assertLessEqual(
+                    prev.geometry().right() + 1,
+                    nxt.geometry().left(),
+                )
+            workshop_dialog.close()
+
+            export_dialog = ExportTeamDialog("Aemeath_Augusta_Baizhi", tab)
+            export_dialog.open()
+            QApplication.processEvents()
+            self.assertEqual(export_dialog.panel.width(), 520)
+            export_dialog.close()
+
+            import_dialog = ImportTeamDialog(
+                {"name": "Team", "description": "Description", "version": "1.0.0"},
+                "Aemeath, Augusta, Baizhi", tab)
+            import_dialog.open()
+            QApplication.processEvents()
+            self.assertEqual(import_dialog.panel.width(), 560)
+            import_dialog.close()
+        finally:
+            tab.close()
+
 
 if __name__ == "__main__":
     unittest.main()

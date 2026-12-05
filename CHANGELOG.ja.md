@@ -2,6 +2,12 @@
 
 履歴はv3.0.0から掲載しています。
 
+## v1.1.52 (2026-12-05)
+
+- `1600×900`・`1280×720` 環境で協奏リング満タンが `0.89`/`0.92`/`0.94` と誤判定され続ける不具合を修正しました（`BaseCombatTask.measure_con_arc`）：`1080p`（高さ `63px`）基準の `CON_MIN_PIXELS_PER_BIN=3` をボックス高に応じてスケーリングするようにし、ワークショップ編成（`Aemeath_Lynae_Mornye`）でモーニエが交代できず全滅する現象を解消しました。
+- **チームワークショップ (`WorkshopDialog`)** 及び関連ダイアログ（`ExportTeamDialog` / `ImportTeamDialog` / `TeamInfoDialog` / `VariantDeleteDialog` / 詳細ダイアログ）が `Dialog._fit()` の既定幅 `440px` に潰されて表示が重なっていた問題を修正しました（`TranslatedDialog.__init__` へ `width` を透過）。
+- 同梱された全 87 件のワークショップチームアーカイブが `CustomCharLoader` で正常に検証・読込できることを確認し、`Aemeath_Lynae_Mornye_楽山_3.2.0-mon1.zip` 内のモーニエの `mouse_up()` 解放保証、`last_heavy` 更新、`time_out=5` 上限、`click_echo()` タイポを修正しました。
+
 ## v1.1.51 (2026-12-05)
 
 - **カスタムタスクフロー → タスク実行 (`run_task`)** に、選択したタスクに応じた動的設定フォームを追加しました（`FlowSteps` / `CustomFlowDialog` / `CustomFlowTask`）：**夢魘の巣**（モード・対象選択）、**日課報酬とメール受取**（音骸ボックス補充切替）、**無音区掃討**、**凝素領域**、**模擬領域**、**育成目標自動補充**、**強敵討伐**、**戦歌重奏**、**音骸周回**（多段サブ設定対応）を日課ルーチンと同様に個別設定できます。

@@ -2,6 +2,12 @@
 
 El historial comienza en v3.0.0.
 
+## v1.1.52 (2026-12-05)
+
+- Se corrige la lectura errónea del anillo de concierto lleno (`0.89`/`0.92`/`0.94`) en `1600×900` y `1280×720` (`BaseCombatTask.measure_con_arc`): `CON_MIN_PIXELS_PER_BIN=3` estaba fijado para `1080p` (`63px`) sin escalar con la altura del cuadro, lo que impedía cambiar desde Mornye en la rotación de taller `Aemeath_Lynae_Mornye` hasta morir todo el equipo.
+- Se corrige el aplastamiento a `440px` del diálogo **Taller de equipos (`WorkshopDialog`)** y sus subdiálogos (`ExportTeamDialog`, `ImportTeamDialog`, `TeamInfoDialog`, `VariantDeleteDialog` y detalles) en `Dialog._fit()`, propagando `width` desde `TranslatedDialog.__init__` y ajustando la barra de filtros para evitar solapamientos.
+- Se verifica la carga correcta de los 87 archivos ZIP incluidos del taller mediante `CustomCharLoader` y se endurece `Mornye.py` en `Aemeath_Lynae_Mornye_楽山_3.2.0-mon1.zip` (`mouse_up()` en `try/finally`, actualización de `last_heavy`, límite `time_out=5` y corrección tipográfica en `click_echo()`).
+
 ## v1.1.51 (2026-12-05)
 
 - Se añaden subformularios de configuración específicos por tarea en **Flujo personalizado (`自定义任务流`) → Ejecutar tarea (`执行任务`)** (`FlowSteps`, `CustomFlowDialog`, `CustomFlowTask`): al elegir cada tarea se muestran dinámicamente sus opciones correspondientes (igual que en la rutina diaria) para Nido de Pesadilla (`梦魇巢穴`), reclamo diario con caja de Eco, Campo Tácito (`无音清剿`), Dominio de Forgery (`凝素领域`), Simulación (`模拟领域`), Objetivos de cultivo (`培养目标自动补齐`), Desafío de Jefe (`讨伐强敌`), Desafío Semanal (`战歌重奏`) y obtención de Ecos (`刷取声骸`).

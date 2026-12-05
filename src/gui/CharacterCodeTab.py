@@ -560,8 +560,8 @@ def show_info_bar(parent, message, title=None, error=False):
 
 
 class TranslatedDialog(Dialog):
-    def __init__(self, parent):
-        super().__init__(parent, "")
+    def __init__(self, parent, width=440, min_width=None):
+        super().__init__(parent, "", width=width, min_width=min_width)
 
     def tr(self, message):
         return translate_ui(message)
@@ -676,8 +676,7 @@ def format_workshop_local_time(code, date_only=False):
 
 class TeamSelectionDialog(TranslatedDialog):
     def __init__(self, characters, defaults, parent=None):
-        super().__init__(parent)
-        self.panel.setFixedWidth(440)
+        super().__init__(parent, width=440)
         self.set_dialog_title(self.tr("Create Team"))
         self.body.addWidget(QLabel(self.tr("Select 3 different characters"), self.panel))
         self.combos = []
@@ -705,8 +704,7 @@ class TeamSelectionDialog(TranslatedDialog):
 
 class ExportTeamDialog(TranslatedDialog):
     def __init__(self, default_name, parent=None):
-        super().__init__(parent)
-        self.panel.setFixedWidth(520)
+        super().__init__(parent, width=520)
         self.set_dialog_title(self.tr("Export Team"))
         self.name_edit = QLineEdit(self.panel)
         self.name_edit.setText(default_name)
@@ -744,8 +742,7 @@ class ExportTeamDialog(TranslatedDialog):
 
 class ImportTeamDialog(TranslatedDialog):
     def __init__(self, manifest, translated_team, parent=None):
-        super().__init__(parent)
-        self.panel.setFixedWidth(560)
+        super().__init__(parent, width=560)
         self.set_dialog_title(self.tr("Import Team"))
         self.add_field(self.tr("Name"), manifest["name"])
         # Description: 固定高度的只读滚动区域，避免长说明撑开导入对话框。
@@ -772,8 +769,7 @@ class TeamInfoDialog(TranslatedDialog):
     """The team.json an import keeps, so the author's notes stay readable after importing."""
 
     def __init__(self, manifest, translated_team, parent=None):
-        super().__init__(parent)
-        self.panel.setFixedWidth(560)
+        super().__init__(parent, width=560)
         self.set_dialog_title(self.tr("Team Info"))
         self.add_field(self.tr("Name"), manifest.get("name", ""))
         self.add_field(self.tr("Author"), manifest.get("author", ""))
@@ -797,11 +793,12 @@ class WorkshopDialog(TranslatedDialog):
     refresh_requested = Signal()
 
     def __init__(self, codes, team_name=None, parent=None):
-        super().__init__(parent)
+        super().__init__(parent, width=1100)
         self.all_codes = list(codes)
         self.filtered_codes = list(codes)
-        self.panel.setFixedWidth(1100)
-        self.panel.setMinimumHeight(560)
+        parent_height = self.parentWidget().height() if self.parentWidget() is not None else 0
+        min_height = min(560, max(380, parent_height - 64)) if parent_height > 0 else 560
+        self.panel.setMinimumHeight(min_height)
         if team_name:
             title = self.tr("{team_name} - Team Workshop").format(team_name=team_name)
         else:
@@ -809,7 +806,9 @@ class WorkshopDialog(TranslatedDialog):
         self.set_dialog_title(title)
 
         filter_layout = QHBoxLayout()
+        filter_layout.setSpacing(10)
         self.search_edit = QLineEdit(self.panel)
+        self.search_edit.setMinimumWidth(220)
         self.search_edit.setPlaceholderText(
             self.tr("Search by team, character, author or description...")
         )
@@ -836,9 +835,13 @@ class WorkshopDialog(TranslatedDialog):
         self.char_filter_combo.currentIndexChanged.connect(self._apply_filter)
 
         self.count_label = QLabel("", self.panel)
+        self.count_label.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Preferred)
+
+        char_label = QLabel(self.tr("Character:"), self.panel)
+        char_label.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Preferred)
 
         filter_layout.addWidget(self.search_edit, 1)
-        filter_layout.addWidget(QLabel(self.tr("Character:"), self.panel))
+        filter_layout.addWidget(char_label)
         filter_layout.addWidget(self.char_filter_combo)
         filter_layout.addWidget(self.count_label)
         self.refresh_button = Button(self.tr("Refresh"), icon="refresh", parent=self.panel)
@@ -849,6 +852,7 @@ class WorkshopDialog(TranslatedDialog):
         self.body.addLayout(filter_layout)
 
         self.table = QTableWidget(self.panel)
+        self.table.setMinimumHeight(max(300, min_height - 170))
         self.table.setColumnCount(8)
         self.table.setHorizontalHeaderLabels([
             self.tr("Team"), self.tr("Scene"), self.tr("Difficulty"),
@@ -861,6 +865,7 @@ class WorkshopDialog(TranslatedDialog):
         self.table.verticalHeader().setVisible(False)
         self.table.verticalHeader().setDefaultSectionSize(40)
         self.table.horizontalHeader().setDefaultAlignment(Qt.AlignLeft | Qt.AlignVCenter)
+        self.table.horizontalHeader().setMinimumSectionSize(60)
         self.table.horizontalHeader().setSectionResizeMode(0, QHeaderView.Interactive)
         self.table.horizontalHeader().setSectionResizeMode(1, QHeaderView.Interactive)
         self.table.horizontalHeader().setSectionResizeMode(2, QHeaderView.Interactive)
@@ -1002,8 +1007,7 @@ class WorkshopDialog(TranslatedDialog):
     def _on_row_double_clicked(self, row, _col):
         if 0 <= row < len(self.filtered_codes):
             code = self.filtered_codes[row]
-            dialog = TranslatedDialog(self.window())
-            dialog.panel.setFixedWidth(560)
+            dialog = TranslatedDialog(self.window(), width=560)
             dialog.set_dialog_title(self.tr("Configuration Details"))
             dialog.add_field(self.tr("Team"), self._team_display_text(code))
             dialog.add_field(self.tr("Name"), code.get("name", ""))
@@ -1029,8 +1033,7 @@ class VariantDeleteDialog(TranslatedDialog):
     """挑要删的存档，生效中的那份不在列表里。"""
 
     def __init__(self, variants, parent=None):
-        super().__init__(parent)
-        self.panel.setFixedWidth(520)
+        super().__init__(parent, width=520)
         self.set_dialog_title(self.tr("Delete Saved Variants"))
         self.body.addWidget(QLabel(
             self.tr("Check the variants to delete (the active one is not listed; deletion is permanent):"),
