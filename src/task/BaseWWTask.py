@@ -1302,6 +1302,8 @@ class BaseWWTask(BaseTask):
     def walk_find_echo(self, backward_time=1, time_out=3):
         if self.walk_until_f(time_out=time_out, backward_time=backward_time, target_text=self.absorb_echo_text(),
                              raise_if_not_found=False, check_combat=True):  # find and pick echo
+            if getattr(self, '_in_combat', False):
+                return False
             logger.debug(f'farm echo found echo move forward walk_until_f to find echo')
             return self.pick_f()
 

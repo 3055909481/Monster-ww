@@ -2,6 +2,12 @@
 
 版本历史从v3.0.0开始。
 
+## v1.1.55 (2026-12-05)
+
+- 修复界面默认显示英文与部分文案未汉化的问题：内置有效的 Qt `.qm` 语言包到 `i18n/qt/` 并新增 `src/ui_i18n_patch.py`，在未显式配置语言时默认启用简体中文（`zh_CN`）并绕过框架损坏的 `:/i18n` 资源偏移；将 `config['locale']` 默认设为 `'zh_CN'`，修正 `CharacterCodeTab.tr()` 改走 `translate_ui()`，并同步补全编译全部 5 套 `ok.po`/`ok.mo`（涵盖基础选项、自动选择最新副本开关、日常/任务流设置与多账号监控字段）。
+- 修复 `FarmEchoTask.farm_and_claim` 在转阶段短暂脱战后卡等领奖超时退本的问题（如 `千傀重楼`）：`BaseWWTask.walk_find_echo` 在寻路期间重新入战时不再误按 `F`，且 `_open_boss_claim_dialog()` 在未出宝箱但检测到仍在战斗时立即恢复 `combat_once()` 续战，不再干等 21 秒报错 `Boss claim dialog did not open`。
+- 为 `BaseChar.click_liberation()` 与 `BaseCombatTask.combat_once()` 增加连续失败兜底（兼容旧版已导入工坊角色轴的无超时 `while not self.click_liberation()` 循环）：连续紧密重试达 `1.5s` 时执行 `check_combat()` 避免战后卡死，达 `8.0s` 仍卡住则抛出 `StuckCharTurnException` 自动结束当前角色回合切人续战。
+
 ## v1.1.54 (2026-12-05)
 
 - 加固战歌重奏/讨伐强敌领奖交互（`FarmEchoTask._open_boss_claim_dialog`），解决战斗后多次出现 `Boss claim dialog did not open` 导致白打退本的问题：战后宝箱等待提升至 8 秒，找不到宝箱图标时尝试安全居中视角再扫，先严格以「领取」文字作为寻路终点（避免被掉落声骸或普通 F 提前截停），并增加一次重新靠拢并按 F 的重试机会。

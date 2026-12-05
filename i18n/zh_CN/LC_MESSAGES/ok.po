@@ -21,9 +21,7 @@ msgstr "自动游戏快捷键与软件设置中不一致! 请检查是否正确�
 msgid "Can not switch to levitator please ensure you have equipped echos!"
 msgstr "无法切换工具栏到控物, 请确保已经装备主声骸, 并工具栏切换为控物!"
 
-msgid ""
-"(1-6) Important, Choose which level to farm, lower levels might not produce "
-"a echo"
+msgid "(1-6) Important, Choose which level to farm, lower levels might not produce a echo"
 msgstr "(1-6) 重要, 选择你对应世界等级可以产出声骸的难度, 从上到下为1-6"
 
 msgid "Boss1"
@@ -68,9 +66,7 @@ msgstr "共鸣解放快捷键(默认r)"
 msgid "Auto Target"
 msgstr "自动选取敌人"
 
-msgid ""
-"Turn off to enable auto combat only when manually target enemy using middle "
-"click"
+msgid "Turn off to enable auto combat only when manually target enemy using middle click"
 msgstr "关闭时仅在手动鼠标中键选取敌人后才会自动战斗"
 
 msgid "Repeat Farm Count"
@@ -199,12 +195,10 @@ msgstr "小月卡设置"
 msgid "Monthly Card Time"
 msgstr "月卡时间"
 
-msgid ""
-"Your computer's local time when the monthly card will popup, hour in (1-24)"
+msgid "Your computer's local time when the monthly card will popup, hour in (1-24)"
 msgstr "几点会弹出月卡提示, 本地计算机时间(1-24)"
 
-msgid ""
-"must be in game world and in teams, please check you game resolution is 16:9"
+msgid "must be in game world and in teams, please check you game resolution is 16:9"
 msgstr "必须在大世界队伍中, 请点击截图测试,检查游戏分辨率是否是16:9"
 
 msgid "Capture Frame Count"
@@ -249,9 +243,7 @@ msgstr "否"
 msgid "True"
 msgstr "是"
 
-msgid ""
-"Can't load game hotkey, please equip echos for all characters and use A-Z as"
-" hotkeys for skills, detected key:{}"
+msgid "Can't load game hotkey, please equip echos for all characters and use A-Z as hotkeys for skills, detected key:{}"
 msgstr "检测技能快捷键失败{},请确认已装备声骸,并且使用A-Z字母为游戏快捷键,如果确认无误依然报错,配置关闭快捷键检测."
 
 msgid "Tool Key"
@@ -323,13 +315,11 @@ msgstr "罗蕾莱"
 msgid "click f2 to open the book"
 msgstr "点击F2打开书"
 
-msgid ""
-"Check configs to keep, click start in game world, must be in a 16:9 screen "
-"ratio"
+msgid "Check configs to keep, click start in game world, must be in a 16:9 screen ratio"
 msgstr "必须16:9分辨率, 没有勾选的都会标记为弃置, 大世界启动"
 
 msgid "Boss"
-msgstr ""
+msgstr "讨伐目标"
 
 msgid "Celestial Light"
 msgstr "浮星祛暗"
@@ -448,15 +438,10 @@ msgstr "自动合成声骸"
 msgid "Data Merge Completed!"
 msgstr "自动合成声骸完成!"
 
-msgid ""
-"Auto combat error: Make sure you're equipping echos and turn off effect that"
-" changes the game color, (Game Gammar/Nvidia AMD Game Filter), turn off "
-"Motion Blur in game video options"
+msgid "Auto combat error: Make sure you're equipping echos and turn off effect that changes the game color, (Game Gammar/Nvidia AMD Game Filter), turn off Motion Blur in game video options"
 msgstr "自动战斗错误:请确认已装备声骸,关闭运动模糊,游戏为默认亮度,并关闭夜灯模式/显示器高级色彩/显卡滤镜等一切改变游戏颜色的配置."
 
-msgid ""
-"Auto combat error: Make sure to turn off effect that changes the game color,"
-" (Game Gammar/Nvidia AMD Game Filter/HDR)"
+msgid "Auto combat error: Make sure to turn off effect that changes the game color, (Game Gammar/Nvidia AMD Game Filter/HDR)"
 msgstr "自动战斗错误:请设置游戏为默认亮度,并关闭夜灯模式/显示器高级色彩/显卡滤镜/HDR等一切改变游戏颜色的配置."
 
 msgid "Auto Login"
@@ -489,9 +474,7 @@ msgstr "日常一条龙"
 msgid "Dreamless"
 msgstr "无妄者"
 
-msgid ""
-"Farms the selected Tacet Suppression, until no stamina. Must be able to "
-"teleport (F2)."
+msgid "Farms the selected Tacet Suppression, until no stamina. Must be able to teleport (F2)."
 msgstr "刷选定的无音区, 直到没有体力, 需要可传送"
 
 msgid "Login, claim monthly card, farm echo, and claim daily reward"
@@ -539,9 +522,7 @@ msgstr "战斗后自动拾取声骸"
 msgid "Farm Map with Star Path"
 msgstr "标记寻路刷大地图"
 
-msgid ""
-"Farm world map with a marked path of stars (diamond as the starting point), "
-"start in the map screen"
+msgid "Farm world map with a marked path of stars (diamond as the starting point), start in the map screen"
 msgstr "刷用星星标记的路径, 钻石作为起点, 在大地图界面开始, 工具使用钩锁."
 
 msgid "Stars"
@@ -565,8 +546,7 @@ msgstr "战斗开始前等待时间(秒)"
 msgid "Simulation Challenge"
 msgstr "模拟领域"
 
-msgid ""
-"Farms the selected Simulation Challenge. Must be able to teleport (F2)."
+msgid "Farms the selected Simulation Challenge. Must be able to teleport (F2)."
 msgstr "需要「黎那汐塔-角斗士的肖像」可传送"
 
 msgid "Material Selection"
@@ -599,8 +579,7 @@ msgstr "F2列表中第几个凝素领域"
 msgid "not enough stamina"
 msgstr "体力不足"
 
-msgid ""
-"Click skill failed, check if the keybinding is correct in Monster-ww settings!"
+msgid "Click skill failed, check if the keybinding is correct in Monster-ww settings!"
 msgstr "释放技能失败, 请检查Monster-ww按键设置是正确!"
 
 msgid "Change Time to Night"
@@ -750,8 +729,7 @@ msgstr "必要时，前往梦魇巢穴获取声骸完成日常"
 msgid "Continue Farm After Daily"
 msgstr "完成日常后继续刷取体力"
 
-msgid ""
-"After completing daily activity, continue farming stamina until depleted."
+msgid "After completing daily activity, continue farming stamina until depleted."
 msgstr "在完成日常任务活跃度之后仍然刷取体力直到体力耗尽"
 
 msgid "F10"
@@ -817,9 +795,7 @@ msgstr "已确认选中账号：{account}"
 msgid "Account display does not match, retrying ({attempt}/{max_retries})"
 msgstr "账号显示不匹配，重试（{attempt}/{max_retries}）"
 
-msgid ""
-"Account selection failed after {max_retries} retries; {account} is still not"
-" displayed. Continuing login attempt"
+msgid "Account selection failed after {max_retries} retries; {account} is still not displayed. Continuing login attempt"
 msgstr "账号选择失败，已重试 {max_retries} 次仍未显示 {account}，继续尝试登录"
 
 msgid "Failed to switch account"
@@ -943,14 +919,10 @@ msgstr "重置自定义代码"
 msgid "Reset this character to built in code and remove the custom code?"
 msgstr "将此角色重置为内置代码并移除自定义代码吗？"
 
-msgid ""
-"Custom code matches built in code. Removed custom code and switched to built"
-" in."
+msgid "Custom code matches built in code. Removed custom code and switched to built in."
 msgstr "自定义代码与内置代码相同。已移除自定义代码并切换到内置。"
 
-msgid ""
-"Custom code matches built in code. Removed custom code, switched to built "
-"in, and reloaded loaded characters."
+msgid "Custom code matches built in code. Removed custom code, switched to built in, and reloaded loaded characters."
 msgstr "自定义代码与内置代码相同。已移除自定义代码，切换到内置，并重新加载已加载角色。"
 
 msgid "Custom code reset to built in code."
@@ -968,18 +940,13 @@ msgstr "我想实现："
 msgid "Please modify the full {class_name} character automation code above."
 msgstr "请修改上面完整的 {class_name} 角色自动化代码。"
 
-msgid ""
-"Return only the complete modified Python code for the whole file, not a "
-"patch and not an explanation."
+msgid "Return only the complete modified Python code for the whole file, not a patch and not an explanation."
 msgstr "只返回整个文件完整修改后的 Python 代码，不要返回补丁或解释。"
 
-msgid ""
-"Keep the class name as {class_name}. Preserve imports that are still needed."
+msgid "Keep the class name as {class_name}. Preserve imports that are still needed."
 msgstr "保持类名为 {class_name}。保留仍然需要的 import。"
 
-msgid ""
-"Use this BaseChar reference while reasoning about helper methods, task APIs,"
-" state, switching, cooldowns, and combat flow:"
+msgid "Use this BaseChar reference while reasoning about helper methods, task APIs, state, switching, cooldowns, and combat flow:"
 msgstr "在思考辅助方法、任务 API、状态、切人、冷却和战斗流程时，请使用这个 BaseChar 参考："
 
 msgid "Rover: Spectro"
@@ -1156,9 +1123,7 @@ msgstr "自动检测并点击乐园操作，直到任务停止。"
 msgid "Check Weekly Garden"
 msgstr "检查每周乐园"
 
-msgid ""
-"After claiming daily rewards, check weekly Garden progress and run Garden "
-"Task if 6000 points has not been reached."
+msgid "After claiming daily rewards, check weekly Garden progress and run Garden Task if 6000 points has not been reached."
 msgstr "领取日常奖励后检查每周乐园进度；如果尚未达到 6000 点，则运行乐园任务。"
 
 msgid "Guidebook Key"
@@ -1173,9 +1138,7 @@ msgstr "秧秧·玄翎"
 msgid "Merge Discarded Echoes"
 msgstr "融合已弃置声骸"
 
-msgid ""
-"Must have 1000 discarded Echo to Run, Merge discarded Echoes in full "
-"batches of 100."
+msgid "Must have 1000 discarded Echo to Run, Merge discarded Echoes in full batches of 100."
 msgstr "运行前必须有1000个已弃置声骸，每批融合100个。"
 
 msgid "Bag Key"
@@ -1460,18 +1423,14 @@ msgstr "特异梦魇"
 msgid "Which Special Nightmare to Teleport"
 msgstr "传送到第几个特异梦魇"
 
-
 msgid "Failed to read game assets quality config. Starting with HD assets."
 msgstr "读取游戏资源画质配置失败，将使用高清（HD）资源启动。"
 
 msgid "Tacet Elimination"
 msgstr "无音消除"
 
-msgid ""
-"Start on the current event screen. Complete prerequisite stages, then play "
-"Final Elimination for the highest possible score until turns run out."
+msgid "Start on the current event screen. Complete prerequisite stages, then play Final Elimination for the highest possible score until turns run out."
 msgstr "从活动当前界面开始，完成前置关卡后挑战一局终局消除，尽可能争取高分，直到回合耗尽后自然结算。运行期间需要游戏处于前台。"
-
 
 msgid "Roccia C6"
 msgstr "洛可可6链（主输出）"
@@ -1479,10 +1438,8 @@ msgstr "洛可可6链（主输出）"
 msgid "Export Selected"
 msgstr "导出所选队伍"
 
-
 msgid "Export Current"
 msgstr "导出当前队伍"
-
 
 msgid "No current team detected."
 msgstr "未检测到当前队伍。"
@@ -1635,8 +1592,7 @@ msgid "Start after filtering Echoes on the bag's Echo screen!"
 msgstr "必须在背包声骸界面过滤后开始!"
 
 #, python-brace-format
-msgid ""
-"No more Echoes to modify. Finished! Enhanced: {total}, matching: {matching}"
+msgid "No more Echoes to modify. Finished! Enhanced: {total}, matching: {matching}"
 msgstr "无可修改声骸, 任务结束! 强化{total}个, 符合条件{matching}个"
 
 msgid "Cannot find the current main stat!"
@@ -1702,9 +1658,7 @@ msgid "\"self.stamina_once\" must be override"
 msgstr "必须重写 self.stamina_once"
 
 #, python-brace-format
-msgid ""
-"farm_domain: exceeded recovery retries ({max_recovery_retries}), stop "
-"farming"
+msgid "farm_domain: exceeded recovery retries ({max_recovery_retries}), stop farming"
 msgstr "副本刷取：超过恢复重试上限（{max_recovery_retries}），停止刷取"
 
 msgid "farm_in_domain: death recovered, exiting domain"
@@ -1732,8 +1686,7 @@ msgid "Matching Echo found; task paused"
 msgstr "符合条件的声骸，已暂停任务"
 
 #, python-brace-format
-msgid ""
-"No more Echoes to enhance. Finished! Enhanced: {total}, matching: {matching}"
+msgid "No more Echoes to enhance. Finished! Enhanced: {total}, matching: {matching}"
 msgstr "无可强化声骸, 任务结束! 强化{total}个, 符合条件{matching}个"
 
 #, python-brace-format
@@ -1741,9 +1694,7 @@ msgid "ocr values: {texts}"
 msgstr "OCR 识别结果：{texts}"
 
 #, python-brace-format
-msgid ""
-"Cannot obtain both CRIT stats ({missing_crit} missing, {remaining_slots} "
-"slots left); discarding"
+msgid "Cannot obtain both CRIT stats ({missing_crit} missing, {remaining_slots} slots left); discarding"
 msgstr "无法凑齐双爆 (缺{missing_crit}种, 剩{remaining_slots}孔), 丢弃"
 
 #, python-brace-format
@@ -1850,8 +1801,7 @@ msgid "Unknown Teleport to Boss config: {teleport_to_boss}"
 msgstr "未知的首领传送配置：{teleport_to_boss}"
 
 #, python-brace-format
-msgid ""
-"farm 4c: exceeded recovery retries ({max_recovery_retries}), stop farming"
+msgid "farm 4c: exceeded recovery retries ({max_recovery_retries}), stop farming"
 msgstr "四费声骸刷取：超过恢复重试上限（{max_recovery_retries}），停止刷取"
 
 msgid "Farm failed after walking into boss combat, teleporting again"
@@ -2075,12 +2025,10 @@ msgstr "无法聚焦游戏窗口，已停止棋盘拖动"
 msgid "No unlocked Final Elimination stage found"
 msgstr "未找到已解锁的终局消除关卡"
 
-msgid ""
-"Some stages are still locked; cannot confirm all prerequisites are complete"
+msgid "Some stages are still locked; cannot confirm all prerequisites are complete"
 msgstr "仍有关卡未解锁，无法确认全部前置关卡已完成"
 
-msgid ""
-"Stage list did not reach Final Elimination; check dragging or recognition"
+msgid "Stage list did not reach Final Elimination; check dragging or recognition"
 msgstr "选关列表未到达终局消除，请检查拖动或识别"
 
 msgid "Result screen exit button not found"
@@ -2089,16 +2037,13 @@ msgstr "未找到结算退出按钮"
 msgid "Stage retry limit exceeded"
 msgstr "关卡重试超过上限"
 
-msgid ""
-"Final Elimination finished naturally; restart the task to continue scoring"
+msgid "Final Elimination finished naturally; restart the task to continue scoring"
 msgstr "终局消除本局已自然结算，可再次启动任务继续冲分"
 
 msgid "Cannot confirm stage completion status"
 msgstr "无法确认关卡完成状态"
 
-msgid ""
-"Prerequisite scan complete; starting Final Elimination for score, even with "
-"an existing record"
+msgid "Prerequisite scan complete; starting Final Elimination for score, even with an existing record"
 msgstr "前置关卡扫描完成，进入终局消除冲分（已有纪录也会挑战）"
 
 msgid "Game window lost focus; dragging stopped"
@@ -2117,8 +2062,7 @@ msgid "farm_tacet: death recovered, re-enter from F2 book"
 msgstr "无音区刷取：复活成功，从 F2 终端重新进入"
 
 #, python-brace-format
-msgid ""
-"farm_tacet: exceeded recovery retries ({max_recovery_retries}), stop farming"
+msgid "farm_tacet: exceeded recovery retries ({max_recovery_retries}), stop farming"
 msgstr "无音区刷取：超过恢复重试上限（{max_recovery_retries}），停止刷取"
 
 #, python-brace-format
@@ -2135,9 +2079,7 @@ msgstr "accounts 必须是账号列表。"
 msgid "Account configuration must be an object."
 msgstr "账号配置必须是对象。"
 
-msgid ""
-"Use the login list text with all * removed as the account ID; it must not be"
-" empty or have leading or trailing spaces."
+msgid "Use the login list text with all * removed as the account ID; it must not be empty or have leading or trailing spaces."
 msgstr "账号标识请填写登录列表文本去掉所有 * 后的剩余部分，不可为空或包含首尾空格。"
 
 #, python-brace-format
@@ -2155,9 +2097,7 @@ msgstr "账号 {account} 缺少执行任务字段，请选择任务或“无”�
 msgid "Task reference must contain module and class."
 msgstr "任务标识必须包含 module 和 class。"
 
-msgid ""
-"Multi-account configuration cannot select itself or the legacy multi-account"
-" task."
+msgid "Multi-account configuration cannot select itself or the legacy multi-account task."
 msgstr "不允许在“多账号配置”中选择多账号执行器自身或旧多账号任务。"
 
 #, python-brace-format
@@ -2186,8 +2126,7 @@ msgstr "没有剩余账号需要执行，多账号日常任务结束"
 msgid "Wuthering Waves"
 msgstr "鸣潮"
 
-#: src/task/MergeEchoTask.py src/task/EnhanceEchoTask.py
-#: src/task/ChangeEchoTask.py
+#: src/task/MergeEchoTask.py src/task/EnhanceEchoTask.py src/task/ChangeEchoTask.py
 msgid "Echo Management"
 msgstr "声骸管理"
 
@@ -2195,10 +2134,7 @@ msgstr "声骸管理"
 msgid "Multi-account"
 msgstr "多账号"
 
-#: src/task/DailyTask.py src/task/FarmEchoTask.py src/task/ForgeryTask.py
-#: src/task/GardenTask.py src/task/NightmareNestTask.py
-#: src/task/SimulationTask.py src/task/TacetEliminationTask.py
-#: src/task/TacetTask.py
+#: src/task/DailyTask.py src/task/FarmEchoTask.py src/task/ForgeryTask.py src/task/GardenTask.py src/task/NightmareNestTask.py src/task/SimulationTask.py src/task/TacetEliminationTask.py src/task/TacetTask.py
 msgid "Daily Activities"
 msgstr "日常活动"
 
@@ -2214,9 +2150,7 @@ msgstr "配置账号"
 msgid "Save and Close"
 msgstr "保存并关闭"
 
-msgid ""
-"Configure tasks separately for each account. When disabled, run the original"
-" multi-account daily task."
+msgid "Configure tasks separately for each account. When disabled, run the original multi-account daily task."
 msgstr "为每个账号分别配置任务。关闭时执行原有多账号每日任务。"
 
 msgid "Edit account order, enabled accounts, tasks and task settings."
@@ -2265,9 +2199,11 @@ msgstr "刷共鸣者材料"
 #: src/task/CultivationTask.py
 msgid "Farm Ascension and Skill Materials for the selected Guidebook cultivation target. Skill Materials allow 3 reward claims per week. Simplified Chinese, 16:9. Uses current Waveplates only."
 msgstr "按索拉指南的培养目标刷取共鸣者突破材料和技能升级材料。技能升级材料每周只能领取 3 次奖励。支持简体中文和 16:9。仅使用当前结晶波片。"
+
 #: src/task/CultivationTask.py
 msgid "Ascension Materials"
 msgstr "共鸣者突破材料"
+
 msgid "Skill Materials"
 msgstr "技能升级材料"
 
@@ -2629,3 +2565,150 @@ msgstr "按自定义顺序执行：启动国服/国际服、登录账号、执�
 #: src/task/DailyTask.py
 msgid "Cultivation Target requires Simplified Chinese; farming Tacet Suppression instead."
 msgstr "培养目标仅支持简体中文，改为刷无音区。"
+
+msgid "Enable Click Jitter"
+msgstr "启用点击坐标微抖动"
+
+msgid "Click Jitter Radius (px)"
+msgstr "点击抖动半径（像素）"
+
+msgid "Enable Humanized Timing"
+msgstr "启用拟人化输入时序"
+
+msgid "Exit Realm on Death"
+msgstr "副本内阵亡先退出副本"
+
+msgid "Fallback Domain Region If Not Found"
+msgstr "副本区域找不到时自动回退"
+
+msgid "Game Server"
+msgstr "游戏服务器"
+
+msgid "CN Client Path"
+msgstr "国服客户端路径"
+
+msgid "Global Client Path"
+msgstr "国际服客户端路径"
+
+msgid "Close Extra Wuthering Waves Clients"
+msgstr "启动前关闭多余鸣潮客户端"
+
+msgid "Auto Accelerate Global Server with AK"
+msgstr "国际服使用 AK 自动加速"
+
+msgid "AK Accelerator Path"
+msgstr "AK 加速器路径"
+
+msgid "Tacet Suppression Selection"
+msgstr "无音区选择"
+
+msgid "Auto Select Latest Tacet"
+msgstr "自动选择最新无音区"
+
+msgid "Forgery Region"
+msgstr "凝素领域区域"
+
+msgid "Weapon Type"
+msgstr "武器材料类型"
+
+msgid "Auto Select Latest Forgery"
+msgstr "自动选择最新凝素领域"
+
+msgid "Region Selection"
+msgstr "区域选择"
+
+msgid "Auto Select Latest Simulation"
+msgstr "自动选择最新模拟领域"
+
+msgid "Use Echo Box for Daily Echo"
+msgstr "使用声骸箱完成每日声骸"
+
+msgid "When needed, use an Echo box from the Bag to obtain an Echo and complete daily activities."
+msgstr "需要时从背包打开一个声骸箱获取声骸，以补齐每日活跃度。"
+
+msgid "BOSS"
+msgstr "讨伐目标"
+
+msgid "Weekly Boss Selection"
+msgstr "战歌重奏选择"
+
+msgid "Auto Select Latest Weekly Boss"
+msgstr "自动选择最新战歌重奏"
+
+msgid "Auto Select Latest Domain"
+msgstr "自动选择最新副本"
+
+msgid "Routine Plan"
+msgstr "一条龙计划"
+
+msgid "Configure Routine Plans"
+msgstr "配置一条龙计划"
+
+msgid "Custom Flow"
+msgstr "自定义任务流"
+
+msgid "Configure Custom Flows"
+msgstr "配置任务流"
+
+msgid "Diagnostics"
+msgstr "诊断工具"
+
+msgid "Info"
+msgstr "信息"
+
+msgid "Value"
+msgstr "值"
+
+msgid "Running"
+msgstr "运行中"
+
+msgid "Time Elapsed"
+msgstr "已用时间"
+
+msgid "Scene"
+msgstr "场景"
+
+msgid "Difficulty"
+msgstr "难度"
+
+msgid "Refresh"
+msgstr "刷新"
+
+msgid "Delete"
+msgstr "删除"
+
+msgid "Saved"
+msgstr "存档"
+
+msgid "All Characters"
+msgstr "全部角色"
+
+msgid "Character:"
+msgstr "角色:"
+
+msgid "Fetch Team Codes"
+msgstr "拉取同队配置"
+
+msgid "Delete Saved Variants"
+msgstr "删除存档"
+
+msgid "Delete Checked"
+msgstr "删除勾选的"
+
+msgid "Search by team, character, author or description..."
+msgstr "搜索队伍、角色、作者或描述..."
+
+msgid "Fetch the newest shared codes from the upstream workshop"
+msgstr "从上游工坊拉取最新的共享配置"
+
+msgid "No shared code matches the search criteria."
+msgstr "未找到符合搜索条件的配置。"
+
+msgid "Saved code variants for this team; pick one to switch instantly"
+msgstr "这支队伍存着的几份代码，选一份立刻换过去；现在这份会自动存起来"
+
+msgid "Delete unused saved variants of this team"
+msgstr "删除这支队伍未生效的存档"
+
+msgid "Pull this team's builds from the offline workshop into saved variants"
+msgstr "从离线工坊把这支队伍的配置拉取为存档"

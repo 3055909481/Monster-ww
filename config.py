@@ -340,7 +340,7 @@ basic_config_option.default_config.update(_TASK_START_OPTION_KEYS)
 for _k in _TASK_START_OPTION_KEYS:
     _basic_type[_k] = {'group': 'Game'}
 _basic_desc.update({
-    'Auto Start Game When Task Starts': '开启后，按 F9 或点击运行任务时会先自动启动鸣潮（原有行为）；关闭后不再预启动游戏，需由工作流 start_game 步骤或手动打开客户端。此开关优先级高于「Auto Start Game When App Starts」，关闭时程序启动自动启动也会被跳过',
+    'Auto Start Game When Task Starts': '开启后，按 F9 或点击运行任务时会先自动启动鸣潮（原有行为）；关闭后不再预启动游戏，需由工作流 start_game 步骤或手动打开客户端。此开关优先级高于「APP启动后自动启动游戏」，关闭时程序启动自动启动也会被跳过',
 })
 
 # 客户端服选择与路径：放在 Game 分组，紧邻「Auto Start Game When App Starts」。
@@ -417,6 +417,7 @@ monthly_card_config_option = ConfigOption('Monthly Card Config', {
 
 config = {
     'debug': False,  # Optional, default: False
+    'locale': 'zh_CN',
     'custom_tasks': True,
     "gui": {
         "type": "qt",

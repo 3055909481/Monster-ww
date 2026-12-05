@@ -38,6 +38,10 @@ class _NoClaimableReward(Exception):
     """进入副本前提示无法获取奖励。"""
 
 
+class _CombatResumedDuringClaim(Exception):
+    """战后或等领奖阶段检测到仍在战斗，需要重新打完。"""
+
+
 class FarmEchoTask(WWOneTimeTask, BaseCombatTask):
     owns_switch_healer_config = True
 
@@ -996,14 +1000,36 @@ class FarmEchoTask(WWOneTimeTask, BaseCombatTask):
             return buttons
         return None
 
+    def _is_combat_resumed_before_claim(self):
+        if not getattr(self, '_in_realm', False):
+            return False
+        if self._has_any_claim_dialog() or self.find_treasure_icon() or self.find_f_with_claim_text():
+            return False
+        if getattr(self, '_in_combat', False):
+            return True
+        can_check = (
+            getattr(getattr(self, 'executor', None), 'method', None) is not None
+            or 'in_combat' in getattr(self, '__dict__', {})
+        )
+        return bool(can_check and self.in_combat())
+
     def _open_boss_claim_dialog(self):
         """Walk to the reward treasure and open the Waveplate claim dialog."""
         if self._has_any_claim_dialog():
             return
+        if self._is_combat_resumed_before_claim():
+            raise _CombatResumedDuringClaim()
         self.wait_until(
-            lambda: self._has_any_claim_dialog() or self.find_treasure_icon() or self.find_f_with_claim_text(),
+            lambda: (
+                self._has_any_claim_dialog()
+                or self.find_treasure_icon()
+                or self.find_f_with_claim_text()
+                or self._is_combat_resumed_before_claim()
+            ),
             time_out=8, raise_if_not_found=False,
         )
+        if self._is_combat_resumed_before_claim():
+            raise _CombatResumedDuringClaim()
         can_center = (
             self._has_feature_safe('middle_click')
             and getattr(getattr(self, 'executor', None), 'method', None) is not None
@@ -1011,13 +1037,22 @@ class FarmEchoTask(WWOneTimeTask, BaseCombatTask):
         for attempt in range(2):
             if self._has_any_claim_dialog():
                 return
+            if self._is_combat_resumed_before_claim():
+                raise _CombatResumedDuringClaim()
             if not self.find_f_with_claim_text():
                 if not self.find_treasure_icon() and can_center:
                     self.middle_click(after_sleep=0.3)
                     self.wait_until(
-                        lambda: self._has_any_claim_dialog() or self.find_treasure_icon() or self.find_f_with_claim_text(),
+                        lambda: (
+                            self._has_any_claim_dialog()
+                            or self.find_treasure_icon()
+                            or self.find_f_with_claim_text()
+                            or self._is_combat_resumed_before_claim()
+                        ),
                         time_out=2.5, raise_if_not_found=False,
                     )
+                    if self._is_combat_resumed_before_claim():
+                        raise _CombatResumedDuringClaim()
                 if not self._has_any_claim_dialog() and not self.find_f_with_claim_text() and self.find_treasure_icon():
                     self.walk_to_box(
                         self.find_treasure_icon,
@@ -1047,6 +1082,8 @@ class FarmEchoTask(WWOneTimeTask, BaseCombatTask):
                 self.send_key('f', after_sleep=1.5)
             if self.wait_until(self._has_any_claim_dialog, time_out=4, raise_if_not_found=False):
                 return
+            if self._is_combat_resumed_before_claim():
+                raise _CombatResumedDuringClaim()
             if attempt == 0:
                 self.sleep(0.3)
         raise ClaimRewardException(self.tr('Boss claim dialog did not open'))
@@ -1244,10 +1281,19 @@ class FarmEchoTask(WWOneTimeTask, BaseCombatTask):
                             self.go_to_boss_minimap()
                         self.sleep(getattr(self, 'combat_wait_time', 0))
                         self.check_boss_name()
-                        self.combat_once(wait_combat_time=5, raise_if_not_found=False)
-                        self._pickup_boss_echo(default_method='Walk')
-
-                        self._open_boss_claim_dialog()
+                        for combat_round in range(4):
+                            self.combat_once(
+                                wait_combat_time=5 if combat_round == 0 else 0,
+                                raise_if_not_found=False,
+                            )
+                            self._pickup_boss_echo(default_method='Walk')
+                            try:
+                                self._open_boss_claim_dialog()
+                                break
+                            except _CombatResumedDuringClaim:
+                                if combat_round >= 3:
+                                    raise ClaimRewardException(self.tr('Boss claim dialog did not open'))
+                                self.log_info('boss still in combat before claim, resuming combat')
                         remaining_runs = (effective_cap - runs) if effective_cap > 0 else 0
                         force_single = bool(effective_cap > 0 and remaining_runs <= 1)
                         used, remaining_stamina = self._confirm_boss_claim_dialog(

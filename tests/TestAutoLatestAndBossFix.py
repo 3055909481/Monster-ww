@@ -3,13 +3,13 @@
 import sys
 import unittest
 from types import SimpleNamespace
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 sys.path.insert(0, '.')
 
 from Mon import og
 from Mon.task.exceptions import WaitFailedException
-from src.char.BaseChar import SwitchPriority
+from src.char.BaseChar import BaseChar, StuckCharTurnException, SwitchPriority
 from src.task.BaseCombatTask import BaseCombatTask, ClaimRewardException
 from src.task.BaseWWTask import BaseWWTask
 from src.task.DailyTask import DailyTask
@@ -472,6 +472,133 @@ class TestAutoLatestAndBossFix(unittest.TestCase):
         combat.support_chain_without_intro = 0
         chosen = combat._choose_switch_target(c1, has_intro=False)
         self.assertIs(chosen, c1)
+
+    def test_farm_and_claim_resumes_combat_when_boss_still_in_combat_before_claim(self):
+        task = FarmEchoTask.__new__(FarmEchoTask)
+        task._executor = SimpleNamespace(
+            config_folder='',
+            get_task_by_class=lambda cls: SimpleNamespace(run=lambda: None),
+            method=SimpleNamespace(width=1280, height=720),
+        )
+        task.tr = lambda s: s
+        task.config = {
+            'Teleport to Boss': 'Weekly Challenge',
+            'Which Boss Challenge to Teleport': 1,
+            'Which Weekly Boss to Teleport': 1,
+            'Boss': 'Other',
+            'Use Liberation': True,
+        }
+        task.info = {}
+        task.start_time = 0
+        task._in_realm = True
+        task._in_combat = False
+        task.is_revived = False
+        task._has_treasure = False
+        task._claim_rewards = False
+        task._known_weekly_remaining = 3
+        task._known_weekly_cap = 3
+        task._weekly_claims_exhausted = False
+        task._last_claim_completed_quota = False
+        task.scene = SimpleNamespace(reset_abyss_start=lambda: None, set_not_in_combat=lambda: None)
+        task.reset_combat_state = lambda *a, **kw: None
+        task.sleep = lambda *a, **kw: None
+        task.info_incr = Mock()
+        task.log_info = Mock()
+        task.log_warning = Mock()
+        task.manage_boss_parameters = Mock()
+        task.openF2Book = Mock()
+        task._read_stamina_reliable = Mock(return_value=(120, 0, 120))
+        task.teleport_to_configured_boss_and_prepare = Mock(
+            side_effect=lambda: setattr(task, '_in_realm', True)
+        )
+        task.middle_click = Mock()
+        task.go_to_boss_minimap = Mock()
+        task.check_boss_name = Mock()
+
+        combat_calls = []
+
+        def fake_combat_once(**kw):
+            combat_calls.append(kw)
+            # Round 1 ends prematurely while boss is still alive; round 2 finishes it.
+            task._in_combat = len(combat_calls) == 1
+
+        task.combat_once = fake_combat_once
+        task._pickup_boss_echo = Mock(return_value=False)
+        task._has_any_claim_dialog = Mock(side_effect=lambda: len(combat_calls) >= 2)
+        task.find_treasure_icon = Mock(return_value=None)
+        task.find_f_with_claim_text = Mock(return_value=None)
+        task.in_combat = Mock(side_effect=lambda: task._in_combat)
+        task.wait_until = lambda pred, **kw: pred()
+        task._confirm_boss_claim_dialog = Mock(return_value=(60, 60))
+        task._boss_result_buttons = Mock(return_value=None)
+        task.ensure_main = Mock()
+
+        spent = task.farm_and_claim(max_runs=1, weekly=True)
+        self.assertEqual(spent, 60)
+        self.assertEqual(len(combat_calls), 2)
+        self.assertEqual(combat_calls[1]['wait_combat_time'], 0)
+
+    def test_walk_find_echo_skips_pick_f_when_combat_resumed(self):
+        task = BaseWWTask.__new__(BaseWWTask)
+        task._in_combat = True
+        task.absorb_echo_text = lambda: 'absorb'
+        task.walk_until_f = Mock(return_value=True)
+        task.pick_f = Mock(return_value=True)
+        self.assertFalse(task.walk_find_echo())
+        task.pick_f.assert_not_called()
+
+    def test_click_liberation_stuck_retry_loop_aborts_and_switches_char(self):
+        fake_task = SimpleNamespace(
+            use_liberation=True,
+            in_liberation=False,
+            has_cd=lambda name: False,
+            send_key=lambda *a, **kw: None,
+            wait_until=lambda *a, **kw: False,
+            next_frame=lambda: None,
+            get_liberation_key=lambda: 'r',
+            check_combat=Mock(),
+        )
+        char = BaseChar(fake_task, 0, char_name='Aemeath')
+        char.liberation_available = lambda: False
+
+        clock = {'t': 100.0}
+        with patch('src.char.BaseChar.time.monotonic', side_effect=lambda: clock['t']):
+            self.assertFalse(char.click_liberation())
+            clock['t'] = 102.0
+            with patch.object(char, '_lib_fail_streak_start', 100.0), patch.object(char, '_lib_fail_last', 101.8):
+                # Still in combat at 2s; check_combat called cleanly, returns False.
+                self.assertFalse(char.click_liberation())
+                fake_task.check_combat.assert_called()
+            clock['t'] = 108.5
+            with patch.object(char, '_lib_fail_streak_start', 100.0), patch.object(char, '_lib_fail_last', 108.3):
+                with self.assertRaises(StuckCharTurnException):
+                    char.click_liberation()
+
+        # Verify BaseCombatTask.combat_once catches StuckCharTurnException and switches char.
+        combat = BaseCombatTask.__new__(BaseCombatTask)
+        combat.switch_healer_enabled = lambda: False
+        combat.wait_in_team_and_world = Mock()
+        combat.combat_end = Mock()
+        combat.find_one = lambda *a, **kw: None
+        combat.in_team = lambda: (True, 0, 1)
+        combat._revive_on_combat_exit = Mock()
+        combat.info = {}
+        turns = {'n': 0}
+
+        def stuck_perform():
+            turns['n'] += 1
+            raise StuckCharTurnException('stuck')
+
+        switched = {'ok': False}
+        cur_char = SimpleNamespace(
+            perform=stuck_perform,
+            switch_next_char=lambda: switched.__setitem__('ok', True),
+        )
+        combat.chars = [cur_char]
+        combat.get_current_char = lambda **kw: cur_char
+        combat.in_combat = lambda **kw: turns['n'] < 1
+        combat.combat_once(wait_combat_time=0, raise_if_not_found=False)
+        self.assertTrue(switched['ok'])
 
 
 if __name__ == '__main__':

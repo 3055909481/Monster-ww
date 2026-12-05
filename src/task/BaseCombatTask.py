@@ -10,7 +10,7 @@ from Mon import Logger
 from Mon import safe_get
 from src import text_white_color
 from src.char import BaseChar
-from src.char.BaseChar import SwitchPriority, dot_color  # noqa
+from src.char.BaseChar import StuckCharTurnException, SwitchPriority, dot_color  # noqa
 from src.char.CharFactory import get_char_by_pos
 from src.combat.CombatCheck import CombatCheck
 from src.task.BaseWWTask import isolate_white_text_to_black, binarize_for_matching
@@ -662,7 +662,13 @@ class BaseCombatTask(CombatCheck):
         try:
             while self.in_combat():
                 logger.debug(f'combat_once loop {self.chars}')
-                self.get_current_char().perform()
+                try:
+                    self.get_current_char().perform()
+                except StuckCharTurnException as e:
+                    logger.warning(f'combat_once aborting stuck char turn: {e}')
+                    current = self.get_current_char(raise_exception=False)
+                    if current is not None:
+                        current.switch_next_char()
             revive_popup = 'revive_confirm_hcenter_vcenter'
             if self.find_one(revive_popup, threshold=0.8) and not self.in_team()[0]:
                 self.next_frame()

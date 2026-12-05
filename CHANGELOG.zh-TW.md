@@ -2,6 +2,12 @@
 
 版本歷史從v3.0.0開始。
 
+## v1.1.55 (2026-12-05)
+
+- 修復介面預設顯示英文與部分文案未翻譯的問題：內建有效的 Qt `.qm` 語言包至 `i18n/qt/` 並新增 `src/ui_i18n_patch.py`，於未設定語言時預設啟用簡體中文（`zh_CN`）並改從本機 `.qm` 載入以避開損壞的 `:/i18n` 資源偏移；將 `config['locale']` 預設為 `'zh_CN'`、讓 `CharacterCodeTab.tr()` 走 `translate_ui()`，並同步補齊編譯 5 套 `ok.po`/`ok.mo`。
+- 修復 `FarmEchoTask.farm_and_claim` 在首領轉階段短暫假脫戰後卡等領獎逾時退本的問題：`BaseWWTask.walk_find_echo` 於恢復戰鬥時不再誤觸發 `F`，且 `_open_boss_claim_dialog()` 在尚未出現寶箱但仍在戰鬥中會立即恢復 `combat_once()` 續戰。
+- 為 `BaseChar.click_liberation()` 與 `BaseCombatTask.combat_once()` 新增連續重試熔斷機制（相容舊版已匯入工坊腳本的無上限 `click_liberation` 迴圈）：連續失敗 `1.5s` 檢查 `check_combat()`、達 `8.0s` 仍無進展則透過 `StuckCharTurnException` 結束當前回合並切換角色。
+
 ## v1.1.54 (2026-12-05)
 
 - 加固戰歌重奏/討伐強敵領獎互動（`FarmEchoTask._open_boss_claim_dialog`），解決戰後多次出現 `Boss claim dialog did not open` 退本重打的問題：延長戰後寶箱等待至 8 秒，未找到寶箱圖示時嘗試置中視角再掃描，優先以「領取」文字作為尋路終點避免被聲骸 F 截停，並於失敗前再重走一次補按 F。

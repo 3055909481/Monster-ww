@@ -2,6 +2,12 @@
 
 El historial comienza en v3.0.0.
 
+## v1.1.55 (2026-12-05)
+
+- Se corrige el fallo por el que la interfaz mostraba inglés por defecto y etiquetas sin traducir: se incluyen catálogos Qt `.qm` válidos en `i18n/qt/`, se añade `src/ui_i18n_patch.py` para establecer `zh_CN` como idioma predeterminado cuando no hay configuración previa y cargar los `.qm` desde disco evitando los offsets corruptos de `:/i18n`, se delega `CharacterCodeTab.tr()` en `translate_ui()` y se actualizan y compilan los 5 catálogos `ok.po`/`ok.mo`.
+- Se corrige el cierre con `Boss claim dialog did not open` en `FarmEchoTask.farm_and_claim` tras falsas salidas de combate durante transiciones de jefe: `walk_find_echo` evita pulsar `F` si el combate se reanuda y `_open_boss_claim_dialog()` reentra inmediatamente a `combat_once()` en lugar de esperar 21s y salir del dominio.
+- Se protege `BaseChar.click_liberation()` y `BaseCombatTask.combat_once()` frente a bucles sin tiempo límite en rotaciones importadas antiguas (`while not self.click_liberation()`): ejecuta `check_combat()` tras `1.5s` de fallos consecutivos y aborta el turno bloqueado (`StuckCharTurnException`) para cambiar de personaje a los `8.0s`.
+
 ## v1.1.54 (2026-12-05)
 
 - Se refuerza la apertura del diálogo de recompensa en Desafío Semanal y Jefes (`FarmEchoTask._open_boss_claim_dialog`) para evitar fallos repetidos de `Boss claim dialog did not open`: espera de 8s tras el combate, centrado seguro de cámara cuando no se ve el cofre, parada prioritaria ante el texto de reclamo y un segundo intento de acercamiento y tecla F.

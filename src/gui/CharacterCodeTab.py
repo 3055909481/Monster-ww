@@ -1059,6 +1059,9 @@ class CharacterCodeTab(CustomTab):
     icon = 'code'
     current_team_loaded = Signal(object)
 
+    def tr(self, message):
+        return translate_ui(message)
+
     def __init__(self):
         super().__init__()
         self.current_team_loaded.connect(self._on_current_team_loaded)

@@ -80,6 +80,7 @@ _PRE_OK_EXTENSIONS: Tuple[Tuple[str, bool], ...] = (
 # Order matters: click_jitter must precede humanize_patch so jitter composes
 # cleanly with humanized down_time.
 _POST_OK_EXTENSIONS: Tuple[Tuple[str, bool], ...] = (
+    ("src.ui_i18n_patch", True),
     ("src.schedule_patch", True),
     ("src.adaptive_interval", False),
     ("src.team_overlay", True),
