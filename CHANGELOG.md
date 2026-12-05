@@ -2,6 +2,12 @@
 
 Release history starts at v3.0.0.
 
+## v1.1.52 (2026-12-05)
+
+- Fixed full concerto-ring detection misreading `0.89`/`0.92`/`0.94` at `1600×900` and `1280×720` (`BaseCombatTask.measure_con_arc`): `CON_MIN_PIXELS_PER_BIN` (=3) was calibrated for `1080p` (`63px` box height) without scaling to smaller capture resolutions (`53px` / `42px`), which kept characters like Mornye in the `Aemeath_Lynae_Mornye` workshop rotation stuck on-field unable to trigger concerto-full switches until team wipe.
+- Fixed **Team Workshop (`队伍工坊`)** and its child dialogs (`WorkshopDialog`, `ExportTeamDialog`, `ImportTeamDialog`, `TeamInfoDialog`, `VariantDeleteDialog`, and code detail dialog in `CharacterCodeTab`) getting squished to `440px` wide by `Dialog._fit()`: forwarded `width` through `TranslatedDialog.__init__` and tightened filter toolbar spacing/minimum sizes so the 8-column workshop table and controls display cleanly without overlap.
+- Verified all 87 bundled workshop team archives (`CustomCharLoader`) inspect and load without error, and hardened `workshop_bundle/codes/Aemeath_Lynae_Mornye_楽山_3.2.0-mon1.zip` (`Mornye.py`) with `try/finally` `mouse_up()` release, `last_heavy` tracking, `time_out=5` concerto wait bound, and `self.click_echo()` typo cleanup.
+
 ## v1.1.51 (2026-12-05)
 
 - Added task-specific configuration sub-forms to **Custom Task Flow (`自定义任务流`) → Run Task (`执行任务`)** (`FlowSteps`, `CustomFlowDialog`, `CustomFlowTask`): switching the selected task dynamically displays its matching settings—mirroring Daily Routine—for `梦魇巢穴` (`模式`, `刷取目标`), `领取活跃度与邮件` (`活跃度不足时使用声骸箱`), `无音清剿` (`无音区`, `刷取次数`), `凝素领域` (`地区`, `武器类型`, `刷取次数`), `模拟领域` (`地区`, `材料`, `刷取次数`), `培养目标自动补齐` (`目标角色`, `体力预算`, domain toggles), `讨伐强敌`, `战歌重奏`, and `刷取声骸` (with nested teleport sub-configs).
