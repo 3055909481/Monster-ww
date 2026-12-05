@@ -2,6 +2,12 @@
 
 Release history starts at v3.0.0.
 
+## v1.1.51 (2026-12-05)
+
+- Added task-specific configuration sub-forms to **Custom Task Flow (`自定义任务流`) → Run Task (`执行任务`)** (`FlowSteps`, `CustomFlowDialog`, `CustomFlowTask`): switching the selected task dynamically displays its matching settings—mirroring Daily Routine—for `梦魇巢穴` (`模式`, `刷取目标`), `领取活跃度与邮件` (`活跃度不足时使用声骸箱`), `无音清剿` (`无音区`, `刷取次数`), `凝素领域` (`地区`, `武器类型`, `刷取次数`), `模拟领域` (`地区`, `材料`, `刷取次数`), `培养目标自动补齐` (`目标角色`, `体力预算`, domain toggles), `讨伐强敌`, `战歌重奏`, and `刷取声骸` (with nested teleport sub-configs).
+- Updated `visible_param_keys`, `describe_params`, and `CustomFlowDialog` live tooltip/Info-tab refresh (`_show_tab`) to support multi-level `sub_configs` and multi-selection lists cleanly.
+- Fixed `CustomFlowTask._start_client` reusing a stale closed/crashed window handle (`hwnd=0` / `exists=False` with leftover `exe_full_path`), and fixed `start_game` failures in `CustomFlowTask.run` failing to skip same-server `login` / `switch_account` steps.
+
 ## v1.1.50 (2026-12-05)
 
 - Fixed Weekly Challenge (`战歌重奏`) remaining-attempts tracking by OCRing the live `本周剩余可收取次数：X/3` counter directly on the F2 selection screen (and challenge screen), syncing it to `AccountProfileStore` (`source='game'`), short-circuiting immediately when `0/3` is detected, clamping daily farm runs to the actual in-game remaining quota, syncing initial counts from `CultivationTask.read_goals`, and guarding against zero-stamina overcounting in `_confirm_boss_claim_dialog`.
