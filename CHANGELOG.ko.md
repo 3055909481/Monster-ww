@@ -2,6 +2,12 @@
 
 버전 기록은 v3.0.0부터 시작합니다.
 
+## v1.1.58 (2026-12-06)
+
+- `GardenTask`가 주간 유원 포인트 상한 도달 후 30분 동안 무한 반복되던 문제를 수정했습니다: `is_garden_done()`이 상한 도달 문구(`已达到上限`, `已達到上限`, `Limit Reached` 등, `累计达到最高收益` 오탐 제외)를 인식하도록 개선했고, `is_weekly_garden_completed()`(`is_weekly_garden_progress_done()`)가 진입 화면의 `[6000, 游历值]`를 인식해 이미 완료·수령한 경우 즉시 건너뛰도록 했습니다. 중단 전 `_try_exit_garden_on_abort()`로 화면 이탈도 시도합니다.
+- `CustomFlowTask.py` 및 `ui_i18n_patch.py`의 printf 스타일 다중 인자 `Mon.Logger` 호출 5곳을 수정해 단계 실패 후 복구 로그에서 `TypeError: Logger.debug() takes 2 positional arguments but 3 were given`으로 후속 단계가 중단되는 문제를 해결하고 `tests/TestMonLoggerUsage.py` AST 가드 테스트를 추가했습니다.
+- `BaseWWTask.esc_world_confirm()`의 던전 이탈 대기를 보강하여 120초 단일 대기를 2단계(25초 대기 후 `exit_challenge_failed_screen()`, 잔류 확인 버튼 / `gray_confirm_exit_button` 재클릭, 부활 팝업 처리 후 60초 대기)로 개선했습니다.
+
 ## v1.1.57 (2026-12-06)
 
 - 일일 활약도 에코 상자 보충 로직(`DailyTask.claim_daily_with_echo_box_topup`, `DailyTask.complete_daily_with_echo_box`)에 선행 조건을 추가하여 **180 결정 웨이브플레이트 소모 임무가 완료(`180/180`)되었고 활약도가 여전히 `100` 미만일 때만 에코 상자를 사용**하도록 수정했습니다(`120/180` 등 미완료 상태에서 조기 소모 방지).

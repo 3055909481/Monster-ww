@@ -2,6 +2,12 @@
 
 版本历史从v3.0.0开始。
 
+## v1.1.58 (2026-12-06)
+
+- 修复 `GardenTask` 周常乐园达到本周游历上限后死循环 30 分钟的问题：`is_garden_done()` 新增识别结算页满上限提示（`已达到上限`、`已達到上限`、`Limit Reached` 等，且不误匹配 `累计达到最高收益`）；`is_weekly_garden_completed()`（`is_weekly_garden_progress_done()`）支持识别入口页左下角 `[6000, 游历值]`，已完成并领取奖励后立即跳过不再重复刷取；新增 `_try_exit_garden_on_abort()` 在超时/异常前尽力退出游园界面。
+- 修复全仓 5 处 `Mon.Logger` 多参数 printf 风格调用（`CustomFlowTask.py` 与 `ui_i18n_patch.py`），解决步骤失败后 `ensure_main` 兜底日志触发 `TypeError: Logger.debug() takes 2 positional arguments but 3 were given` 导致整个多账号任务流中断的问题，并新增 `tests/TestMonLoggerUsage.py` AST 守卫单测。
+- 加固 `BaseWWTask.esc_world_confirm()` 退本恢复流程：将单次干等 120 秒改为两段式等待（先等 25 秒，未回到大世界时依次检查 `exit_challenge_failed_screen()`、重点击残留确认按钮 / `gray_confirm_exit_button`、关闭复活弹窗后继续等待 60 秒）。
+
 ## v1.1.57 (2026-12-06)
 
 - 为每日活跃度声骸箱补齐逻辑（`DailyTask.claim_daily_with_echo_box_topup` 与 `DailyTask.complete_daily_with_echo_box`）增加前置校验：**仅在确认「累计消耗180点结晶波片」任务已完成（`180/180`）且当前活跃度仍不足 `100` 时才使用声骸箱**，避免 `120/180` 等体力任务尚未完成或无法确认时提前消耗声骸箱，并同步更新了日常/自定义流开关说明。

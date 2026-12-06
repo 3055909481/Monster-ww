@@ -2,6 +2,12 @@
 
 El historial comienza en v3.0.0.
 
+## v1.1.58 (2026-12-06)
+
+- Se corrige el bucle infinito de 30 minutos en `GardenTask` tras alcanzar el límite semanal: `is_garden_done()` ahora reconoce textos de límite alcanzado (`已达到上限`, `已達到上限`, `Limit Reached`, etc.) sin falsos positivos con `累计达到最高收益`; `is_weekly_garden_completed()` (`is_weekly_garden_progress_done()`) reconoce `[6000, 游历值]` en la pantalla de entrada para omitir jardines semanales ya completados/reclamados; y se añade `_try_exit_garden_on_abort()` antes de lanzar errores por tiempo límite o bloqueo.
+- Se corrigen las 5 llamadas con múltiples argumentos estilo printf a `Mon.Logger` (`CustomFlowTask.py` y `ui_i18n_patch.py`), evitando que `TypeError: Logger.debug() takes 2 positional arguments but 3 were given` durante la recuperación tras fallos aborte los pasos restantes de `CustomFlowTask`, y se añade la prueba AST `tests/TestMonLoggerUsage.py`.
+- Se refuerza `BaseWWTask.esc_world_confirm()` frente a clics de salida interrumpidos: se reemplaza la espera única de 120 s por una espera en dos fases (25 s + comprobaciones de recuperación para `exit_challenge_failed_screen()`, reintento del botón de confirmación / `gray_confirm_exit_button` y cierre de diálogo de resurrección + 60 s).
+
 ## v1.1.57 (2026-12-06)
 
 - Se añade una comprobación previa al uso de cajas de ecos para completar la actividad diaria (`DailyTask.claim_daily_with_echo_box_topup` y `DailyTask.complete_daily_with_echo_box`): ahora **solo se abre una caja de eco cuando la tarea diaria de 180 de energía ya está completada (`180/180`) y la actividad sigue por debajo de `100`**, evitando gastar cajas si aún está en progreso (p. ej. `120/180`).
