@@ -2,6 +2,11 @@
 
 Release history starts at v3.0.0.
 
+## v1.1.60 (2026-12-06)
+
+- Localized option display labels in `RoutinePlans.describe_params()` and `FlowSteps.describe_params()` (`OPTION_DISPLAY_LABELS` / `format_option_value`: `Tacet Discord Nest` → `残像聚落`, `Nightmare Purification` → `梦魇拔除`, `Shell Credit` / `Resonator EXP` / `Weapon EXP`, `Walk` / `Yolo` / `Run in Circle`, etc.) while keeping stored JSON values backward-compatible, formatted list values cleanly, and replaced `Exit After Task` in the `exit_app` step description.
+- Added 15 missing `zh_CN` translations for `CharacterCodeTab` in `i18n/zh_CN/LC_MESSAGES/ok.po` and recompiled `ok.mo`.
+
 ## v1.1.59 (2026-12-06)
 
 - Fixed 5s–30s motionless combat stalls during `CombatCheck.target_enemy()` when an enemy health bar is visible on screen but lock-on temporarily misses (out of lock range, knockback, wave spawn, or held heavy attack): after `UNLOCKED_HEALTH_RETARGET_BURST` (`1.2s`), combat resumes while unlocked with a `2.5s` retarget cooldown (`UNLOCKED_HEALTH_RETARGET_COOLDOWN`), while still enforcing the 30s continuous-unlocked budget so false-positive red pixels cannot prevent combat exit; `check_health=False` retargeting also detects newly spawned enemy health bars to resume combat early.

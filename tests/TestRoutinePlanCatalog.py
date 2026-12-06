@@ -211,6 +211,21 @@ class RedeemCodeStepTest(unittest.TestCase):
             ['兑换码列表 2 个', '跳过已记录兑换码 已开启', '兑换后领取邮件 未开启'],
         )
 
+    def test_describe_params_formats_chinese_option_labels(self):
+        from src.task.routine.RoutinePlans import ENTRIES_BY_ID, describe_params
+        nightmare_entry = ENTRIES_BY_ID['nightmare_nest']
+        self.assertEqual(
+            describe_params(nightmare_entry, {
+                '模式': '全部',
+                '刷取目标': ['Nightmare Purification', 'Tacet Discord Nest'],
+                '运行日': '不限制',
+            }),
+            ['模式 全部', '刷取目标 梦魇拔除、残像聚落', '运行日 不限制'],
+        )
+        sim_entry = ENTRIES_BY_ID['simulation']
+        for raw, label in (('Shell Credit', '贝币'), ('Resonator EXP', '共鸣者经验'), ('Weapon EXP', '武器经验')):
+            self.assertIn(f'材料 {label}', describe_params(sim_entry, {'材料': raw}))
+
 
 class TestPlanOptionsForFolder(unittest.TestCase):
 

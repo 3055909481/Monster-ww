@@ -543,8 +543,27 @@ class TestRunTaskPerTaskConfig(unittest.TestCase):
         })
         self.assertEqual(
             pairs,
-            ['任务 梦魇巢穴', '模式 仅补日常声骸', '刷取目标 Nightmare Purification'],
+            ['任务 梦魇巢穴', '模式 仅补日常声骸', '刷取目标 梦魇拔除'],
         )
+        nest_pairs = describe_params(entry, {
+            '任务': NIGHTMARE_TASK_NAME,
+            NIGHTMARE_MODE_KEY: '全部',
+            NIGHTMARE_TARGETS_KEY: ['Nightmare Purification', 'Tacet Discord Nest'],
+        })
+        self.assertEqual(
+            nest_pairs,
+            ['任务 梦魇巢穴', '模式 全部', '刷取目标 梦魇拔除、残像聚落'],
+        )
+        sim_pairs = describe_params(entry, {
+            '任务': '模拟领域',
+            '材料': 'Shell Credit',
+        })
+        self.assertIn('材料 贝币', sim_pairs)
+        echo_pickup_pairs = describe_params(entry, {
+            '任务': '刷取声骸',
+            '声骸拾取方式': 'Run in Circle',
+        })
+        self.assertIn('声骸拾取方式 转圈奔跑', echo_pickup_pairs)
 
     def test_nested_sub_configs_for_farm_echo_visibility(self):
         from src.task.routine.FlowSteps import (

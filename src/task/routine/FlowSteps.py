@@ -34,7 +34,7 @@ from src.task.routine.RoutineCatalog import (
 )
 from src.task.routine.RoutinePlans import (
     AUTO_LATEST_STEP_KEY, NIGHTMARE_MODE_ALL, NIGHTMARE_MODES,
-    NIGHTMARE_TARGETS, USE_ECHO_BOX_KEY,
+    NIGHTMARE_TARGETS, USE_ECHO_BOX_KEY, format_option_value,
 )
 
 DEFAULT_FLOW_NAME = '默认流程'
@@ -351,7 +351,7 @@ ENTRIES = [
     FlowEntry(
         'exit_app', '退出程序',
         {}, {}, {},
-        description='任务流结束后关闭鸣潮客户端并退出 Monster-ww（无需再配置 Exit After Task）。',
+        description='任务流结束后关闭鸣潮客户端并退出 Monster-ww（无需再配置「任务完成后退出」）。',
         icon='stop',
     ),
 ]
@@ -425,14 +425,14 @@ def describe_params(entry, params):
             pairs.append(f"{key} {'已开启' if value else '未开启'}")
             continue
         if isinstance(value, (list, tuple)):
-            text = ', '.join(str(item) for item in value if str(item))
+            text = '、'.join(format_option_value(item) for item in value if str(item))
             if not text:
                 continue
             pairs.append(f'{key} {text}')
             continue
         if value is None or value == '' or value == SERVER_FOLLOW:
             continue
-        pairs.append(f'{key} {value}')
+        pairs.append(f'{key} {format_option_value(value)}')
     return pairs
 
 

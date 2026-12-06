@@ -2,6 +2,11 @@
 
 버전 기록은 v3.0.0부터 시작합니다.
 
+## v1.1.60 (2026-12-06)
+
+- `RoutinePlans.describe_params()` 및 `FlowSteps.describe_params()`의 옵션 표시 라벨을 중국어 표기로 현지화했습니다(`OPTION_DISPLAY_LABELS` / `format_option_value`: `Tacet Discord Nest` → `残像聚落`, `Nightmare Purification` → `梦魇拔除`, `Shell Credit` / `Resonator EXP` / `Weapon EXP`, `Walk` / `Yolo` / `Run in Circle` 등, 저장 JSON 값은 하위 호환 유지 및 `exit_app` 설명의 `Exit After Task` 문구 교체).
+- `i18n/zh_CN/LC_MESSAGES/ok.po`에 누락되어 있던 `CharacterCodeTab` 간체 중국어 번역 15건을 추가하고 `ok.mo`를 재컴파일했습니다.
+
 ## v1.1.59 (2026-12-06)
 
 - 전투 중 적 체력 바가 화면에 보이는데도 일시적으로 타겟 락온이 풀릴 때 `CombatCheck.target_enemy()`가 5~30초 동안 캐릭터를 제자리에 멈춰 세우던 문제를 수정했습니다: `UNLOCKED_HEALTH_RETARGET_BURST`(`1.2s`) 이후에는 즉시 공격과 이동을 재개하고 `UNLOCKED_HEALTH_RETARGET_COOLDOWN`(`2.5s`) 동안 비차단 재락온을 수행하며, 오탐으로 인한 무한 전투를 막기 위해 연속 미락온 30초 예산은 유지하고 `check_health=False` 대기 중 새 웨이브 체력 바가 나타나면 조기 복귀합니다.

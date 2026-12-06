@@ -121,6 +121,25 @@ class RoutineEntry:
 _TRUE_TEXT = '已开启'
 _FALSE_TEXT = '未开启'
 
+OPTION_DISPLAY_LABELS = {
+    'Nightmare Purification': '梦魇拔除',
+    'Tacet Discord Nest': '残像聚落',
+    'Shell Credit': '贝币',
+    'Resonator EXP': '共鸣者经验',
+    'Weapon EXP': '武器经验',
+    'Walk': '后退再前进',
+    'Yolo': 'Yolo模型',
+    'Run in Circle': '转圈奔跑',
+    'Boss Challenge': '讨伐强敌',
+    'Weekly Challenge': '战歌重奏',
+    'Special Nightmare': '特异梦魇',
+}
+
+
+def format_option_value(value):
+    text = str(value)
+    return OPTION_DISPLAY_LABELS.get(text, text)
+
 
 def describe_params(entry, params):
     """Readable ``key value`` pairs for a step's current settings.
@@ -140,10 +159,14 @@ def describe_params(entry, params):
             text = f'{len(codes)} 个'
         elif isinstance(value, bool):
             text = _TRUE_TEXT if value else _FALSE_TEXT
+        elif isinstance(value, (list, tuple)):
+            text = '、'.join(format_option_value(item) for item in value if str(item))
+            if not text:
+                continue
         elif value is None or value == '':
             continue
         else:
-            text = str(value)
+            text = format_option_value(value)
         pairs.append(f'{key} {text}')
     return pairs
 
