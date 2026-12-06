@@ -9,7 +9,7 @@ from typing import List
 
 import numpy as np
 
-from Mon import BaseTask, Logger, find_boxes_by_name, og, find_color_rectangles, mask_white, Box
+from Mon import BaseTask, Logger, TriggerTask, find_boxes_by_name, og, find_color_rectangles, mask_white, Box
 from Mon import CannotFindException
 from Mon.task.exceptions import WaitFailedException
 import cv2
@@ -21,6 +21,9 @@ from src.task import BossBook
 logger = Logger.get_logger(__name__)
 number_re = re.compile(r'(\d+)')
 stamina_re = re.compile(r'(\d+)/(\d+)')
+_BACKUP_CRYSTAL_OK_RE = re.compile(r'单\s*质|單\s*質', re.IGNORECASE)
+_BACKUP_CRYSTAL_FORBID_RE = re.compile(r'溶\s*剂|溶\s*劑|星\s*声|星\s*聲|Solvent|Astrite', re.IGNORECASE)
+_BACKUP_CRYSTAL_AMOUNT_RE = re.compile(r'(?:[x×]\s*(\d+)|次数\s*[:：]?\s*(\d+))', re.IGNORECASE)
 LOGIN_TEXTS = ["登录", re.compile(r'\bLog\s*In\b|\bLogin\b|点击连接|點擊連接|Click to Connect', re.IGNORECASE), '登入']
 _LOGIN_STATUS_TEXT_RE = re.compile(r'登[录錄]状[态態]', re.IGNORECASE)
 _DISCONNECT_POPUP_TEXT_RE = re.compile(r'重新连[接線]|重新連[接線]|连[接線]超时|連[接線]超時|重新登[录錄]|服务器数据已更新|伺服器資料已更新|Connection timed out|Reconnect', re.IGNORECASE)
@@ -822,18 +825,91 @@ class BaseWWTask(BaseTask):
                 self.sleep(self.STAMINA_READ_RETRY_SLEEP)
         return -1, -1, -1
 
-    def wait_for_stamina_enough(self, need, gap_limit=10):
-        """有限次数副本体力不足时，等自然恢复到够本次所需。
+    def _effective_backup_budget(self, back_up=0):
+        """Return usable backup crystal points under the current routine stamina settings."""
+        if not (getattr(self, '_routine_wait_stamina', False)
+                and getattr(self, '_routine_use_backup_crystal', False)):
+            return 0
+        cap = max(0, int(getattr(self, '_routine_backup_crystal_max', 0) or 0))
+        if cap <= 0 or back_up is None or back_up < 0:
+            return 0
+        return min(cap, int(back_up))
 
-        只看当前自然体力，不算备用结晶。Only waits when the gap is small
-        (<= gap_limit) so an abnormal large shortfall can never stall the
-        routine for hours. Caller must be on a screen where get_stamina()
-        works (e.g. F2 book).
+    def _can_afford_with_backup(self, current, back_up, need):
+        """Whether current natural stamina plus permitted backup crystal covers ``need``."""
+        if current < 0:
+            return False
+        if current >= need:
+            return True
+        return (current + self._effective_backup_budget(back_up)) >= need
+
+    def _confirm_backup_crystal_dialog(self, claim_btn, max_amount=None):
+        """Confirm ``补充结晶波片 -> 兑换结晶波片`` and re-click claim if shown.
+
+        Triple-lock safety check: only ever exchanges the leftmost green
+        ``结晶单质`` (never ``结晶溶剂`` or ``星声`` / Astrite), and cancels
+        immediately if OCR cannot confirm it or if the amount exceeds ``max_amount``.
+        """
+        if not self.wait_feature('gem_add_stamina', horizontal_variance=0.4, vertical_variance=0.05,
+                                 time_out=2, settle_time=0.5):
+            return False
+
+        def _ocr_text(x1, y1, x2, y2):
+            boxes = self.ocr(x1, y1, x2, y2) or []
+            return ' '.join(str(getattr(b, 'name', '') or '').strip() for b in boxes if getattr(b, 'name', None))
+
+        def _cancel_dialog():
+            self.click_relative(0.30, 0.71, hcenter=True, after_sleep=0.8)
+            return False
+
+        # Lock 1: 补充结晶波片弹窗必须确认选中「结晶单质」，否则尝试点最左侧绿色卡片再复核；仍不对则取消
+        text1 = _ocr_text(0.35, 0.53, 0.65, 0.62)
+        if not (_BACKUP_CRYSTAL_OK_RE.search(text1) and not _BACKUP_CRYSTAL_FORBID_RE.search(text1)):
+            self.click_relative(0.405, 0.46, hcenter=True, after_sleep=0.5)
+            text1 = _ocr_text(0.35, 0.53, 0.65, 0.62)
+        if not (_BACKUP_CRYSTAL_OK_RE.search(text1) and not _BACKUP_CRYSTAL_FORBID_RE.search(text1)):
+            logger.warning(f'Refusing backup crystal dialog 1: expected 结晶单质, got {text1!r}')
+            return _cancel_dialog()
+
+        self.click_relative(0.70, 0.71, hcenter=True, after_sleep=1)
+
+        # Lock 2: 兑换结晶波片二次确认弹窗左侧必须是「结晶单质」，且全区不含溶剂/星声
+        left_text = _ocr_text(0.22, 0.44, 0.50, 0.56)
+        full_text = f'{left_text} {_ocr_text(0.20, 0.56, 0.78, 0.64)}'.strip()
+        if not (_BACKUP_CRYSTAL_OK_RE.search(left_text)
+                and not _BACKUP_CRYSTAL_FORBID_RE.search(left_text)
+                and not _BACKUP_CRYSTAL_FORBID_RE.search(full_text)):
+            logger.warning(f'Refusing backup crystal dialog 2: left={left_text!r}, full={full_text!r}')
+            return _cancel_dialog()
+
+        # Lock 3: 数量上限校验（如配置最大使用 5 点则绝不兑换超过 5 点）
+        if max_amount is not None and max_amount > 0:
+            amt_match = _BACKUP_CRYSTAL_AMOUNT_RE.search(left_text) or _BACKUP_CRYSTAL_AMOUNT_RE.search(full_text)
+            if amt_match:
+                amt = int(amt_match.group(1) or amt_match.group(2))
+                if amt > max_amount:
+                    logger.warning(f'Refusing backup crystal exchange: amount {amt} exceeds max {max_amount}')
+                    return _cancel_dialog()
+
+        logger.info('Backup crystal verified (结晶单质); exchanging and re-claiming reward.')
+        self.click_relative(0.70, 0.71, hcenter=True, after_sleep=1)
+        self.back(after_sleep=1)
+        self.click(claim_btn, after_sleep=1)
+        return True
+
+    def wait_for_stamina_enough(self, need, gap_limit=10):
+        """有限次数副本体力不足时，等自然恢复到够本次所需（或进入备用结晶阈值内）。
+
+        Only waits when the total shortfall is small (<= gap_limit) so an abnormal
+        large shortfall can never stall the routine for hours. When auto backup
+        crystal is enabled, waits only until natural stamina reaches
+        ``need - usable_backup`` so the remaining shortfall is covered by backup
+        crystals. Caller must be on a screen where get_stamina() works (e.g. F2 book).
 
         Returns True if enough stamina is available now or after waiting,
         False if the gap is too large or the wait timed out.
         """
-        current, _, _ = self._read_stamina_reliable()
+        current, back_up, _ = self._read_stamina_reliable()
         if current < 0:
             return False
         if current >= need:
@@ -844,24 +920,42 @@ class BaseWWTask(BaseTask):
                 gap=gap, limit=gap_limit))
             return False
 
+        usable_backup = self._effective_backup_budget(back_up)
+        target_natural = max(0, need - usable_backup)
+        if current >= target_natural:
+            use_backup = need - current
+            self.log_info(self.tr(
+                'Stamina short by {gap}, within backup crystal limit ({usable}); using {use_backup} backup crystal.'
+            ).format(gap=gap, usable=usable_backup, use_backup=use_backup))
+            self.set_flow_detail(f'体力 {current}/{need}，使用 {use_backup} 点备用结晶补齐')
+            return True
+
+        wait_gap = target_natural - current
+
         # Same daily ledger as the custom-flow wait step: at most 240 natural
         # stamina per 04:00 game-day, isolated per account. Best-effort so
         # mocks/tasks without an executor keep the old behaviour.
         ledger, account = self._stamina_wait_ledger()
         if ledger is not None:
             remaining = ledger.remaining(account=account)
-            if remaining < gap:
+            if remaining < wait_gap:
                 self.log_info(self.tr(
                     'Stamina wait skipped: needs {gap}, today left {left}.'
-                ).format(gap=gap, left=remaining))
+                ).format(gap=wait_gap, left=remaining))
                 return False
 
-        # +300s 余量: gap 点恢复恰好需要 gap*360 秒, 不留余量会在差 1 点时
+        # +300s 余量: wait_gap 点恢复恰好需要 wait_gap*360 秒, 不留余量会在差 1 点时
         # 因 OCR 轮询开销必然超时。记录等待开始时间，跨凌晨 4 点时不挤占次日额度。
         start_now = datetime.now()
-        time_out = min(max(gap * self.STAMINA_RECOVER_SECONDS + 300, 60), self.STAMINA_WAIT_HARD_CAP)
+        time_out = min(max(wait_gap * self.STAMINA_RECOVER_SECONDS + 300, 60), self.STAMINA_WAIT_HARD_CAP)
         self.log_info(self.tr('Stamina short by {gap}; waiting up to {minutes:.0f} min for recovery.').format(
-            gap=gap, minutes=time_out / 60))
+            gap=wait_gap, minutes=time_out / 60))
+        if usable_backup > 0:
+            self.set_flow_detail(
+                f'体力不足（{current}/{need}），等待恢复至 {target_natural} 后用备用结晶补齐（约 {max(1, int(round(time_out / 60)))} 分钟）'
+            )
+        else:
+            self.set_flow_detail(f'体力不足（{current}/{need}），等待自然恢复（约 {max(1, int(round(time_out / 60)))} 分钟）')
 
         def _poll_recover_if_needed():
             # 长时间等体力期间：避免紧密轮询刷屏，同时处理月卡/云游戏断线/网络重连弹窗。
@@ -879,13 +973,24 @@ class BaseWWTask(BaseTask):
             if callable(sleep_fn):
                 sleep_fn(15)
 
+        def _stamina_ready():
+            val, poll_backup, _ = self._read_stamina_reliable()
+            poll_usable = self._effective_backup_budget(poll_backup)
+            poll_target = max(0, need - poll_usable)
+            if val >= 0:
+                if poll_usable > 0:
+                    self.set_flow_detail(f'体力不足（{val}/{poll_target}），等待恢复后用备用结晶补齐...')
+                else:
+                    self.set_flow_detail(f'体力不足（{val}/{need}），等待自然恢复中...')
+            return val >= poll_target
+
         result = self.wait_until(
-            lambda: self._read_stamina_reliable()[0] >= need,
+            _stamina_ready,
             time_out=time_out, settle_time=0, raise_if_not_found=False,
             post_action=_poll_recover_if_needed)
         if result:
             if ledger is not None:
-                ledger.add(gap, now=start_now, account=account)
+                ledger.add(wait_gap, now=start_now, account=account)
             self.log_info(self.tr('Stamina recovered; continue.'))
         else:
             # Credit only what actually recovered so a timeout cannot burn the
@@ -1038,12 +1143,10 @@ class BaseWWTask(BaseTask):
             btn = self.click_dialog_right_button()
         else:
             btn = self.click_dialog_left_button()
-        if self.wait_feature('gem_add_stamina', horizontal_variance=0.4, vertical_variance=0.05,
-                             time_out=2, settle_time=0.5):  # 看是否需要使用备用体力
-            self.click_relative(0.70, 0.71, hcenter=True, after_sleep=1)  # 点击确认
-            self.click_relative(0.70, 0.71, hcenter=True, after_sleep=1)
-            self.back(after_sleep=1)
-            self.click(btn, after_sleep=1)
+        self._confirm_backup_crystal_dialog(
+            btn,
+            max_amount=(self._effective_backup_budget(back_up) if must_use == 0 else None),
+        )
 
         # 非日常/不限次数模式只看当前自然体力，不算备用结晶（便于外层触发小缺口等待恢复）；
         # 日常任务（must_use > 0）允许消耗备用结晶完成剩余额度。
@@ -1069,6 +1172,8 @@ class BaseWWTask(BaseTask):
             pass
         if remaining >= 0:
             self._record_profile_stamina(remaining, back_up if back_up >= 0 else None)
+        elif current >= 0 and back_up >= 0:
+            self._record_profile_stamina(0, max(0, back_up + remaining))
         self._last_stamina_remaining = max(0, remaining) if current >= 0 else None
         return can_continue, used
 
@@ -1367,6 +1472,43 @@ class BaseWWTask(BaseTask):
         task = self.get_task_by_class(cls)
         with delegate_sleep_check(self, task):
             return super().run_task_by_class(cls)
+
+    def _active_flow_step(self):
+        """Return the currently running flow/routine step dict, if any."""
+        if isinstance(self, TriggerTask):
+            return None
+        current_task = getattr(getattr(self, 'executor', None), 'current_task', None)
+        for candidate in (self, current_task):
+            if candidate is None:
+                continue
+            steps = (getattr(candidate, 'info', None) or {}).get('步骤状态')
+            if not isinstance(steps, (list, tuple)):
+                continue
+            for step in steps:
+                if isinstance(step, dict) and step.get('status') == 'running':
+                    return step
+        return None
+
+    def set_flow_detail(self, detail=None, substep=None):
+        """Update live detail/substep text on the active monitor flow step."""
+        step = self._active_flow_step()
+        if step is None:
+            return
+        if substep is not None:
+            step['substep'] = ' '.join(str(substep).split())[:120]
+        if detail is not None:
+            step['detail'] = ' '.join(str(detail).split())[:120]
+
+    def log_info(self, message, notify=False, images=None, screenshot=False):
+        result = super().log_info(message, notify=notify, images=images, screenshot=screenshot)
+        try:
+            if message is not None:
+                text = ' '.join(str(message).split())
+                if text and not text.startswith(('flow diagnostic', 'runtime diagnostic', '执行步骤：{')):
+                    self.set_flow_detail(text)
+        except Exception:
+            pass
+        return result
 
     def sleep(self, timeout):
         return super().sleep(timeout - self.check_for_monthly_card())

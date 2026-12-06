@@ -141,6 +141,86 @@ class TestDailyEchoBoxTopup(unittest.TestCase):
         claim = self.body.rfind('self.claim_daily()')
         self.assertLess(rethrow, claim)
 
+    def test_full_points_claims_directly_without_reopen(self):
+        from types import SimpleNamespace
+        from unittest.mock import Mock
+        from src.task.DailyTask import DailyTask
+
+        task = DailyTask.__new__(DailyTask)
+        task.tr = str
+        task.log_info = Mock()
+        task.log_error = Mock()
+        task.screenshot = Mock()
+        task._echo_box_step = Mock()
+        task.openF2Book = Mock()
+        task.click = Mock()
+        task.ensure_main = Mock()
+        task.find_one = Mock(return_value=None)
+        task.ocr = Mock(return_value=[SimpleNamespace(name='前往')])
+        task.use_one_echo_box = Mock()
+        task.claim_daily = Mock()
+        task._wait_for_daily_points = Mock(return_value=100)
+
+        self.assertFalse(task.claim_daily_with_echo_box_topup(use_echo_box=True))
+        task.use_one_echo_box.assert_not_called()
+        task.claim_daily.assert_called_once_with(already_open=True)
+
+    def test_direct_claim_failure_falls_back_to_full_claim_retry(self):
+        from types import SimpleNamespace
+        from unittest.mock import Mock
+        from src.task.DailyTask import DailyTask
+
+        task = DailyTask.__new__(DailyTask)
+        task.tr = str
+        task.log_info = Mock()
+        task.log_error = Mock()
+        task.screenshot = Mock()
+        task._echo_box_step = Mock()
+        task.openF2Book = Mock()
+        task.click = Mock()
+        task.ensure_main = Mock()
+        task.find_one = Mock(return_value=None)
+        task.ocr = Mock(return_value=[SimpleNamespace(name='前往')])
+        task._wait_for_daily_points = Mock(return_value=100)
+        calls = []
+
+        def fake_claim(already_open=False):
+            calls.append(already_open)
+            if already_open:
+                raise RuntimeError('direct claim failed')
+
+        task.claim_daily = Mock(side_effect=fake_claim)
+        task.claim_daily_with_echo_box_topup(use_echo_box=True)
+        self.assertEqual(calls, [True, False])
+
+    def test_echo_box_reaches_100_claims_directly(self):
+        from types import SimpleNamespace
+        from unittest.mock import Mock
+        from src.task.DailyTask import DailyTask
+
+        task = DailyTask.__new__(DailyTask)
+        task.tr = str
+        task.log_info = Mock()
+        task.log_error = Mock()
+        task.screenshot = Mock()
+        task._echo_box_step = Mock()
+        task.openF2Book = Mock()
+        task.click = Mock()
+        task.ensure_main = Mock()
+        task.find_one = Mock(return_value=None)
+        task.use_one_echo_box = Mock(return_value=True)
+        task.claim_daily = Mock()
+        task._wait_for_daily_points = Mock(side_effect=[80, 100])
+
+        def fake_ocr(*args, **kwargs):
+            if len(args) >= 4 and args[0] == 0.803:
+                return [SimpleNamespace(name='前往')]
+            return [SimpleNamespace(name='180/180')]
+
+        task.ocr = fake_ocr
+        self.assertTrue(task.claim_daily_with_echo_box_topup(use_echo_box=True))
+        task.claim_daily.assert_called_once_with(already_open=True)
+
 
 class TestRoutineWiring(unittest.TestCase):
     def test_claim_daily_step_passes_switch_to_new_method(self):

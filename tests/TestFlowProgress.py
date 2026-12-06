@@ -117,6 +117,93 @@ class TestFlowProgress(unittest.TestCase):
         # 面板在工作流运行时填充
         self.assertIn('self._fill_flow(manual, current)', source)
 
+    def test_running_step_shows_detail_and_substep(self):
+        steps = [
+            {'index': 1, 'label': '启动游戏', 'status': 'running',
+             'detail': '等待进入登录界面或大世界...', 'substep': ''},
+            {'index': 2, 'label': '执行任务', 'status': 'running',
+             'detail': '等待体力恢复：54/60', 'substep': '[2/5] 无音清剿'},
+            {'index': 3, 'label': '执行任务', 'status': 'running',
+             'detail': '[1/3] 梦魇巢穴 · 准备传送', 'substep': '[1/3] 梦魇巢穴'},
+            {'index': 4, 'label': '切换账号', 'status': 'running',
+             'detail': '', 'substep': '[3/5] 领取活跃度与邮件'},
+        ]
+        _, _, _, rows = self.progress(SimpleNamespace(info={'步骤状态': steps}))
+        self.assertEqual('等待进入登录界面或大世界...', rows[0][3])
+        self.assertEqual('[2/5] 无音清剿 · 等待体力恢复：54/60', rows[1][3])
+        # detail 已以 substep 开头时不重复拼接
+        self.assertEqual('[1/3] 梦魇巢穴 · 准备传送', rows[2][3])
+        self.assertEqual('[3/5] 领取活跃度与邮件', rows[3][3])
+
+    def test_skipped_failed_and_pending_details(self):
+        steps = [
+            {'index': 1, 'label': '周常', 'status': 'skipped', 'error': '', 'detail': '本周已完成'},
+            {'index': 2, 'label': '日常', 'status': 'skipped', 'error': '副本不可用', 'detail': '忽略'},
+            {'index': 3, 'label': '登录', 'status': 'failed', 'error': '超时', 'detail': '正在登录'},
+            {'index': 4, 'label': '退出', 'status': 'pending', 'error': 'x', 'detail': '残留', 'substep': '残留'},
+        ]
+        _, _, _, rows = self.progress(SimpleNamespace(info={'步骤状态': steps}))
+        self.assertEqual('本周已完成', rows[0][3])
+        self.assertEqual('副本不可用', rows[1][3])
+        self.assertEqual('超时', rows[2][3])
+        self.assertEqual('', rows[3][3])
+
+    def test_fill_flow_does_not_hide_non_failed_details(self):
+        source = Path('src/gui/TaskMonitorTab.py').read_text(encoding='utf-8')
+        self.assertNotIn("detail = error if status == 'failed' else ''", source)
+
+    def test_base_task_set_flow_detail_and_trigger_guard(self):
+        source = Path('src/task/BaseWWTask.py').read_text(encoding='utf-8')
+        tree = ast.parse(source)
+        cls_node = next(
+            node for node in tree.body
+            if isinstance(node, ast.ClassDef) and node.name == 'BaseWWTask'
+        )
+        methods = [
+            node for node in cls_node.body
+            if isinstance(node, ast.FunctionDef) and node.name in ('_active_flow_step', 'set_flow_detail')
+        ]
+        self.assertEqual(2, len(methods))
+
+        class FakeTrigger:
+            pass
+
+        dummy_cls = ast.ClassDef(
+            name='DummyTask', bases=[], keywords=[], body=methods, decorator_list=[]
+        )
+        module = ast.Module(body=[dummy_cls], type_ignores=[])
+        ast.fix_missing_locations(module)
+        ns = {'TriggerTask': FakeTrigger}
+        exec(compile(module, '<base-flow-detail>', 'exec'), ns)
+        DummyTask = ns['DummyTask']
+
+        # 1) 直接在自身步骤上更新、折叠空白并截断
+        running_step = {'index': 1, 'label': '启动游戏', 'status': 'running', 'detail': '', 'substep': ''}
+        task = DummyTask()
+        task.info = {'步骤状态': [running_step]}
+        task.executor = None
+        task.set_flow_detail('  第一行\n  第二行   ' + 'x' * 150, substep='  子步骤\t1  ')
+        self.assertEqual('子步骤 1', running_step['substep'])
+        self.assertEqual(120, len(running_step['detail']))
+        self.assertTrue(running_step['detail'].startswith('第一行 第二行 '))
+
+        # 2) 子任务通过 executor.current_task 更新外层工作流步骤
+        child = DummyTask()
+        child.info = {}
+        child.executor = SimpleNamespace(current_task=task)
+        child.set_flow_detail('子任务状态更新')
+        self.assertEqual('子任务状态更新', running_step['detail'])
+
+        # 3) TriggerTask 不污染工作流步骤详情
+        class DummyTrigger(DummyTask, FakeTrigger):
+            pass
+
+        trig = DummyTrigger()
+        trig.info = {}
+        trig.executor = SimpleNamespace(current_task=task)
+        trig.set_flow_detail('后台触发器日志')
+        self.assertEqual('子任务状态更新', running_step['detail'])
+
 
 if __name__ == '__main__':
     unittest.main()

@@ -1,11 +1,15 @@
 """等待体力恢复：缺口阈值 / 超时 / 次数0等一次即结束 / 开关默认关。"""
 
+from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock, patch
 
 from src.task.BaseWWTask import BaseWWTask
 from src.task.DomainTask import DomainTask
-from src.task.RoutineTask import RoutineTask, STAMINA_GAP_KEY, WAIT_STAMINA_KEY
+from src.task.RoutineTask import (
+    BACKUP_CRYSTAL_MAX_KEY, RoutineTask, STAMINA_GAP_KEY,
+    USE_BACKUP_CRYSTAL_KEY, WAIT_STAMINA_KEY,
+)
 from src.task.TacetTask import TacetTask
 
 
@@ -300,6 +304,180 @@ class TestUnlimitedRunCap(unittest.TestCase):
         task.farm_domain_with_recovery_loop(0, Mock(), max_runs=0)
         task.farm_in_domain.assert_called_once()
         task.wait_for_stamina_enough.assert_not_called()
+
+
+class TestBackupCrystalStamina(unittest.TestCase):
+    def _backup_task(self, values, wait_enabled=True, backup_enabled=True, backup_max=5):
+        task = BaseWWTask.__new__(BaseWWTask)
+        task.log_info = Mock()
+        task.tr = lambda msg, **kw: msg
+        task._routine_wait_stamina = wait_enabled
+        task._routine_use_backup_crystal = backup_enabled
+        task._routine_backup_crystal_max = backup_max
+        it = iter(values)
+        task.get_stamina = Mock(side_effect=lambda: next(it, values[-1]))
+        return task
+
+    def test_backup_crystal_disabled_when_wait_stamina_off(self):
+        routine = RoutineTask.__new__(RoutineTask)
+        routine.config = {
+            WAIT_STAMINA_KEY: False,
+            USE_BACKUP_CRYSTAL_KEY: True,
+            BACKUP_CRYSTAL_MAX_KEY: 5,
+        }
+        domain = Mock()
+        routine._configure_stamina_wait(domain, 4)
+        self.assertFalse(domain._routine_wait_stamina)
+        self.assertFalse(domain._routine_use_backup_crystal)
+        self.assertEqual(domain._routine_backup_crystal_max, 0)
+
+    def test_backup_crystal_defaults_off(self):
+        routine = RoutineTask.__new__(RoutineTask)
+        routine.config = {}
+        domain = Mock()
+        routine._configure_stamina_wait(domain, 4)
+        self.assertFalse(domain._routine_use_backup_crystal)
+        self.assertEqual(domain._routine_backup_crystal_max, 0)
+
+    def test_shortfall_above_backup_max_waits_only_for_excess(self):
+        # 50/60, max_backup=5, backup=287, gap_limit=10 -> 等到 55 即停 (5点 * 360 + 300 = 2100s)
+        task = self._backup_task([(50, 287, 337), (54, 287, 341), (55, 287, 342)], backup_max=5)
+        conds = []
+
+        def fake_wait(cond, **kw):
+            conds.append((cond(), cond()))
+            return True
+
+        task.wait_until = Mock(side_effect=fake_wait)
+        self.assertTrue(task.wait_for_stamina_enough(60, 10))
+        task.wait_until.assert_called_once()
+        self.assertEqual(task.wait_until.call_args.kwargs['time_out'], 2100)
+        # 54 < 55 (False), 55 >= 55 (True)
+        self.assertEqual(conds, [(False, True)])
+
+    def test_shortfall_within_backup_max_returns_immediately(self):
+        # 56/60, max_backup=5 -> 差 4 点直接用备用结晶，不等待
+        task = self._backup_task([(56, 287, 343)], backup_max=5)
+        task.wait_until = Mock()
+        self.assertTrue(task.wait_for_stamina_enough(60, 10))
+        task.wait_until.assert_not_called()
+
+    def test_backup_crystal_capped_by_actual_inventory(self):
+        # 50/60, max_backup=5, 但只有 2 点备用结晶 -> 等到 58 (8点 * 360 + 300 = 3180s)
+        task = self._backup_task([(50, 2, 52), (58, 2, 60)], backup_max=5)
+        task.wait_until = Mock(side_effect=lambda cond, **kw: cond() or True)
+        self.assertTrue(task.wait_for_stamina_enough(60, 10))
+        self.assertEqual(task.wait_until.call_args.kwargs['time_out'], 3180)
+
+    def test_zero_backup_crystal_waits_full_natural_stamina(self):
+        # 50/60, max_backup=5, 但备用结晶为 0 -> 等待恢复到 60 (10点 * 360 + 300 = 3900s)
+        task = self._backup_task([(50, 0, 50), (55, 0, 55), (60, 0, 60)], backup_max=5)
+        conds = []
+
+        def fake_wait(cond, **kw):
+            conds.append((cond(), cond()))
+            return True
+
+        task.wait_until = Mock(side_effect=fake_wait)
+        self.assertTrue(task.wait_for_stamina_enough(60, 10))
+        self.assertEqual(task.wait_until.call_args.kwargs['time_out'], 3900)
+        self.assertEqual(conds, [(False, True)])
+
+    def test_shortfall_above_gap_limit_skips_wait_and_backup(self):
+        task = self._backup_task([(40, 287, 327)], backup_max=5)
+        task.wait_until = Mock()
+        self.assertFalse(task.wait_for_stamina_enough(60, 10))
+        task.wait_until.assert_not_called()
+
+    def test_use_stamina_exchanges_backup_crystal_and_reclicks_claim(self):
+        task = BaseWWTask.__new__(BaseWWTask)
+        task.sleep = Mock()
+        task._routine_wait_stamina = True
+        task._routine_use_backup_crystal = True
+        task._routine_backup_crystal_max = 5
+        task.get_stamina = Mock(return_value=(56, 287, 343))
+        btn = (300, 400)
+        task.click_dialog_left_button = Mock(return_value=btn)
+        task.click_dialog_right_button = Mock(return_value=btn)
+        task.wait_feature = Mock(return_value=True)
+        task.click_relative = Mock()
+        task.back = Mock()
+        task.click = Mock()
+        ocr_pages = iter([
+            [SimpleNamespace(name='提取等量结晶单质')],
+            [SimpleNamespace(name='结晶单质x4')],
+            [SimpleNamespace(name='兑换次数:4')],
+        ])
+        task.ocr = Mock(side_effect=lambda *a, **kw: next(ocr_pages, []))
+
+        can_continue, used = task.use_stamina(once=60, must_use=0)
+        self.assertEqual(used, 60)
+        self.assertFalse(can_continue)
+        self.assertEqual(task.click_relative.call_count, 2)
+        for call in task.click_relative.call_args_list:
+            self.assertEqual(call.args, (0.70, 0.71))
+        task.back.assert_called_once_with(after_sleep=1)
+        task.click.assert_called_once_with(btn, after_sleep=1)
+
+    def _dialog_task(self, ocr_responses, max_amount=5):
+        task = BaseWWTask.__new__(BaseWWTask)
+        task.wait_feature = Mock(return_value=True)
+        task.click_relative = Mock()
+        task.back = Mock()
+        task.click = Mock()
+        pages = iter(ocr_responses)
+        task.ocr = Mock(side_effect=lambda *a, **kw: next(pages, []))
+        result = task._confirm_backup_crystal_dialog((300, 400), max_amount=max_amount)
+        return result, task
+
+    def test_dialog1_solvent_refused_and_cancelled(self):
+        ok, task = self._dialog_task([
+            [SimpleNamespace(name='提取等量结晶溶剂')],
+            [SimpleNamespace(name='提取等量结晶溶剂')],
+        ])
+        self.assertFalse(ok)
+        self.assertIn(((0.30, 0.71), {'hcenter': True, 'after_sleep': 0.8}),
+                      [(c.args, c.kwargs) for c in task.click_relative.call_args_list])
+        self.assertFalse(any(c.args == (0.70, 0.71) for c in task.click_relative.call_args_list))
+
+    def test_dialog1_astrite_refused_and_cancelled(self):
+        ok, task = self._dialog_task([
+            [SimpleNamespace(name='使用星声补充')],
+            [SimpleNamespace(name='使用星声补充')],
+        ])
+        self.assertFalse(ok)
+        self.assertFalse(any(c.args == (0.70, 0.71) for c in task.click_relative.call_args_list))
+
+    def test_dialog1_empty_ocr_fails_safe_to_cancel(self):
+        ok, task = self._dialog_task([[], []])
+        self.assertFalse(ok)
+        self.assertFalse(any(c.args == (0.70, 0.71) for c in task.click_relative.call_args_list))
+
+    def test_dialog2_solvent_refused_without_second_confirm(self):
+        ok, task = self._dialog_task([
+            [SimpleNamespace(name='提取等量结晶单质')],
+            [SimpleNamespace(name='结晶溶剂x1')],
+            [SimpleNamespace(name='兑换次数:1')],
+        ])
+        self.assertFalse(ok)
+        confirms = [c for c in task.click_relative.call_args_list if c.args == (0.70, 0.71)]
+        cancels = [c for c in task.click_relative.call_args_list if c.args == (0.30, 0.71)]
+        self.assertEqual(len(confirms), 1)
+        self.assertEqual(len(cancels), 1)
+        task.click.assert_not_called()
+
+    def test_dialog2_amount_over_max_refused_without_second_confirm(self):
+        ok, task = self._dialog_task([
+            [SimpleNamespace(name='提取等量结晶单质')],
+            [SimpleNamespace(name='结晶单质x10')],
+            [SimpleNamespace(name='兑换次数:10')],
+        ], max_amount=5)
+        self.assertFalse(ok)
+        confirms = [c for c in task.click_relative.call_args_list if c.args == (0.70, 0.71)]
+        cancels = [c for c in task.click_relative.call_args_list if c.args == (0.30, 0.71)]
+        self.assertEqual(len(confirms), 1)
+        self.assertEqual(len(cancels), 1)
+        task.click.assert_not_called()
 
 
 if __name__ == '__main__':

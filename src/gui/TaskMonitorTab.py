@@ -124,11 +124,26 @@ def _flow_progress(task):
     rows = []
     for step in steps:
         if isinstance(step, dict):
+            status = step.get('status', 'pending')
+            error = str(step.get('error', '') or '').strip()
+            detail = str(step.get('detail', '') or '').strip()
+            substep = str(step.get('substep', '') or '').strip()
+            if status in ('failed', 'skipped'):
+                display_detail = error or detail
+            elif status == 'running':
+                if substep and detail and detail != substep and not detail.startswith(substep):
+                    display_detail = f'{substep} · {detail}'
+                else:
+                    display_detail = detail or substep
+            elif status == 'success':
+                display_detail = detail
+            else:
+                display_detail = ''
             rows.append((
                 step.get('index', ''),
                 step.get('label', ''),
-                step.get('status', 'pending'),
-                step.get('error', '') or '',
+                status,
+                display_detail,
             ))
     return flow_name, current, account, rows
 
@@ -850,16 +865,18 @@ class TaskMonitorTab(CustomTab):
         self.flow_header.setText(title)
         self.flow_table.setRowCount(len(rows))
         colors, row_highlight = _status_colors(self.flow_table)
-        for row, (index, label, status, error) in enumerate(rows):
+        for row, (index, label, status, detail) in enumerate(rows):
             status_text = STATUS_LABELS.get(status, status)
-            detail = error if status == 'failed' else ''
             for column, value in enumerate((index, label, status_text, detail)):
                 item = self.flow_table.item(row, column)
                 if item is None:
                     item = QTableWidgetItem()
                     self.flow_table.setItem(row, column, item)
-                if item.text() != str(value):
-                    item.setText(str(value))
+                text = str(value)
+                if item.text() != text:
+                    item.setText(text)
+                if column in (1, 3):
+                    item.setToolTip(text if text else '')
                 # 正在执行的步骤整行高亮，其余步骤清除旧背景
                 if status == 'running':
                     item.setBackground(QBrush(row_highlight))

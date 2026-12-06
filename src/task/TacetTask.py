@@ -101,11 +101,11 @@ class TacetTask(WWOneTimeTask, BaseCombatTask):
                 self.openF2Book("gray_book_boss")
             else:
                 open_entry()
-            current, _, _ = self.get_stamina()
+            current, back_up, _ = self.get_stamina()
             if open_entry is None and current == -1:
                 self.click_relative(0.04, 0.4, after_sleep=1)
-                current, _, _ = self.get_stamina()
-            if current < self.stamina_once:
+                current, back_up, _ = self.get_stamina()
+            if not self._can_afford_with_backup(current, back_up, self.stamina_once):
                 # Routine runs may wait once for natural recovery. An unlimited
                 # count is capped to one run after the wait so the task ends with
                 # stamina rather than burning it all again.
@@ -114,8 +114,8 @@ class TacetTask(WWOneTimeTask, BaseCombatTask):
                     stamina_waited = True
                     gap = getattr(self, '_routine_stamina_gap', 10)
                     if self.wait_for_stamina_enough(self.stamina_once, gap):
-                        current, _, _ = self.get_stamina()
-                        if current >= self.stamina_once:
+                        current, back_up, _ = self.get_stamina()
+                        if self._can_afford_with_backup(current, back_up, self.stamina_once):
                             if (must_use == 0 and not max_runs
                                     and getattr(self, '_routine_stamina_single_run', False)):
                                 max_runs = 1

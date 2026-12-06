@@ -168,10 +168,14 @@ class DomainTask(WWOneTimeTask, BaseCombatTask):
         # 配置 3 次会变成 3 段 × 双倍 = 6 次，把体力一路刷到耗尽。
         self._domain_runs_done = 0
         while True:
-            current, _, total = self.open_F2_book_and_get_stamina()
+            current, back_up, total = self.open_F2_book_and_get_stamina()
             # 日常模式（must_use > 0）允许用备用结晶补足；自然体力足够单次或总计够单次即可进本，
             # 避免玩家拥有 160 自然体力时因 160 < must_use(180) 直接放弃浪费全部体力。
-            enough_to_enter = (current >= self.stamina_once) or (must_use > 0 and total >= self.stamina_once)
+            enough_to_enter = (
+                (current >= self.stamina_once)
+                or (must_use > 0 and total >= self.stamina_once)
+                or self._can_afford_with_backup(current, back_up, self.stamina_once)
+            )
             if not enough_to_enter:
                 # Routine runs may wait once for natural stamina recovery.
                 # With an unlimited configured count, cap the session to one run

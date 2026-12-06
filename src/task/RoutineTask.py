@@ -68,6 +68,8 @@ def _routine_diag(event, level=logging.INFO, **fields):
 
 WAIT_STAMINA_KEY = '等待体力恢复'
 STAMINA_GAP_KEY = '体力等待缺口上限'
+USE_BACKUP_CRYSTAL_KEY = '自动使用备用结晶'
+BACKUP_CRYSTAL_MAX_KEY = '备用结晶最大使用点数'
 
 
 def plan_options_for(folder):
@@ -109,6 +111,12 @@ class RoutineTask(WWOneTimeTask, BaseCombatTask):
         self.default_config[STAMINA_GAP_KEY] = 10
         self.config_description[STAMINA_GAP_KEY] = (
             '仅当体力差额不超过此值时才等待；差得太多则跳过，避免长时间挂机。')
+        self.default_config[USE_BACKUP_CRYSTAL_KEY] = False
+        self.config_description[USE_BACKUP_CRYSTAL_KEY] = (
+            '体力不足时自动使用备用结晶（结晶单质）补齐；需同时开启「等待体力恢复」才会生效，差额超过最大点数时会先等体力恢复到差额以内再使用备用结晶。')
+        self.default_config[BACKUP_CRYSTAL_MAX_KEY] = 5
+        self.config_description[BACKUP_CRYSTAL_MAX_KEY] = (
+            '单次最多消耗的备用结晶点数；超过此点数先等待自然体力恢复，差额降到此值以内后再用备用结晶补齐。')
         self.add_exit_after_config()
         self.plan_name = DEFAULT_PLAN_NAME
         self.results = []
@@ -457,7 +465,7 @@ class RoutineTask(WWOneTimeTask, BaseCombatTask):
         # 时它自己的外层步骤状态不能被内层流水线覆盖。
         status_list = [
             {'index': i, 'label': self._step_label(item['id'], item['params']),
-             'status': 'pending', 'error': ''}
+             'status': 'pending', 'error': '', 'detail': '', 'substep': ''}
             for i, item in enumerate(selected, 1)
         ]
         self.info_set('任务流', self.plan_name)
@@ -564,85 +572,102 @@ class RoutineTask(WWOneTimeTask, BaseCombatTask):
         from src.task.routine.StaminaBudget import WeeklyCompletionStore, reset_day
         weekly_store = WeeklyCompletionStore(self.executor.config_folder)
         weekly_entries = {'weekly_boss', 'weekly_garden'}
-        for index, item in enumerate(selected, 1):
-            entry_id = item['id']
-            entry = status_list[index - 1] if status_list else None
-            today = reset_day()
-            if not is_scheduled_today(item['params'], today, carry_over=(entry_id in weekly_entries)):
-                self.log_info(self.tr('步骤「{id}」今日非运行日，跳过。').format(id=entry_id))
-                self.results.append((entry_id, 'skipped', ''))
+        try:
+            for index, item in enumerate(selected, 1):
+                entry_id = item['id']
+                entry = status_list[index - 1] if status_list else None
+                step_label = entry['label'] if entry is not None else self._step_label(entry_id, item['params'])
+                today = reset_day()
+                if not is_scheduled_today(item['params'], today, carry_over=(entry_id in weekly_entries)):
+                    self.log_info(self.tr('步骤「{id}」今日非运行日，跳过。').format(id=entry_id))
+                    self.results.append((entry_id, 'skipped', ''))
+                    if entry is not None:
+                        entry['status'] = 'skipped'
+                        entry['detail'] = '今日非运行日'
+                    continue
+                acct_for_week, _ = self._report_identity(self.plan_name)
+                if entry_id in weekly_entries and weekly_store.is_done(entry_id, account=acct_for_week):
+                    self.log_info(self.tr('步骤「{id}」本周已完成，跳过。').format(id=entry_id))
+                    self.results.append((entry_id, 'skipped', ''))
+                    if entry is not None:
+                        entry['status'] = 'skipped'
+                        entry['detail'] = '本周已完成'
+                    continue
+                self.info_set('当前流水线步骤', entry_id)
                 if entry is not None:
-                    entry['status'] = 'skipped'
-                continue
-            acct_for_week, _ = self._report_identity(self.plan_name)
-            if entry_id in weekly_entries and weekly_store.is_done(entry_id, account=acct_for_week):
-                self.log_info(self.tr('步骤「{id}」本周已完成，跳过。').format(id=entry_id))
-                self.results.append((entry_id, 'skipped', ''))
-                if entry is not None:
-                    entry['status'] = 'skipped'
-                continue
-            self.info_set('当前流水线步骤', entry_id)
-            if entry is not None:
-                entry['status'] = 'running'
-                entry['error'] = ''
-            self.info_set('当前步骤', f'{index}/{len(selected)} · {entry["label"] if entry else entry_id}')
-            try:
-                from src.daily_report import reset_probe
-                reset_probe()
-            except Exception:
-                pass
-            try:
-                self._run_entry_with_restart_retry(entry_id, item['params'])
-            except TaskDisabledException:
-                if entry is not None:
-                    entry['status'] = 'pending'
-                raise
-            except DomainNotFoundException as error:
-                # 所有地区的同类副本都不可用（多为地图未解锁）：跳过本步，
-                # 继续流水线后续步骤，不计为失败也不中断任务。
-                self.results.append((entry_id, 'skipped', str(error)))
-                if entry is not None:
-                    entry['status'] = 'skipped'
-                    entry['error'] = str(error)
-                self._record_daily_step(entry_id, item['params'], 'skipped')
-                self.log_warning(self.tr('步骤「{id}」副本不可用，已跳过：{error}').format(
-                    id=entry_id, error=error))
-                continue
-            except Exception as error:
-                self.results.append((entry_id, 'failed', str(error)))
-                if entry is not None:
-                    entry['status'] = 'failed'
-                    entry['error'] = str(error)
-                self._record_daily_step(entry_id, item['params'], 'failed')
-                self.log_error(self.tr('流水线步骤失败：{id}').format(id=entry_id), error)
-                self.screenshot(f'routine_fail_{entry_id}')
+                    entry['status'] = 'running'
+                    entry['error'] = ''
+                    entry['detail'] = ''
+                    entry['substep'] = ''
+                else:
+                    self.set_flow_detail('', substep=f'[{index}/{len(selected)}] {step_label}')
+                self.info_set('当前步骤', f'{index}/{len(selected)} · {step_label}')
                 try:
-                    self.ensure_main(time_out=180)
+                    from src.daily_report import reset_probe
+                    reset_probe()
+                except Exception:
+                    pass
+                try:
+                    self._run_entry_with_restart_retry(entry_id, item['params'])
                 except TaskDisabledException:
+                    if entry is not None:
+                        entry['status'] = 'pending'
+                        entry['detail'] = ''
+                        entry['substep'] = ''
                     raise
-                except Exception as recover_err:
-                    self.log_warning(self.tr('Failed to return to main screen after step failure: {error}').format(
-                        error=recover_err))
-            else:
-                self.results.append((entry_id, 'success', ''))
-                if entry is not None:
-                    entry['status'] = 'success'
-                if entry_id in weekly_entries:
-                    completed = True
-                    if entry_id == 'weekly_boss':
-                        try:
-                            completed = bool(getattr(
-                                self.get_task_by_class(FarmEchoTask),
-                                '_weekly_claims_exhausted', False,
-                            ))
-                        except Exception:
-                            completed = False
-                    if completed:
-                        try:
-                            weekly_store.mark_done(entry_id, account=acct_for_week)
-                        except Exception:
-                            pass
-                self._record_daily_step(entry_id, item['params'], 'success')
+                except DomainNotFoundException as error:
+                    # 所有地区的同类副本都不可用（多为地图未解锁）：跳过本步，
+                    # 继续流水线后续步骤，不计为失败也不中断任务。
+                    self.results.append((entry_id, 'skipped', str(error)))
+                    if entry is not None:
+                        entry['status'] = 'skipped'
+                        entry['error'] = str(error)
+                        entry['substep'] = ''
+                    self._record_daily_step(entry_id, item['params'], 'skipped')
+                    self.log_warning(self.tr('步骤「{id}」副本不可用，已跳过：{error}').format(
+                        id=entry_id, error=error))
+                    continue
+                except Exception as error:
+                    self.results.append((entry_id, 'failed', str(error)))
+                    if entry is not None:
+                        entry['status'] = 'failed'
+                        entry['error'] = str(error)
+                        entry['substep'] = ''
+                    self._record_daily_step(entry_id, item['params'], 'failed')
+                    self.log_error(self.tr('流水线步骤失败：{id}').format(id=entry_id), error)
+                    self.screenshot(f'routine_fail_{entry_id}')
+                    try:
+                        self.ensure_main(time_out=180)
+                    except TaskDisabledException:
+                        raise
+                    except Exception as recover_err:
+                        self.log_warning(self.tr('Failed to return to main screen after step failure: {error}').format(
+                            error=recover_err))
+                else:
+                    self.results.append((entry_id, 'success', ''))
+                    if entry is not None:
+                        entry['status'] = 'success'
+                        entry['detail'] = ''
+                        entry['substep'] = ''
+                    if entry_id in weekly_entries:
+                        completed = True
+                        if entry_id == 'weekly_boss':
+                            try:
+                                completed = bool(getattr(
+                                    self.get_task_by_class(FarmEchoTask),
+                                    '_weekly_claims_exhausted', False,
+                                ))
+                            except Exception:
+                                completed = False
+                        if completed:
+                            try:
+                                weekly_store.mark_done(entry_id, account=acct_for_week)
+                            except Exception:
+                                pass
+                    self._record_daily_step(entry_id, item['params'], 'success')
+        finally:
+            if status_list is None:
+                self.set_flow_detail(substep='')
         self.info_set('流水线结果', self.results)
         acted = [row for row in self.results if row[1] != 'skipped']
         self.log_info(self.tr('日常流水线完成：{success}/{total}，跳过 {skipped} 项。').format(
@@ -678,18 +703,30 @@ class RoutineTask(WWOneTimeTask, BaseCombatTask):
             getattr(task, '_routine_wait_stamina', False),
             getattr(task, '_routine_stamina_gap', 0),
             getattr(task, '_routine_stamina_single_run', False),
+            getattr(task, '_routine_use_backup_crystal', False),
+            getattr(task, '_routine_backup_crystal_max', 0),
         )
         enabled = bool(self.config.get(WAIT_STAMINA_KEY, False))
+        backup_enabled = enabled and bool(self.config.get(USE_BACKUP_CRYSTAL_KEY, False))
+        backup_max = max(0, int(self.config.get(BACKUP_CRYSTAL_MAX_KEY, 5) or 0)) if backup_enabled else 0
         task._routine_wait_stamina = enabled
         task._routine_stamina_gap = int(self.config.get(STAMINA_GAP_KEY, 10) or 0)
         task._routine_stamina_single_run = enabled and max_runs <= 0
+        task._routine_use_backup_crystal = backup_enabled
+        task._routine_backup_crystal_max = backup_max
         return prev
 
     @staticmethod
     def _restore_stamina_wait(task, prev):
         if prev is None:
             return
-        task._routine_wait_stamina, task._routine_stamina_gap, task._routine_stamina_single_run = prev
+        (
+            task._routine_wait_stamina,
+            task._routine_stamina_gap,
+            task._routine_stamina_single_run,
+            task._routine_use_backup_crystal,
+            task._routine_backup_crystal_max,
+        ) = prev
 
     def _run_entry(self, entry_id, params):
         """Run one pipeline step; suppress standalone-task double counting and nested scheduled relogin."""

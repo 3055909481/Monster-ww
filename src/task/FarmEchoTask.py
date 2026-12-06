@@ -1109,7 +1109,7 @@ class FarmEchoTask(WWOneTimeTask, BaseCombatTask):
         and never records stamina unless the claim dialog actually closes and
         post-claim state / stamina reduction is verified.
         """
-        before_stamina = self._read_stamina_reliable()[0]
+        before_stamina, before_backup, _ = self._read_stamina_reliable()
         boxes = self.ocr(0.25, 0.35, 0.75, 0.75) or []
         cost = self._read_claim_cost_text(boxes)
         joined = ' '.join(getattr(b, 'name', '') or '' for b in boxes)
@@ -1119,7 +1119,7 @@ class FarmEchoTask(WWOneTimeTask, BaseCombatTask):
         report_reward = ['星声', '技能材料'] if weekly else ['贝币', '声骸']
 
         if (has_double or self.find_one('claim_stamina_sign')) and cost is None:
-            if 0 <= before_stamina < _BOSS_CLAIM_COST:
+            if before_stamina >= 0 and not self._can_afford_with_backup(before_stamina, before_backup, _BOSS_CLAIM_COST):
                 self.send_key('esc', after_sleep=0.5)
                 return 0, before_stamina
             # use_stamina() calls probe_stamina(used) internally.
@@ -1131,10 +1131,14 @@ class FarmEchoTask(WWOneTimeTask, BaseCombatTask):
             return used, (before_stamina - used if before_stamina >= used else -1)
 
         expected_cost = cost or _BOSS_CLAIM_COST
-        if 0 <= before_stamina < expected_cost:
+        if before_stamina >= 0 and not self._can_afford_with_backup(before_stamina, before_backup, expected_cost):
             self.send_key('esc', after_sleep=0.5)
             return 0, before_stamina
-        self.click_dialog_right_button()
+        btn = self.click_dialog_right_button()
+        if 0 <= before_stamina < expected_cost and self._effective_backup_budget(before_backup) > 0:
+            self._confirm_backup_crystal_dialog(
+                btn, max_amount=self._effective_backup_budget(before_backup)
+            )
         closed = self.wait_until(lambda: not self._has_any_claim_dialog(), time_out=10, raise_if_not_found=False)
         if not closed:
             self.send_key('esc', after_sleep=0.5)
@@ -1226,14 +1230,14 @@ class FarmEchoTask(WWOneTimeTask, BaseCombatTask):
                     return stamina_spent
 
                 self.openF2Book('gray_book_boss')
-                current, _, _ = self._read_stamina_reliable()
-                if current < _BOSS_CLAIM_COST:
+                current, back_up, _ = self._read_stamina_reliable()
+                if not self._can_afford_with_backup(current, back_up, _BOSS_CLAIM_COST):
                     if (not stamina_waited and getattr(self, '_routine_wait_stamina', False)):
                         stamina_waited = True
                         gap = getattr(self, '_routine_stamina_gap', 10)
                         if self.wait_for_stamina_enough(_BOSS_CLAIM_COST, gap):
-                            current, _, _ = self._read_stamina_reliable()
-                            if current >= _BOSS_CLAIM_COST:
+                            current, back_up, _ = self._read_stamina_reliable()
+                            if self._can_afford_with_backup(current, back_up, _BOSS_CLAIM_COST):
                                 if requested_unlimited and getattr(self, '_routine_stamina_single_run', False):
                                     effective_cap = min(3, runs + 1) if weekly else (runs + 1)
                                 continue

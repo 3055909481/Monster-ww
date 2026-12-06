@@ -387,6 +387,10 @@ class DailyTask(EchoBoxMixin, WWOneTimeTask, BaseCombatTask):
             points = self._wait_for_daily_points()
             if points is None:
                 self.log_info(self.tr('Could not read daily activity. Claiming rewards without an Echo box.'))
+            elif points >= 100:
+                self.log_info(self.tr('Daily activity already reached 100; claiming rewards directly'))
+                self.claim_daily(already_open=True)
+                return used
             elif points < 100:
                 if not self._is_180_stamina_task_completed(points=points):
                     self.log_info(self.tr(
@@ -402,6 +406,8 @@ class DailyTask(EchoBoxMixin, WWOneTimeTask, BaseCombatTask):
                         points = self._wait_for_daily_points()
                         if points is not None and points >= 100:
                             self.log_info(self.tr('Daily activity is full after using one Echo box'))
+                            self.claim_daily(already_open=True)
+                            return used
                         else:
                             self.log_info(self.tr('Daily activity is still below 100 after using one Echo box'))
         except TaskDisabledException:
@@ -564,14 +570,15 @@ class DailyTask(EchoBoxMixin, WWOneTimeTask, BaseCombatTask):
             return result[0]
         return None
 
-    def claim_daily(self):
+    def claim_daily(self, already_open=False):
         self.info_set('current task', 'claim daily')
-        self.openF2Book('gray_book_quest')
-        self.click(0.17, 0.12, after_sleep=1)
-        if not self._row1_is_proceed():
-            self.log_info(self.tr('no_boss_proceed, click claim'))
-            # Click [Guidebook] in [Terminal] interface
-            self.click(0.885, 0.250, after_sleep=2)
+        if not already_open:
+            self.openF2Book('gray_book_quest')
+            self.click(0.17, 0.12, after_sleep=1)
+            if not self._row1_is_proceed():
+                self.log_info(self.tr('no_boss_proceed, click claim'))
+                # Click [Guidebook] in [Terminal] interface
+                self.click(0.885, 0.250, after_sleep=2)
         self.log_info(self.tr('claim daily reward via  coordinate'))
         self.click(0.930, 0.882, after_sleep=1)
         self.ensure_main(time_out=10)
