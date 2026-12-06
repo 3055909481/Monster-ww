@@ -2,6 +2,12 @@
 
 版本歷史從v3.0.0開始。
 
+## v1.1.56 (2026-12-06)
+
+- 修復由 **自訂任務流 (`CustomFlowTask`)**、多帳號/每日/日常一條龍等父任務巢狀啟動戰鬥（如 `NightmareNestTask.combat_once()`）時，怪物清除後仍持續揮空無法脫戰的問題：`TaskExecutor.sleep()` 僅會呼叫外層 `current_task`（其 `_in_combat` 為 `False`）的 `sleep_check()`，導致內層子任務睡眠期間完全不會檢查戰鬥狀態；現透過 `delegate_sleep_check`（接入 `BaseWWTask`、`BaseCombatTask.combat_once`、`CustomFlowTask._run_with_shared_info` 與 `MultiAccountDailyTask.run_task_by_class`）將 `sleep_check()` 與檢查間隔代理至當前執行中的子任務。
+- 修復 `BaseChar._record_liberation_failure()` 在 `check_combat()` 重新索敵耗時超過 `0.6s` 時誤重設 `8.0s` 卡死計時的問題：改為於 `check_combat()` 返回後更新 `_lib_fail_last` 並將間隔容忍提高至 `2.0s`（`LIBERATION_FAIL_GAP_RESET`）；同時讓 `AutoCombatTask.run_auto_combat()` 捕捉 `StuckCharTurnException` 並自動切換角色續戰。
+- 為內建工坊壓縮包 `workshop_bundle/codes/Aemeath_Lynae_Mornye_楽山_3.2.0-mon1.zip` 中的 `Linnai.py` 補上 `con_both` 等待上限 `time_out=5`（同步更新 `workshop_bundle/teams.json`），避免觸發預設 10 秒 `wait_until` 逾時停頓。
+
 ## v1.1.55 (2026-12-05)
 
 - 修復介面預設顯示英文與部分文案未翻譯的問題：內建有效的 Qt `.qm` 語言包至 `i18n/qt/` 並新增 `src/ui_i18n_patch.py`，於未設定語言時預設啟用簡體中文（`zh_CN`）並改從本機 `.qm` 載入以避開損壞的 `:/i18n` 資源偏移；將 `config['locale']` 預設為 `'zh_CN'`、讓 `CharacterCodeTab.tr()` 走 `translate_ui()`，並同步補齊編譯 5 套 `ok.po`/`ok.mo`。

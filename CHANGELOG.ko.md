@@ -2,6 +2,12 @@
 
 버전 기록은 v3.0.0부터 시작합니다.
 
+## v1.1.56 (2026-12-06)
+
+- `CustomFlowTask`, `MultiAccountDailyTask`, `DailyTask`, `RoutineTask` 등 상위 작업에서 중첩 실행한 전투(`NightmareNestTask.combat_once()` 등)가 적 처치 후에도 종료되지 않고 계속 공격하던 문제를 수정했습니다: `TaskExecutor.sleep()`은 바깥 `current_task`(자체의 `_in_combat`이 `False`)의 `sleep_check()`만 호출해 하위 작업의 비전투 감지가 동작하지 않았습니다. `delegate_sleep_check`를 도입해 `BaseWWTask`, `BaseCombatTask.combat_once`, `CustomFlowTask._run_with_shared_info`, `MultiAccountDailyTask.run_task_by_class`에서 활성 하위 작업으로 `sleep_check()`와 주기를 위임합니다.
+- `BaseChar._record_liberation_failure()`에서 `check_combat()` 재타겟팅이 `0.6s`를 넘길 때 `8.0s` 스택 타이머가 잘못 초기화되던 문제를 수정했습니다: `check_combat()` 이후에 `_lib_fail_last`를 갱신하고 재시도 간격 허용치를 `2.0s`(`LIBERATION_FAIL_GAP_RESET`)로 넓혔으며, `AutoCombatTask.run_auto_combat()`도 `StuckCharTurnException`을 잡아 캐릭터를 교체하도록 맞췄습니다.
+- 내장 워크숍 아카이브 `workshop_bundle/codes/Aemeath_Lynae_Mornye_楽山_3.2.0-mon1.zip`의 `Linnai.py`에서 `con_both` 대기에 `time_out=5`를 명시하고 `workshop_bundle/teams.json`을 갱신해 기본 10초 `wait_until` 대기로 인한 멈춤을 제거했습니다.
+
 ## v1.1.55 (2026-12-05)
 
 - UI가 기본 영어로 표시되던 문제와 미번역 문자열을 수정했습니다: `i18n/qt/`에 정상 Qt `.qm` 카탈로그를 내장하고 `src/ui_i18n_patch.py`로 미설정 기본 언어를 `zh_CN`으로 지정하며 손상된 `:/i18n` 리소스 대신 디스크 `.qm`을 로드하도록 개선했습니다. 또한 `CharacterCodeTab.tr()`을 `translate_ui()`로 연결하고 5개 언어 `ok.po`/`ok.mo`를 보완·컴파일했습니다.

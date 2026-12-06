@@ -12,6 +12,7 @@ SKILL_TIME_OUT = 15
 RESONANCE_STILL_READY_TIME_OUT = 2  # stop pressing E once it has stayed ready this long after the first press
 LIBERATION_FAIL_COMBAT_CHECK_AFTER = 1.5
 LIBERATION_FAIL_ABORT_TIMEOUT = 8.0
+LIBERATION_FAIL_GAP_RESET = 2.0
 
 
 class StuckCharTurnException(Exception):
@@ -620,12 +621,15 @@ class BaseChar:
 
     def _record_liberation_failure(self):
         now = time.monotonic()
-        if self._lib_fail_streak_start <= 0 or (now - self._lib_fail_last) > 0.6:
+        if self._lib_fail_streak_start <= 0 or (now - self._lib_fail_last) > LIBERATION_FAIL_GAP_RESET:
             self._lib_fail_streak_start = now
-        self._lib_fail_last = now
         elapsed = now - self._lib_fail_streak_start
         if elapsed >= LIBERATION_FAIL_COMBAT_CHECK_AFTER and hasattr(self.task, 'check_combat'):
             self.check_combat()
+        # Update after check_combat so target_enemy retarget duration never trips the gap reset.
+        now = time.monotonic()
+        self._lib_fail_last = now
+        elapsed = now - self._lib_fail_streak_start
         if elapsed >= LIBERATION_FAIL_ABORT_TIMEOUT:
             self._reset_liberation_fail_streak()
             self.logger.warning(f'{self.__class__.__name__}: click_liberation stuck retry loop for {elapsed:.1f}s, aborting turn')

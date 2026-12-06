@@ -2,6 +2,12 @@
 
 Release history starts at v3.0.0.
 
+## v1.1.56 (2026-12-06)
+
+- Fixed nested task combat never stopping after enemies are defeated when launched from parent tasks such as `CustomFlowTask`, `MultiAccountDailyTask`, `DailyTask`, or `RoutineTask`: `TaskExecutor.sleep()` only invokes `sleep_check()` on the outer `current_task` (whose own `_in_combat` remained `False`), so inner tasks like `NightmareNestTask.combat_once()` stopped receiving periodic out-of-combat checks; added `delegate_sleep_check` (`BaseWWTask`, `BaseCombatTask.combat_once`, `CustomFlowTask._run_with_shared_info`, `MultiAccountDailyTask.run_task_by_class`) to forward both `sleep_check()` and `sleep_check_interval` to the active child task.
+- Fixed `BaseChar._record_liberation_failure()` resetting the `8.0s` stuck-loop timer whenever `check_combat()` retargeting took longer than `0.6s`: `_lib_fail_last` is now recorded after `check_combat()` completes with a `2.0s` gap tolerance (`LIBERATION_FAIL_GAP_RESET`), and `AutoCombatTask.run_auto_combat()` now catches `StuckCharTurnException` to abort the stuck turn and switch characters cleanly just like `BaseCombatTask.combat_once()`.
+- Added an explicit `time_out=5` bound to `Linnai.py`'s `con_both` wait in `workshop_bundle/codes/Aemeath_Lynae_Mornye_楽山_3.2.0-mon1.zip` (and updated `workshop_bundle/teams.json`) to prevent 10-second default `wait_until` stalls.
+
 ## v1.1.55 (2026-12-05)
 
 - Fixed the Qt UI falling back to English by default: bundled valid `.qm` Qt catalogs (`zh_CN`, `zh_TW`, `ja_JP`, `ko_KR`, `es_ES`) under `i18n/qt/`, added `src/ui_i18n_patch.py` to default unconfigured UI language to `zh_CN` and load disk `.qm` catalogs instead of broken `:/i18n` resource offsets, defaulted `config['locale'] = 'zh_CN'`, routed `CharacterCodeTab.tr` through `translate_ui()`, and synced & compiled missing UI translations across all five `ok.po`/`ok.mo` catalogs (covering `Basic Options`, domain auto-latest switches, Routine/Flow configs, and `MultiAccountConfigTab`).
