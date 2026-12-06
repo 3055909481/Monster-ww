@@ -1,5 +1,8 @@
 """P4 周常完成判定：分数>=6000 才算完成，缺失不误判。"""
 import unittest
+from unittest.mock import MagicMock
+
+from src.task.BaseWWTask import BaseWWTask
 from src.task.GardenTask import GardenTask
 
 
@@ -68,6 +71,104 @@ class TestIsGardenDone(unittest.TestCase):
         self.assertTrue(self.progress_done('6000/6000'))
         self.assertFalse(self.progress_done(''))
         self.assertFalse(self.progress_done('游历值'))
+
+
+class TestGardenExitAndTimeout(unittest.TestCase):
+
+    def _make_base_stub(self, features=None):
+        features = features or {}
+        stub = BaseWWTask.__new__(BaseWWTask)
+        stub.login_screen_visible = False
+        stub.find_one = MagicMock(side_effect=lambda name, **kwargs: features.get(name))
+        stub.click = MagicMock()
+        stub.sleep = MagicMock()
+        stub.back = MagicMock()
+        stub.log_info = MagicMock()
+        stub.log_debug = MagicMock()
+        stub.tr = lambda s: s
+        stub.in_team_and_world = MagicMock(return_value=False)
+        stub.wait_login = MagicMock(return_value=False)
+        stub.handle_monthly_card = MagicMock(return_value=False)
+        stub.handle_cloud_disconnect = MagicMock(return_value=False)
+        stub._handle_disconnect_popup = MagicMock(return_value=False)
+        return stub
+
+    def test_overall_timeout_allows_full_weekly_run(self):
+        self.assertGreaterEqual(GardenTask.OVERALL_TIMEOUT_SECONDS, 4500)
+
+    def test_exit_garden_pause_screen_clicks_settle_and_leave(self):
+        confirm_box = object()
+        stub = self._make_base_stub({
+            'garden_unpause': object(),
+            'confirm_btn_hcenter_vcenter': confirm_box,
+        })
+        self.assertTrue(stub._exit_garden_pause_screen())
+        self.assertEqual(
+            stub.click.call_args_list,
+            [
+                unittest.mock.call(*BaseWWTask._GARDEN_SETTLE_LEAVE_POS, after_sleep=1.5),
+                unittest.mock.call(confirm_box, after_sleep=2),
+            ],
+        )
+
+    def test_exit_garden_pause_screen_clicks_garden_back(self):
+        back_box = object()
+        stub = self._make_base_stub({'a_garden_back': back_box})
+        self.assertTrue(stub._exit_garden_pause_screen())
+        stub.click.assert_called_once_with(back_box, after_sleep=1.5)
+
+    def test_exit_garden_pause_screen_returns_false_when_absent(self):
+        stub = self._make_base_stub({})
+        self.assertFalse(stub._exit_garden_pause_screen())
+        stub.click.assert_not_called()
+
+    def test_is_main_exits_garden_pause_instead_of_esc_loop(self):
+        stub = self._make_base_stub({'garden_unpause': object()})
+        self.assertFalse(stub.is_main(esc=True))
+        stub.click.assert_called_once_with(*BaseWWTask._GARDEN_SETTLE_LEAVE_POS, after_sleep=1.5)
+        stub.back.assert_not_called()
+
+    def test_try_exit_garden_on_abort_settles_checks_and_claims(self):
+        for completed in (True, False):
+            with self.subTest(completed=completed):
+                stub = GardenTask.__new__(GardenTask)
+                events = []
+                back_box = object()
+                pause_calls = [False, True]
+                stub._exit_garden_pause_screen = MagicMock(
+                    side_effect=lambda: (events.append('pause'), pause_calls.pop(0))[1]
+                )
+                stub.find_one = MagicMock(return_value=None)
+                stub.back = MagicMock(side_effect=lambda after_sleep=0: events.append(('back', after_sleep)))
+                stub.wait_feature = MagicMock(
+                    side_effect=lambda name, time_out=0: back_box if name == 'a_garden_back' else True
+                )
+                stub.click = MagicMock(side_effect=lambda *args, **kwargs: events.append(('click', args, kwargs)))
+                stub.wait_book = MagicMock(return_value=True)
+                stub.is_weekly_garden_completed = MagicMock(return_value=completed)
+                stub._record_profile_weekly_garden = MagicMock()
+
+                result = stub._try_exit_garden_on_abort()
+
+                self.assertEqual(result, completed)
+                self.assertEqual(
+                    events,
+                    [
+                        'pause',
+                        ('back', 1.5),
+                        'pause',
+                        ('click', (back_box,), {'after_sleep': 1.5}),
+                        ('back', 1),
+                        ('click', (0.927, 0.893), {'after_sleep': 2}),
+                        ('click', (0.927, 0.893), {'after_sleep': 1}),
+                    ],
+                )
+                stub.wait_book.assert_called_once_with('gray_book_quest', time_out=15)
+                stub.is_weekly_garden_completed.assert_called_once_with()
+                if completed:
+                    stub._record_profile_weekly_garden.assert_called_once_with(True)
+                else:
+                    stub._record_profile_weekly_garden.assert_not_called()
 
 
 if __name__ == '__main__':

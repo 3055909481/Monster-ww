@@ -117,6 +117,7 @@ def delegate_sleep_check(parent, child):
 
 class BaseWWTask(BaseTask):
     map_zoomed = False
+    _GARDEN_SETTLE_LEAVE_POS = (0.425, 0.47)
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -1511,10 +1512,31 @@ class BaseWWTask(BaseTask):
             return False
         if hasattr(self, 'exit_challenge_failed_screen') and self.exit_challenge_failed_screen():
             return self.in_team_and_world()
+        if self._exit_garden_pause_screen():
+            return False
         if esc:
             self.log_debug('main esc')
             self.back(after_sleep=2)
             return False
+
+    def _exit_garden_pause_screen(self):
+        """梦幻游园内按 ESC 会弹出暂停页并反复开关；检测到暂停页时点击「结算并离开」，结算页时点击返回。"""
+        if self.find_one('garden_unpause'):
+            self.log_info(self.tr('Garden pause screen detected; clicking Settle and Leave'))
+            self.click(*self._GARDEN_SETTLE_LEAVE_POS, after_sleep=1.5)
+            if confirm := (
+                self.find_one('confirm_btn_highlight_hcenter_vcenter', threshold=0.8)
+                or self.find_one('confirm_btn_hcenter_vcenter', threshold=0.8)
+            ):
+                self.click(confirm, after_sleep=2)
+            else:
+                self.sleep(0.5)
+            return True
+        if garden_back := self.find_one('a_garden_back'):
+            self.log_info(self.tr('Garden back button detected; exiting garden'))
+            self.click(garden_back, after_sleep=1.5)
+            return True
+        return False
 
     def find_cloud_disconnect(self):
         """云游戏断线弹窗: 返回「退出游戏」按钮框, 否则 None。"""

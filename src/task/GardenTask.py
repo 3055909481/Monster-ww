@@ -14,6 +14,7 @@ logger = Logger.get_logger(__name__)
 
 class GardenTask(WWOneTimeTask, BaseWWTask):
     GARDEN_TARGET_POINTS = re.compile('6000')
+    OVERALL_TIMEOUT_SECONDS = 4500
     _GARDEN_CAP_REACHED_RE = re.compile(
         r'(?:已\s*达\s*到?\s*上\s*限|已\s*達\s*到?\s*上\s*限|达\s*到\s*上\s*限|達\s*到\s*上\s*限'
         r'|limit\s*reached|reached\s*(?:the\s*)?(?:weekly\s*)?limit|max\s*limit'
@@ -47,12 +48,13 @@ class GardenTask(WWOneTimeTask, BaseWWTask):
             return
         self.click(0.246, 0.486, after_sleep=1)
         last_activity = time.monotonic()
-        overall_deadline = last_activity + 1800  # 最多运行 30 分钟，防止异常界面永久死循环
+        overall_deadline = last_activity + self.OVERALL_TIMEOUT_SECONDS  # 最多运行 75 分钟，防止异常界面永久死循环
         while True:
             now = time.monotonic()
             if now > overall_deadline:
-                self._try_exit_garden_on_abort()
-                raise RuntimeError(self.tr('Garden task timed out after 30 minutes'))
+                if self._try_exit_garden_on_abort():
+                    break
+                raise RuntimeError(self.tr('Garden task timed out after 75 minutes'))
             self.sleep(0.1)
             target = self.find_best_garden_feature()
             self.sleep(0.2)
@@ -105,7 +107,8 @@ class GardenTask(WWOneTimeTask, BaseWWTask):
                         if hasattr(self, '_handle_disconnect_popup') and self._handle_disconnect_popup():
                             last_activity = time.monotonic()
                             continue
-                        self._try_exit_garden_on_abort()
+                        if self._try_exit_garden_on_abort():
+                            break
                         raise RuntimeError(self.tr('Garden task stalled with no recognizable UI for 90s'))
                 self.sleep(0.2)
         self.log_info(self.tr('Garden task completed; limit reached'), notify=True)
@@ -146,15 +149,38 @@ class GardenTask(WWOneTimeTask, BaseWWTask):
         nums = re.findall(r'(?<!\d)(\d+)(?!\d)', text)
         return any(int(n) >= 6000 for n in nums)
 
+    def _exit_to_garden_entrance(self):
+        """从暂停页、结算页或局内棋盘页结算并退回到游园入口页。"""
+        if self.find_one('garden_start_game'):
+            return True
+        if not self._exit_garden_pause_screen():
+            # 处于局内棋盘页时，先按 ESC 唤出暂停页，再点「结算并离开」
+            self.back(after_sleep=1.5)
+            self._exit_garden_pause_screen()
+        # 点击「结算并离开」后会进入结算页，等待并点击返回按钮
+        if garden_back := self.wait_feature('a_garden_back', time_out=8):
+            self.click(garden_back, after_sleep=1.5)
+        return bool(self.wait_feature('garden_start_game', time_out=5))
+
+    def _claim_weekly_garden_rewards_and_check(self):
+        """退出副本回到 F2 周常乐园页后，再次检查完成情况并领取奖励。"""
+        if not self.wait_book('gray_book_quest', time_out=15):
+            return False
+        done = self.is_weekly_garden_completed()
+        self.click(0.927, 0.893, after_sleep=2)
+        self.click(0.927, 0.893, after_sleep=1)
+        if done:
+            self._record_profile_weekly_garden(True)
+        return done
+
     def _try_exit_garden_on_abort(self):
-        """异常/超时退出前尽量离开游园界面，避免外层 ensure_main 卡死。"""
+        """异常/超时退出前结算并离开游园，退回 F2 页再次检查完成情况并领取奖励。"""
         try:
-            if garden_back := self.find_one('a_garden_back'):
-                self.click(garden_back, after_sleep=1)
-            if self.find_one('garden_start_game'):
+            if self._exit_to_garden_entrance():
                 self.back(after_sleep=1)
+            return self._claim_weekly_garden_rewards_and_check()
         except Exception:
-            pass
+            return False
 
     def find_best_garden_feature(self):
         matches = []
