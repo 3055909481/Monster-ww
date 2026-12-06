@@ -26,7 +26,7 @@ class NightmareNestTask(WWOneTimeTask, BaseCombatTask):
         super().__init__(*args, **kwargs)
         self.default_config = {'_enabled': True}
         self.trigger_interval = 0.1
-        self.target_enemy_time_out = 10
+        self.target_enemy_time_out = 5
         self.name = "🌙 Nightmare Nest Task"
         self.icon = task_icon('nightmare')
         self.group_name = 'Daily Activities'

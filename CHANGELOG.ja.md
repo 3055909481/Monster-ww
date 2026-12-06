@@ -2,6 +2,11 @@
 
 履歴はv3.0.0から掲載しています。
 
+## v1.1.59 (2026-12-06)
+
+- 戦闘中に敵 HP バーが見えているにもかかわらずロックオンが一時的に外れた際、`CombatCheck.target_enemy()` が最大 5〜30 秒キャラクターを棒立ちさせていた問題を修正しました：`UNLOCKED_HEALTH_RETARGET_BURST`（`1.2s`）の試行後は攻撃・移動を即時再開し、`UNLOCKED_HEALTH_RETARGET_COOLDOWN`（`2.5s`）中は非ブロッキングで再ロックします（誤検出による無限戦闘を防ぐため連続未ロック 30 秒の上限は維持し、`check_health=False` 待機中に新ウェーブの HP バーが出現した場合も早期復帰します）。
+- `NightmareNestTask.target_enemy_time_out` を `10` 秒から `5` 秒へ短縮し、討伐後・ウェーブ間の待機時間を削減しました。
+
 ## v1.1.58 (2026-12-06)
 
 - `GardenTask` が週間遊園ポイント上限到達後に 30 分間無限ループする不具合を修正しました：`is_garden_done()` が上限到達テキスト（`已达到上限`・`已達到上限`・`Limit Reached` 等、`累计达到最高收益` は誤検出しない）を認識するようにし、`is_weekly_garden_completed()`（`is_weekly_garden_progress_done()`）で入口画面の `[6000, 游历值]` を判定して完了・受取済みなら即スキップするようにしました。また異常終了前に `_try_exit_garden_on_abort()` で離脱を試みます。

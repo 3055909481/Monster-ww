@@ -169,6 +169,74 @@ class TestCombatCheck(TaskTestCase):
         self.assertFalse(result)
         self.assertLess(elapsed, 3.0)
 
+    def test_target_enemy_resumes_combat_when_health_bar_stays_visible(self):
+        task = AutoCombatTask.__new__(AutoCombatTask)
+        task._in_combat = True
+        task.has_target = lambda: False
+        clicks = []
+        task.middle_click = lambda **kwargs: clicks.append(kwargs)
+        task.next_frame = lambda: None
+        task.target_enemy_time_out = 30
+        task.check_health_bar = lambda: True
+
+        start = time.time()
+        first = task.target_enemy(wait=True, time_out=30, check_health=True)
+        elapsed_first = time.time() - start
+        self.assertTrue(first)
+        self.assertLess(elapsed_first, 2.5)
+
+        clicks.clear()
+        start = time.time()
+        second = task.target_enemy(wait=True, time_out=30, check_health=True)
+        elapsed_second = time.time() - start
+        self.assertTrue(second)
+        self.assertLess(elapsed_second, 0.2)
+        self.assertEqual(len(clicks), 1)
+
+    def test_target_enemy_stops_when_unlocked_health_budget_exhausted(self):
+        task = AutoCombatTask.__new__(AutoCombatTask)
+        task._in_combat = True
+        task._unlocked_health_since = time.time() - 31
+        task._last_unlocked_retarget = time.time() - 1
+        task.has_target = lambda: False
+        task.middle_click = lambda **kwargs: None
+        task.next_frame = lambda: None
+        task.target_enemy_time_out = 30
+        task.check_health_bar = lambda: True
+
+        start = time.time()
+        result = task.target_enemy(wait=True, time_out=30, check_health=True)
+        elapsed = time.time() - start
+        self.assertFalse(result)
+        self.assertLess(elapsed, 0.5)
+
+    def test_target_enemy_resumes_when_health_bar_appears_during_wave_retarget(self):
+        task = AutoCombatTask.__new__(AutoCombatTask)
+        task._in_combat = True
+        task.has_target = lambda: False
+        task.middle_click = lambda **kwargs: None
+        task.next_frame = lambda: None
+        task.target_enemy_time_out = 5
+        task.check_health_bar = lambda: True
+
+        start = time.time()
+        result = task.target_enemy(wait=True, time_out=5, check_health=False)
+        elapsed = time.time() - start
+        self.assertTrue(result)
+        self.assertLess(elapsed, 2.5)
+
+    def test_target_enemy_does_not_bypass_lock_before_entering_combat(self):
+        task = AutoCombatTask.__new__(AutoCombatTask)
+        task._in_combat = False
+        task.has_target = lambda: False
+        task.middle_click = lambda **kwargs: None
+        task.next_frame = lambda: None
+        task.target_enemy_time_out = 1.5
+        task.check_health_bar = lambda: True
+
+        result = task.target_enemy(wait=True, time_out=1.5, check_health=True)
+        self.assertFalse(result)
+
 
 if __name__ == '__main__':
     unittest.main()

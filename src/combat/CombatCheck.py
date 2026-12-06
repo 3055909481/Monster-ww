@@ -24,6 +24,11 @@ CLOUD_LOCK_GOLD_RATIO = 0.02
 CLOUD_RETARGET_INTERVAL = 0.8
 # 串流血条的渐变/压缩会让同一条血条仅约 60% 像素落在颜色范围内。
 CLOUD_HEALTH_BAR_FILL = 0.6
+# 战斗中敌人血条仍可见但中键短时锁不到目标（距离稍远/击退/重击按住/刷怪前摇）时，
+# 最多原地尝试重锁 1.2s 即放行恢复输出与位移，避免原地站桩 10~30s；
+# 同时沿用 30s 连续未锁总预算，防止背景红色误检导致永不脱战。
+UNLOCKED_HEALTH_RETARGET_BURST = 1.2
+UNLOCKED_HEALTH_RETARGET_COOLDOWN = 2.5
 
 
 class CombatCheck(BaseWWTask):
@@ -65,6 +70,8 @@ class CombatCheck(BaseWWTask):
         }
         self.esc_count = 0
         self.can_break = False
+        self._unlocked_health_since = 0.0
+        self._last_unlocked_retarget = 0.0
 
     @property
     def in_liberation(self):
@@ -101,6 +108,8 @@ class CombatCheck(BaseWWTask):
         self.last_in_realm_not_combat = 0
         self.has_lavitator = False
         self.can_break = False
+        self._unlocked_health_since = 0.0
+        self._last_unlocked_retarget = 0.0
         self.scene.set_not_in_combat()
         return False
 
@@ -177,6 +186,8 @@ class CombatCheck(BaseWWTask):
                 return self.reset_to_false(reason='on_combat_check failed')
             if self.has_target():
                 self.last_in_realm_not_combat = 0
+                self._unlocked_health_since = 0.0
+                self._last_unlocked_retarget = 0.0
                 return self.scene.set_in_combat()
             has_health = self.check_health_bar()
             if self.is_browser_safe() and self.cloud_health_bar_grace(has_health):
@@ -368,32 +379,74 @@ class CombatCheck(BaseWWTask):
             return self.has_target() or self.check_health_bar()
         return self.has_target()
 
+    def _reset_unlocked_health_retarget(self):
+        self._unlocked_health_since = 0.0
+        self._last_unlocked_retarget = 0.0
+
     def target_enemy(self, wait=True, time_out=None, check_health=False):
         if not wait:
             self.middle_click()
         else:
             if self.target_visible():
+                self._reset_unlocked_health_retarget()
                 return True
-            else:
-                timeout = self.target_enemy_time_out if time_out is None else time_out
-                logger.info(f'target lost try retarget {timeout}')
-                start = time.time()
-                health_lost_start = None
-                while time.time() - start < timeout:
-                    self.middle_click(interval=CLOUD_RETARGET_INTERVAL if self.is_browser_safe() else 0.2)
-                    if self.target_visible():
+            timeout = self.target_enemy_time_out if time_out is None else time_out
+            in_combat = bool(getattr(self, '_in_combat', False))
+            if in_combat and check_health:
+                unlocked_since = getattr(self, '_unlocked_health_since', 0.0)
+                if unlocked_since:
+                    now = time.time()
+                    if now - unlocked_since >= timeout:
+                        self._reset_unlocked_health_retarget()
+                        logger.info('unlocked health retarget budget exhausted')
+                        return False
+                    if now - getattr(self, '_last_unlocked_retarget', 0.0) < UNLOCKED_HEALTH_RETARGET_COOLDOWN:
+                        self.middle_click()
+                        if self.target_visible():
+                            self._reset_unlocked_health_retarget()
+                            return True
+                        if self.check_health_bar():
+                            return True
+
+            logger.info(f'target lost try retarget {timeout}')
+            start = time.time()
+            health_lost_start = None
+            while time.time() - start < timeout:
+                self.middle_click(interval=CLOUD_RETARGET_INTERVAL if self.is_browser_safe() else 0.2)
+                if self.target_visible():
+                    self._reset_unlocked_health_retarget()
+                    return True
+                self.next_frame()
+                if check_health:
+                    if not self.check_health_bar():
+                        if health_lost_start is None:
+                            health_lost_start = time.time()
+                        elif time.time() - health_lost_start > 1.2:
+                            logger.info('health bar disappeared during retarget')
+                            self._reset_unlocked_health_retarget()
+                            return False
+                    else:
+                        health_lost_start = None
+                        if in_combat and time.time() - start >= UNLOCKED_HEALTH_RETARGET_BURST:
+                            now = time.time()
+                            unlocked_since = getattr(self, '_unlocked_health_since', 0.0) or start
+                            self._unlocked_health_since = unlocked_since
+                            self._last_unlocked_retarget = now
+                            if now - unlocked_since < timeout:
+                                logger.info('target_enemy: health bar visible, resume combat while unlocked')
+                                return True
+                            self._reset_unlocked_health_retarget()
+                            return False
+                elif in_combat and time.time() - start >= UNLOCKED_HEALTH_RETARGET_BURST and self.check_health_bar():
+                    now = time.time()
+                    unlocked_since = getattr(self, '_unlocked_health_since', 0.0) or start
+                    self._unlocked_health_since = unlocked_since
+                    self._last_unlocked_retarget = now
+                    if now - unlocked_since < max(timeout, 30):
+                        logger.info('target_enemy: health bar appeared during retarget, resume combat')
                         return True
-                    self.next_frame()
-                    if check_health:
-                        if not self.check_health_bar():
-                            if health_lost_start is None:
-                                health_lost_start = time.time()
-                            elif time.time() - health_lost_start > 1.2:
-                                logger.info('health bar disappeared during retarget')
-                                return False
-                        else:
-                            health_lost_start = None
-                return False
+            self._reset_unlocked_health_retarget()
+            return False
 
     def has_health_bar(self):
         if self._in_combat:
