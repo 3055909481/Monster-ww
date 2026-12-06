@@ -2,6 +2,11 @@
 
 El historial comienza en v3.0.0.
 
+## v1.1.59 (2026-12-06)
+
+- Se corrigen los bloqueos inmóviles de 5–30 s en combate cuando `CombatCheck.target_enemy()` no logra fijar objetivo pese a verse la barra de vida enemiga: tras `UNLOCKED_HEALTH_RETARGET_BURST` (`1.2s`), se reanuda el combate sin fijado con un enfriamiento de `2.5s` (`UNLOCKED_HEALTH_RETARGET_COOLDOWN`), manteniendo el límite total de 30 s sin fijar para evitar combates infinitos por falsos positivos y detectando también barras de vida de nuevas oleadas durante esperas con `check_health=False`.
+- Se reduce `NightmareNestTask.target_enemy_time_out` de `10` a `5` segundos para acortar las pausas al terminar o cambiar de oleada conservando la reentrada tras recoger ecos.
+
 ## v1.1.58 (2026-12-06)
 
 - Se corrige el bucle infinito de 30 minutos en `GardenTask` tras alcanzar el límite semanal: `is_garden_done()` ahora reconoce textos de límite alcanzado (`已达到上限`, `已達到上限`, `Limit Reached`, etc.) sin falsos positivos con `累计达到最高收益`; `is_weekly_garden_completed()` (`is_weekly_garden_progress_done()`) reconoce `[6000, 游历值]` en la pantalla de entrada para omitir jardines semanales ya completados/reclamados; y se añade `_try_exit_garden_on_abort()` antes de lanzar errores por tiempo límite o bloqueo.

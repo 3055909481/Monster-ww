@@ -2,6 +2,11 @@
 
 버전 기록은 v3.0.0부터 시작합니다.
 
+## v1.1.59 (2026-12-06)
+
+- 전투 중 적 체력 바가 화면에 보이는데도 일시적으로 타겟 락온이 풀릴 때 `CombatCheck.target_enemy()`가 5~30초 동안 캐릭터를 제자리에 멈춰 세우던 문제를 수정했습니다: `UNLOCKED_HEALTH_RETARGET_BURST`(`1.2s`) 이후에는 즉시 공격과 이동을 재개하고 `UNLOCKED_HEALTH_RETARGET_COOLDOWN`(`2.5s`) 동안 비차단 재락온을 수행하며, 오탐으로 인한 무한 전투를 막기 위해 연속 미락온 30초 예산은 유지하고 `check_health=False` 대기 중 새 웨이브 체력 바가 나타나면 조기 복귀합니다.
+- `NightmareNestTask.target_enemy_time_out`을 `10`초에서 `5`초로 단축해 처치 후/웨이브 전환 공백 대기를 줄였습니다.
+
 ## v1.1.58 (2026-12-06)
 
 - `GardenTask`가 주간 유원 포인트 상한 도달 후 30분 동안 무한 반복되던 문제를 수정했습니다: `is_garden_done()`이 상한 도달 문구(`已达到上限`, `已達到上限`, `Limit Reached` 등, `累计达到最高收益` 오탐 제외)를 인식하도록 개선했고, `is_weekly_garden_completed()`(`is_weekly_garden_progress_done()`)가 진입 화면의 `[6000, 游历值]`를 인식해 이미 완료·수령한 경우 즉시 건너뛰도록 했습니다. 중단 전 `_try_exit_garden_on_abort()`로 화면 이탈도 시도합니다.

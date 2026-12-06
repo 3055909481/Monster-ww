@@ -2,6 +2,11 @@
 
 版本歷史從v3.0.0開始。
 
+## v1.1.59 (2026-12-06)
+
+- 修復戰鬥中 `CombatCheck.target_enemy()` 導致角色原地站樁 5~30 秒的問題：當畫面上敵人血條仍可見但中鍵短時鎖不到目標（距離稍遠、擊退、波次刷新或重擊按住）時，最多原地嘗試重鎖 `1.2s`（`UNLOCKED_HEALTH_RETARGET_BURST`）即放行恢復攻擊與位移，並在 `2.5s` 冷卻期（`UNLOCKED_HEALTH_RETARGET_COOLDOWN`）內避免重複阻塞；同時保留 30 秒連續未鎖總預算以防止紅色特效誤判導致不脫戰，且在 `check_health=False` 重鎖期間偵測到新刷怪物血條也會提前恢復戰鬥。
+- 將 `NightmareNestTask.target_enemy_time_out` 從 `10` 秒縮短至 `5` 秒，減少清怪/轉波空檔罰站時間並保留拾取後的續戰檢測。
+
 ## v1.1.58 (2026-12-06)
 
 - 修復 `GardenTask` 週常樂園達到本週遊歷上限後死循環 30 分鐘的問題：`is_garden_done()` 新增辨識結算頁滿上限提示（`已达到上限`、`已達到上限`、`Limit Reached` 等，且不誤判 `累计达到最高收益`）；`is_weekly_garden_completed()`（`is_weekly_garden_progress_done()`）支援辨識入口頁左下角 `[6000, 游历值]`，已完成並領取獎勵後立即跳過不再重複刷取；新增 `_try_exit_garden_on_abort()` 在逾時/異常前盡力離開遊園介面。
