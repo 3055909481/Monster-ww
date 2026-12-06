@@ -3,6 +3,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import Mock
 
+from Mon import TaskDisabledException
 from src.task.BaseCombatTask import (
     BaseCombatTask, CharDeadException, CharRevivedException, NotInCombatException,
 )
@@ -168,6 +169,52 @@ class TestBaseCombatTask(unittest.TestCase):
             task._travel_to_nearest_waypoint()
 
         task.click_box.assert_not_called()
+
+    def _make_revive_task(self):
+        task = BaseCombatTask.__new__(BaseCombatTask)
+        task.get_revive_search_boss_name = Mock(return_value='无冠者')
+        task.ensure_main = Mock()
+        task.teleport_to_heal = Mock()
+        task.openF2Book = Mock()
+        task.click_box = Mock()
+        task.click = Mock()
+        task.input_text = Mock()
+        task.sleep = Mock()
+        task.send_key = Mock()
+        task.ocr = Mock(return_value=[FakeBox('探测', 1650, 960, 80, 30)])
+        task.box_of_screen = Mock(return_value=FakeBox('map'))
+        task.find_best_match_in_box = Mock(return_value=FakeBox('map_way_point'))
+        task.wait_until = Mock(side_effect=lambda cond, **kw: bool(cond()))
+        task._travel_to_nearest_waypoint = Mock()
+        return task
+
+    def test_revive_prefers_direct_map_heal_without_f2(self):
+        task = self._make_revive_task()
+        task.revive_at_tower_and_heal()
+        task.ensure_main.assert_called_once_with(time_out=120)
+        task.teleport_to_heal.assert_called_once()
+        task.openF2Book.assert_not_called()
+        task._travel_to_nearest_waypoint.assert_not_called()
+
+    def test_revive_falls_back_to_f2_detect_when_map_heal_fails(self):
+        task = self._make_revive_task()
+        task.teleport_to_heal.side_effect = RuntimeError('找不到用于治疗的传送点')
+        task.revive_at_tower_and_heal()
+        self.assertEqual(
+            [c.kwargs for c in task.ensure_main.call_args_list],
+            [{'time_out': 120}, {'time_out': 30}],
+        )
+        task.openF2Book.assert_called_once_with('gray_book_all_monsters')
+        task.click_box.assert_not_called()
+        task.input_text.assert_called_once_with('无冠者')
+        task._travel_to_nearest_waypoint.assert_called_once()
+
+    def test_revive_rethrows_task_disabled_immediately(self):
+        task = self._make_revive_task()
+        task.teleport_to_heal.side_effect = TaskDisabledException()
+        with self.assertRaises(TaskDisabledException):
+            task.revive_at_tower_and_heal()
+        task.openF2Book.assert_not_called()
 
 
 class TestCombatExit(unittest.TestCase):

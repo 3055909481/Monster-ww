@@ -6,7 +6,7 @@ import unicodedata
 import cv2
 import numpy as np
 
-from Mon import Logger
+from Mon import Logger, TaskDisabledException
 from Mon import safe_get
 from src import text_white_color
 from src.char import BaseChar
@@ -267,33 +267,51 @@ class BaseCombatTask(CombatCheck):
         return revive_search_names.get(self.game_lang, '无冠者')
 
     def revive_at_tower_and_heal(self):
-        """搜索对应语言的无冠者/Crownless→探测打开地图→找最近传送点回血。
+        """优先直接按 M 开大地图找最近传送点回血；找不到时回退到 F2 图鉴搜无冠者探测。
 
-        不再依赖已被移除的 go_to_tower。改用 F2 图鉴搜索对应语言的目标名称后点"探测"，
-        游戏会把地图定位到固定位置，从该位置寻找传送点回血，结果稳定可复现。
-        只点一次"探测"，等待地图打开后再操作，防止二次点击误触地图上的传送图标。
+        直接按 M 开大地图不依赖 F2 图鉴搜索框焦点与坐标，稳定性更高；仅当前地图视野
+        内没有可用传送点时，才回退到 F2 全部怪物 → 搜索对应语言无冠者/Crownless →
+        点击探测（优先 OCR 定位「探测」按钮）定位到固定有信标的区域再传送回血。
         前提：调用前已回到大世界 (副本内死亡需先退本)。
         """
         # 退本后可能仍在加载黑屏, 给足超时等待真正回到大世界 (原 go_to_tower 用 80s)
         self.ensure_main(time_out=120)
-        # ① F2 图鉴 → 全部怪物 → 搜索对应语言的无冠者
-        gray_book = self.openF2Book("gray_book_all_monsters")
-        self.click_box(gray_book, after_sleep=1)
+        try:
+            self.teleport_to_heal()
+            return
+        except TaskDisabledException:
+            raise
+        except Exception as err:
+            logger.warning(f'revive_at_tower_and_heal: map heal failed ({err}), falling back to F2 detect')
+            self.ensure_main(time_out=30)
+
+        # ① F2 图鉴 → 全部怪物（openF2Book 内部已点击页签）→ 搜索对应语言的无冠者
+        self.openF2Book("gray_book_all_monsters")
         self.click(0.13, 0.14, after_sleep=0.5)  # 搜索图标
         self.input_text(self.get_revive_search_boss_name())
         self.sleep(0.3)
         self.click(0.20, 0.14, after_sleep=0.3)  # 点搜索框确保焦点
         self.send_key('enter', after_sleep=0.5)  # 回车确认搜索, 刷新结果列表
         self.click(0.13, 0.24, after_sleep=0.5)  # 选中第一条结果
+
+        def _click_detect():
+            if hasattr(self, 'ocr'):
+                boxes = self.ocr(0.75, 0.85, 0.98, 0.97,
+                                 match=re.compile(r'探[测測]|Detect|Track', re.IGNORECASE)) or []
+                if boxes:
+                    self.click(boxes[0], after_sleep=1)
+                    return
+            self.click(0.89, 0.92, after_sleep=1)
+
         # ② 点"探测"打开地图并定位到目标 boss (只点一次, 避免地图打开后误触传送点)
-        self.click(0.89, 0.92, after_sleep=1)
+        _click_detect()
         # ③ 等待地图打开 (检测地图传送点), 若未打开则补点一次兜底
         if not self.wait_until(lambda: self.find_best_match_in_box(
                 self.box_of_screen(0.1, 0.1, 0.9, 0.9),
                 ['map_way_point', 'map_way_point_big'], 0.6) is not None,
                                time_out=4, raise_if_not_found=False):
             logger.warning('revive_at_tower_and_heal: map not opened, retry探测')
-            self.click(0.89, 0.92, after_sleep=1)
+            _click_detect()
         # ④ 在已打开的地图上找最近传送点回血
         self._travel_to_nearest_waypoint()
 
