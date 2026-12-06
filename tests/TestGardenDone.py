@@ -1,9 +1,12 @@
 """P4 周常完成判定：分数>=6000 才算完成，缺失不误判。"""
+import time
 import unittest
 from unittest.mock import MagicMock
 
+import numpy as np
+
 from src.task.BaseWWTask import BaseWWTask
-from src.task.GardenTask import GardenTask
+from src.task.GardenTask import GardenTask, _is_frame_changed
 
 
 class FakeTask:
@@ -169,6 +172,69 @@ class TestGardenExitAndTimeout(unittest.TestCase):
                     stub._record_profile_weekly_garden.assert_called_once_with(True)
                 else:
                     stub._record_profile_weekly_garden.assert_not_called()
+
+    def test_is_frame_changed(self):
+        self.assertEqual(GardenTask.SCREEN_STAGNANT_TIMEOUT_SECONDS, 90)
+        base = np.zeros((36, 64, 3), dtype=np.uint8)
+        same = np.zeros((36, 64, 3), dtype=np.uint8)
+        minor_noise = np.full((36, 64, 3), 5, dtype=np.uint8)
+        localized_update = np.zeros((36, 64, 3), dtype=np.uint8)
+        localized_update[10:16, 20:28, 0] = 30  # ~2% pixels changed, mean diff < 1.0
+        other_shape = np.zeros((18, 32, 3), dtype=np.uint8)
+
+        self.assertFalse(_is_frame_changed(base, same))
+        self.assertFalse(_is_frame_changed(base, minor_noise))
+        self.assertTrue(_is_frame_changed(base, localized_update))
+        self.assertTrue(_is_frame_changed(None, base))
+        self.assertTrue(_is_frame_changed(base, None))
+        self.assertTrue(_is_frame_changed(base, other_shape))
+
+    def _make_recovery_stub(self, abort_done=False, recheck_done=False):
+        stub = GardenTask.__new__(GardenTask)
+        stub.log_warning = MagicMock()
+        stub._try_exit_garden_on_abort = MagicMock(return_value=abort_done)
+        stub.ensure_main = MagicMock()
+        stub.open_garden_weekly_page = MagicMock()
+        stub.is_weekly_garden_completed = MagicMock(return_value=recheck_done)
+        stub._record_profile_weekly_garden = MagicMock()
+        stub.click = MagicMock()
+        return stub
+
+    def test_recover_from_stall_completed_on_abort(self):
+        stub = self._make_recovery_stub(abort_done=True)
+        outcome = stub._recover_from_stall('stalled', 0, time.monotonic() + 600)
+        self.assertEqual(outcome, 'completed')
+        stub.ensure_main.assert_called_once_with(time_out=60)
+        stub.open_garden_weekly_page.assert_not_called()
+        stub.click.assert_not_called()
+
+    def test_recover_from_stall_resumes_when_below_6000(self):
+        stub = self._make_recovery_stub(abort_done=False, recheck_done=False)
+        outcome = stub._recover_from_stall('stalled', 0, time.monotonic() + 600)
+        self.assertEqual(outcome, 'resumed')
+        stub.ensure_main.assert_called_once_with(time_out=60)
+        stub.open_garden_weekly_page.assert_called_once_with()
+        stub.is_weekly_garden_completed.assert_called_once_with()
+        stub.click.assert_called_once_with(0.246, 0.486, after_sleep=1)
+
+    def test_recover_from_stall_completed_on_recheck(self):
+        stub = self._make_recovery_stub(abort_done=False, recheck_done=True)
+        outcome = stub._recover_from_stall('stalled', 0, time.monotonic() + 600)
+        self.assertEqual(outcome, 'completed')
+        stub.ensure_main.assert_called_once_with(time_out=60)
+        stub.open_garden_weekly_page.assert_called_once_with()
+        stub._record_profile_weekly_garden.assert_called_once_with(True)
+        stub.click.assert_not_called()
+
+    def test_recover_from_stall_exhausted_still_returns_to_open_world(self):
+        stub = self._make_recovery_stub(abort_done=False)
+        outcome = stub._recover_from_stall(
+            'stalled', GardenTask.MAX_STALL_RECOVERIES, time.monotonic() + 600
+        )
+        self.assertEqual(outcome, 'exhausted')
+        stub.ensure_main.assert_called_once_with(time_out=60)
+        stub.open_garden_weekly_page.assert_not_called()
+        stub.click.assert_not_called()
 
 
 if __name__ == '__main__':

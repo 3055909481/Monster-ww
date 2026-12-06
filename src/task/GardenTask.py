@@ -1,6 +1,7 @@
 import re
 import time
 
+import numpy as np
 
 from Mon import Logger, run_task
 from config import config
@@ -12,9 +13,26 @@ from src.task.task_icons import task_icon
 logger = Logger.get_logger(__name__)
 
 
+def _is_frame_changed(prev_thumb, curr_thumb, pixel_threshold=12, ratio_threshold=0.005):
+    """比较两帧缩略图中显著变化像素占比，避免局部棋盘动画被全屏均值摊薄导致误判。"""
+    if prev_thumb is None or curr_thumb is None:
+        return True
+    if prev_thumb.shape != curr_thumb.shape:
+        return True
+    diff = np.abs(curr_thumb.astype(np.int16) - prev_thumb.astype(np.int16))
+    pixel_diff = np.max(diff, axis=2) if diff.ndim == 3 else diff
+    changed_ratio = float(np.mean(pixel_diff > pixel_threshold))
+    return changed_ratio >= ratio_threshold
+
+
 class GardenTask(WWOneTimeTask, BaseWWTask):
     GARDEN_TARGET_POINTS = re.compile('6000')
     OVERALL_TIMEOUT_SECONDS = 4500
+    NO_UI_TIMEOUT_SECONDS = 90
+    SCREEN_STAGNANT_TIMEOUT_SECONDS = 90
+    SCREEN_PIXEL_DIFF_THRESHOLD = 12
+    SCREEN_CHANGED_RATIO_THRESHOLD = 0.005
+    MAX_STALL_RECOVERIES = 3
     _GARDEN_CAP_REACHED_RE = re.compile(
         r'(?:已\s*达\s*到?\s*上\s*限|已\s*達\s*到?\s*上\s*限|达\s*到\s*上\s*限|達\s*到\s*上\s*限'
         r'|limit\s*reached|reached\s*(?:the\s*)?(?:weekly\s*)?limit|max\s*limit'
@@ -48,13 +66,30 @@ class GardenTask(WWOneTimeTask, BaseWWTask):
             return
         self.click(0.246, 0.486, after_sleep=1)
         last_activity = time.monotonic()
+        last_screen_change = last_activity
+        anchor_frame = self._sample_frame_thumb()
+        stall_recoveries = 0
         overall_deadline = last_activity + self.OVERALL_TIMEOUT_SECONDS  # 最多运行 75 分钟，防止异常界面永久死循环
         while True:
             now = time.monotonic()
             if now > overall_deadline:
-                if self._try_exit_garden_on_abort():
+                done = self._try_exit_garden_on_abort()
+                self.ensure_main(time_out=60)
+                if done:
                     break
                 raise RuntimeError(self.tr('Garden task timed out after 75 minutes'))
+            curr_thumb = self._sample_frame_thumb()
+            if anchor_frame is None:
+                anchor_frame = curr_thumb
+                last_screen_change = now
+            elif _is_frame_changed(
+                anchor_frame,
+                curr_thumb,
+                self.SCREEN_PIXEL_DIFF_THRESHOLD,
+                self.SCREEN_CHANGED_RATIO_THRESHOLD,
+            ):
+                anchor_frame = curr_thumb
+                last_screen_change = now
             self.sleep(0.1)
             target = self.find_best_garden_feature()
             self.sleep(0.2)
@@ -71,17 +106,19 @@ class GardenTask(WWOneTimeTask, BaseWWTask):
                     else:
                         self.click(0.5, 0.2, after_sleep=1)
                     self.click(self.get_box_by_name('garden_get_confirm_gray'), after_sleep=1)
-                    continue
                 elif target.name == 'garden_not_interested':
                     not_interested = self.find_feature('garden_not_interested', vertical_variance=0.4)
                     self.click(not_interested[-1], after_sleep=1)
                     self.click(self.get_box_by_name('garden_not_interested_confirm'), after_sleep=1)
-                    continue
-                elif target.name == 'garden_start_game':
-                    # At Garden Entrance, choose blessing1
-                    self._choose_first_blessing()
-                self.log_info(self.tr('click {name} {confidence:.3f}').format(name=target.name, confidence=target.confidence))
-                self.click(target, after_sleep=1)
+                else:
+                    if target.name == 'garden_start_game':
+                        # At Garden Entrance, choose blessing1
+                        self._choose_first_blessing()
+                    self.log_info(self.tr('click {name} {confidence:.3f}').format(name=target.name, confidence=target.confidence))
+                    self.click(target, after_sleep=1)
+                stall_reason = None
+                if time.monotonic() - last_screen_change > self.SCREEN_STAGNANT_TIMEOUT_SECONDS:
+                    stall_reason = self.tr('Garden screen unchanged for 90s')
             else:
                 garden_restart = self.find_one('a_garden_restart')
                 garden_back = self.find_one('a_garden_back')
@@ -102,15 +139,32 @@ class GardenTask(WWOneTimeTask, BaseWWTask):
                         break
                     else:
                         self.click(garden_restart, after_sleep=1)
+                    stall_reason = None
                 else:
-                    if time.monotonic() - last_activity > 90:
-                        if hasattr(self, '_handle_disconnect_popup') and self._handle_disconnect_popup():
-                            last_activity = time.monotonic()
-                            continue
-                        if self._try_exit_garden_on_abort():
-                            break
-                        raise RuntimeError(self.tr('Garden task stalled with no recognizable UI for 90s'))
-                self.sleep(0.2)
+                    now = time.monotonic()
+                    if now - last_screen_change > self.SCREEN_STAGNANT_TIMEOUT_SECONDS:
+                        stall_reason = self.tr('Garden screen unchanged for 90s')
+                    elif now - last_activity > self.NO_UI_TIMEOUT_SECONDS:
+                        stall_reason = self.tr('Garden task stalled with no recognizable UI for 90s')
+                    else:
+                        stall_reason = None
+            if stall_reason:
+                if hasattr(self, '_handle_disconnect_popup') and self._handle_disconnect_popup():
+                    last_activity = time.monotonic()
+                    last_screen_change = last_activity
+                    anchor_frame = None
+                    continue
+                outcome = self._recover_from_stall(stall_reason, stall_recoveries, overall_deadline)
+                if outcome == 'completed':
+                    break
+                if outcome == 'resumed':
+                    stall_recoveries += 1
+                    last_activity = time.monotonic()
+                    last_screen_change = last_activity
+                    anchor_frame = None
+                    continue
+                raise RuntimeError(stall_reason)
+            self.sleep(0.2)
         self.log_info(self.tr('Garden task completed; limit reached'), notify=True)
 
     def open_garden_weekly_page(self):
@@ -149,6 +203,21 @@ class GardenTask(WWOneTimeTask, BaseWWTask):
         nums = re.findall(r'(?<!\d)(\d+)(?!\d)', text)
         return any(int(n) >= 6000 for n in nums)
 
+    def _sample_frame_thumb(self):
+        """采样当前帧为小尺寸缩略图，用于检测画面是否长时间静止。"""
+        frame = getattr(self, 'frame', None)
+        if frame is None:
+            executor = getattr(self, 'executor', None)
+            frame = getattr(executor, 'frame', None) if executor is not None else None
+        if frame is None or not hasattr(frame, 'shape') or len(frame.shape) < 2:
+            return None
+        h, w = frame.shape[:2]
+        if h <= 0 or w <= 0:
+            return None
+        step_y = max(1, h // 36)
+        step_x = max(1, w // 64)
+        return frame[::step_y, ::step_x].copy()
+
     def _exit_to_garden_entrance(self):
         """从暂停页、结算页或局内棋盘页结算并退回到游园入口页。"""
         if self.find_one('garden_start_game'):
@@ -156,7 +225,11 @@ class GardenTask(WWOneTimeTask, BaseWWTask):
         if not self._exit_garden_pause_screen():
             # 处于局内棋盘页时，先按 ESC 唤出暂停页，再点「结算并离开」
             self.back(after_sleep=1.5)
-            self._exit_garden_pause_screen()
+            if not self._exit_garden_pause_screen():
+                # 若被提示框/遮罩拦截，先点击空白处再重试一次 ESC
+                self.click(0.5, 0.2, after_sleep=1)
+                self.back(after_sleep=1.5)
+                self._exit_garden_pause_screen()
         # 点击「结算并离开」后会进入结算页，等待并点击返回按钮
         if garden_back := self.wait_feature('a_garden_back', time_out=8):
             self.click(garden_back, after_sleep=1.5)
@@ -181,6 +254,22 @@ class GardenTask(WWOneTimeTask, BaseWWTask):
             return self._claim_weekly_garden_rewards_and_check()
         except Exception:
             return False
+
+    def _recover_from_stall(self, reason, stall_recoveries, overall_deadline):
+        """卡死恢复：结算离开并确保回到大世界，未满 6000 时重新进入继续刷。"""
+        self.log_warning(f'Garden stall detected ({reason}); recovering to open world')
+        done = self._try_exit_garden_on_abort()
+        self.ensure_main(time_out=60)
+        if done:
+            return 'completed'
+        if stall_recoveries >= self.MAX_STALL_RECOVERIES or time.monotonic() > overall_deadline:
+            return 'exhausted'
+        self.open_garden_weekly_page()
+        if self.is_weekly_garden_completed():
+            self._record_profile_weekly_garden(True)
+            return 'completed'
+        self.click(0.246, 0.486, after_sleep=1)
+        return 'resumed'
 
     def find_best_garden_feature(self):
         matches = []
