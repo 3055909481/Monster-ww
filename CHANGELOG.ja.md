@@ -2,6 +2,11 @@
 
 履歴はv3.0.0から掲載しています。
 
+## v1.1.57 (2026-12-06)
+
+- デイリー活躍度の音骸箱補填（`DailyTask.claim_daily_with_echo_box_topup` / `DailyTask.complete_daily_with_echo_box`）に事前条件を追加し、**180 結晶波長板消費タスクが完了済み（`180/180`）かつ活躍度が依然 `100` 未満のときにのみ音骸箱を使用**するようにしました（`120/180` など未完了時に誤消費しないよう保護）。
+- `DailyTask._read_daily_points()` の OCR 領域が左下活躍度数値の下半分を切り落としていた問題を `(0.17, 0.85, 0.285, 0.935)` へ補正して修正し、`claim_activity_points` / `claim_daily` では先に活躍度タブ `(0.17, 0.12)` を選択したうえで `_row1_is_proceed()`（`boss_proceed` テンプレート＋「前往/Proceed」OCR）により誤クリックを防止しました。
+
 ## v1.1.56 (2026-12-06)
 
 - `CustomFlowTask`・`MultiAccountDailyTask`・`DailyTask`・`RoutineTask` などの親タスクからネスト起動した戦闘（`NightmareNestTask.combat_once()` 等）で敵撃破後も素振りが止まらず戦闘終了しない不具合を修正しました：`TaskExecutor.sleep()` は外側の `current_task`（自身の `_in_combat` が `False`）の `sleep_check()` のみ呼ぶため子タスクの脱戦判定が動いていませんでした。`delegate_sleep_check` を追加し、`BaseWWTask`・`BaseCombatTask.combat_once`・`CustomFlowTask._run_with_shared_info`・`MultiAccountDailyTask.run_task_by_class` 経由で実行中の子タスクへ `sleep_check()` と間隔を委譲します。

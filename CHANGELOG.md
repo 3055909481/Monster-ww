@@ -2,6 +2,11 @@
 
 Release history starts at v3.0.0.
 
+## v1.1.57 (2026-12-06)
+
+- Gated Echo Box daily activity top-up (`DailyTask.claim_daily_with_echo_box_topup` and `DailyTask.complete_daily_with_echo_box`) on confirming that the 180-Waveplate daily quest (`180/180`) is already completed while daily activity is still below `100`: avoids burning an Echo Box early when Waveplate spending is still unfinished (e.g. `120/180`) or unreadable.
+- Fixed `DailyTask._read_daily_points()` clipping the bottom half of the total activity digits (`80`) at `(0.175, 0.82, 0.285, 0.885)` -> widened to `(0.17, 0.85, 0.285, 0.935)`, and guarded row-1 activity claiming (`_row1_is_proceed`) with both `boss_proceed` template matching and `前往`/`Proceed` OCR while explicitly selecting the Daily Activity sub-tab (`0.17, 0.12`).
+
 ## v1.1.56 (2026-12-06)
 
 - Fixed nested task combat never stopping after enemies are defeated when launched from parent tasks such as `CustomFlowTask`, `MultiAccountDailyTask`, `DailyTask`, or `RoutineTask`: `TaskExecutor.sleep()` only invokes `sleep_check()` on the outer `current_task` (whose own `_in_combat` remained `False`), so inner tasks like `NightmareNestTask.combat_once()` stopped receiving periodic out-of-combat checks; added `delegate_sleep_check` (`BaseWWTask`, `BaseCombatTask.combat_once`, `CustomFlowTask._run_with_shared_info`, `MultiAccountDailyTask.run_task_by_class`) to forward both `sleep_check()` and `sleep_check_interval` to the active child task.

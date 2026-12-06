@@ -2,6 +2,11 @@
 
 El historial comienza en v3.0.0.
 
+## v1.1.57 (2026-12-06)
+
+- Se añade una comprobación previa al uso de cajas de ecos para completar la actividad diaria (`DailyTask.claim_daily_with_echo_box_topup` y `DailyTask.complete_daily_with_echo_box`): ahora **solo se abre una caja de eco cuando la tarea diaria de 180 de energía ya está completada (`180/180`) y la actividad sigue por debajo de `100`**, evitando gastar cajas si aún está en progreso (p. ej. `120/180`).
+- Se corrige el recorte en `DailyTask._read_daily_points()` ampliando la zona OCR de `(0.175, 0.82, 0.285, 0.885)` a `(0.17, 0.85, 0.285, 0.935)` para leer correctamente el total inferior izquierdo, y se protege la primera fila con selección de pestaña `(0.17, 0.12)` y `_row1_is_proceed()` (plantilla `boss_proceed` + OCR `前往`/`Proceed`).
+
 ## v1.1.56 (2026-12-06)
 
 - Se corrige el bloqueo por el cual un combate anidado desde tareas padre como `CustomFlowTask`, `MultiAccountDailyTask`, `DailyTask` o `RoutineTask` (`NightmareNestTask.combat_once()`, etc.) nunca terminaba tras derrotar a los enemigos: `TaskExecutor.sleep()` solo llamaba a `sleep_check()` en la tarea externa (`_in_combat=False`), omitiendo la comprobación de combate de la subtarea activa. Se añade `delegate_sleep_check` en `BaseWWTask`, `BaseCombatTask.combat_once`, `CustomFlowTask._run_with_shared_info` y `MultiAccountDailyTask.run_task_by_class` para reenviar tanto `sleep_check()` como `sleep_check_interval`.

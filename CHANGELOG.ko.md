@@ -2,6 +2,11 @@
 
 버전 기록은 v3.0.0부터 시작합니다.
 
+## v1.1.57 (2026-12-06)
+
+- 일일 활약도 에코 상자 보충 로직(`DailyTask.claim_daily_with_echo_box_topup`, `DailyTask.complete_daily_with_echo_box`)에 선행 조건을 추가하여 **180 결정 웨이브플레이트 소모 임무가 완료(`180/180`)되었고 활약도가 여전히 `100` 미만일 때만 에코 상자를 사용**하도록 수정했습니다(`120/180` 등 미완료 상태에서 조기 소모 방지).
+- `DailyTask._read_daily_points()`의 기존 OCR 영역 `(0.175, 0.82, 0.285, 0.885)`이 좌측 하단 활약도 숫자의 하단을 잘라 누락하던 문제를 `(0.17, 0.85, 0.285, 0.935)`로 보정하고, 첫 행 수령 전 활약도 탭 `(0.17, 0.12)` 전환 및 `_row1_is_proceed()`(`boss_proceed` 템플릿 + `前往`/`Proceed` OCR) 이중 가드를 적용했습니다.
+
 ## v1.1.56 (2026-12-06)
 
 - `CustomFlowTask`, `MultiAccountDailyTask`, `DailyTask`, `RoutineTask` 등 상위 작업에서 중첩 실행한 전투(`NightmareNestTask.combat_once()` 등)가 적 처치 후에도 종료되지 않고 계속 공격하던 문제를 수정했습니다: `TaskExecutor.sleep()`은 바깥 `current_task`(자체의 `_in_combat`이 `False`)의 `sleep_check()`만 호출해 하위 작업의 비전투 감지가 동작하지 않았습니다. `delegate_sleep_check`를 도입해 `BaseWWTask`, `BaseCombatTask.combat_once`, `CustomFlowTask._run_with_shared_info`, `MultiAccountDailyTask.run_task_by_class`에서 활성 하위 작업으로 `sleep_check()`와 주기를 위임합니다.
