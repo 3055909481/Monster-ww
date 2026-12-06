@@ -142,7 +142,7 @@ def install() -> bool:
     try:
         from Mon.ui.qt.util import app as qt_app_mod
     except Exception as exc:
-        logger.warning('ui_i18n_patch skipped (Qt unavailable): %s', exc)
+        logger.warning(f'ui_i18n_patch skipped (Qt unavailable): {exc}')
         return False
 
     ensure_default_chinese_ui()

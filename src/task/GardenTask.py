@@ -14,6 +14,12 @@ logger = Logger.get_logger(__name__)
 
 class GardenTask(WWOneTimeTask, BaseWWTask):
     GARDEN_TARGET_POINTS = re.compile('6000')
+    _GARDEN_CAP_REACHED_RE = re.compile(
+        r'(?:已\s*达\s*到?\s*上\s*限|已\s*達\s*到?\s*上\s*限|达\s*到\s*上\s*限|達\s*到\s*上\s*限'
+        r'|limit\s*reached|reached\s*(?:the\s*)?(?:weekly\s*)?limit|max\s*limit'
+        r'|上限に達|上限到達|상한\s*도달|최대\s*도달)',
+        re.IGNORECASE,
+    )
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -45,6 +51,7 @@ class GardenTask(WWOneTimeTask, BaseWWTask):
         while True:
             now = time.monotonic()
             if now > overall_deadline:
+                self._try_exit_garden_on_abort()
                 raise RuntimeError(self.tr('Garden task timed out after 30 minutes'))
             self.sleep(0.1)
             target = self.find_best_garden_feature()
@@ -98,6 +105,7 @@ class GardenTask(WWOneTimeTask, BaseWWTask):
                         if hasattr(self, '_handle_disconnect_popup') and self._handle_disconnect_popup():
                             last_activity = time.monotonic()
                             continue
+                        self._try_exit_garden_on_abort()
                         raise RuntimeError(self.tr('Garden task stalled with no recognizable UI for 90s'))
                 self.sleep(0.2)
         self.log_info(self.tr('Garden task completed; limit reached'), notify=True)
@@ -112,10 +120,12 @@ class GardenTask(WWOneTimeTask, BaseWWTask):
     def is_weekly_garden_completed(self):
         current = self.ocr(0.102, 0.793, 0.284, 0.956)
         self.log_info(self.tr('Garden current: {current}').format(current=current))
-        return self.is_garden_done(current)
+        return self.is_weekly_garden_progress_done(current)
 
     def is_garden_done(self, texts):
         text = " ".join(str(getattr(box, "name", box)) for box in texts)
+        if GardenTask._GARDEN_CAP_REACHED_RE.search(text):
+            return True
         # 分数缺失是未知，不是"已达上限"：旧逻辑用出现次数!=1 判定会在
         # OCR 漏读分数时误判已完成而漏做周常（xjtu 1.2.0 review fix）。
         scores = re.findall(r'(?<!\d)(\d+)\s*[/／]\s*6000(?!\d)', text)
@@ -123,6 +133,28 @@ class GardenTask(WWOneTimeTask, BaseWWTask):
             return any(int(score) >= 6000 for score in scores)
         # OCR 可能把当前分数与上限拆到不同框里
         return len(re.findall(r'(?<!\d)6000(?!\d)', text)) >= 2
+
+    def is_weekly_garden_progress_done(self, texts):
+        if self.is_garden_done(texts):
+            return True
+        text = " ".join(str(getattr(box, "name", box)) for box in texts)
+        # 入口页左下角仅显示当前游历值（如 [0, 游历值]、[2800, 游历值]、[6000, 游历值]），
+        # 不带 "/6000" 分母；仅当文本不含分数斜杠时，才将独立的 >=6000 视为已满，
+        # 避免把 "未知/6000" 中的分母误判为已完成。
+        if re.search(r'[/／]', text):
+            return False
+        nums = re.findall(r'(?<!\d)(\d+)(?!\d)', text)
+        return any(int(n) >= 6000 for n in nums)
+
+    def _try_exit_garden_on_abort(self):
+        """异常/超时退出前尽量离开游园界面，避免外层 ensure_main 卡死。"""
+        try:
+            if garden_back := self.find_one('a_garden_back'):
+                self.click(garden_back, after_sleep=1)
+            if self.find_one('garden_start_game'):
+                self.back(after_sleep=1)
+        except Exception:
+            pass
 
     def find_best_garden_feature(self):
         matches = []

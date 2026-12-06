@@ -344,7 +344,7 @@ class CustomFlowTask(WWOneTimeTask, BaseCombatTask):
                     code=code, account=display_account(account_key)))
             return code
         except Exception as error:
-            logger.debug('learn feature code failed: %s', error)
+            logger.debug(f'learn feature code failed: {error}')
             return None
 
     def _already_logged_in_as(self, account_key, server=None):
@@ -495,7 +495,7 @@ class CustomFlowTask(WWOneTimeTask, BaseCombatTask):
             from src.ak_accel_patch import ensure_accelerated_for_server
             ensure_accelerated_for_server(server, task=self)
         except Exception as error:
-            logger.debug('auto AK acceleration before client start failed: %s', error)
+            logger.debug(f'auto AK acceleration before client start failed: {error}')
 
         device_manager = getattr(og, 'device_manager', None)
         if device_manager is None:
@@ -726,7 +726,7 @@ class CustomFlowTask(WWOneTimeTask, BaseCombatTask):
                         except TaskDisabledException:
                             raise
                         except Exception as recover_err:
-                            logger.debug('post-step-failure ensure_main failed: %s', recover_err)
+                            logger.debug(f'post-step-failure ensure_main failed: {recover_err}')
                     self.log_warning(self.tr('Continuing with the next step after a failure.'))
                 else:
                     entry['status'] = 'success'
@@ -960,7 +960,7 @@ class CustomFlowTask(WWOneTimeTask, BaseCombatTask):
             if self.in_team_and_world():
                 return 'world'
         except Exception as error:
-            logger.warning('game state detection failed: %s', error)
+            logger.warning(f'game state detection failed: {error}')
         return 'unknown'
 
     # 启动器「记住账号」直达页: 右侧菜单「退出/公告/工具/账号/设置」, 中间「点击连接」。

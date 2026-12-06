@@ -1399,23 +1399,40 @@ class BaseWWTask(BaseTask):
             self.sleep(0.5)
         return success
 
+    def _click_exit_confirm_button(self, confirm):
+        if getattr(confirm, 'name', None) == 'gray_confirm_exit_button':
+            self.click(confirm, relative_x=-1, after_sleep=2)
+        else:
+            self.click(confirm, after_sleep=2)
+
     def esc_world_confirm(self, send_esc=True):
         if send_esc:
             self.send_key('esc', after_sleep=1)
         # 兼容常规确认按钮与副本退出界面的 gray_confirm_exit_button（后者需要 relative_x=-1）。
-        confirm = self.wait_feature([
+        confirm_features = [
             Labels.confirm_btn_hcenter_vcenter,
             Labels.confirm_btn_highlight_hcenter_vcenter,
             'gray_confirm_exit_button',
-        ], threshold=0.7, time_out=3, raise_if_not_found=False)
+        ]
+        confirm = self.wait_feature(confirm_features, threshold=0.7, time_out=3, raise_if_not_found=False)
         if confirm:
-            if getattr(confirm, 'name', None) == 'gray_confirm_exit_button':
-                self.click(confirm, relative_x=-1, after_sleep=2)
-            else:
-                self.click(confirm, after_sleep=2)
+            self._click_exit_confirm_button(confirm)
         else:
             self.click_dialog_right_button()
-        self.wait_in_team_and_world(time_out=120)
+        if self.wait_in_team_and_world(time_out=25, raise_if_not_found=False):
+            return
+        if hasattr(self, 'exit_challenge_failed_screen') and self.exit_challenge_failed_screen():
+            self.wait_in_team_and_world(time_out=60)
+            return
+        if retry_confirm := self.find_one(confirm_features, threshold=0.7):
+            self._click_exit_confirm_button(retry_confirm)
+        elif self.find_one('revive_confirm_hcenter_vcenter', threshold=0.8) and hasattr(self, 'close_revive_popup'):
+            self.close_revive_popup()
+            if self.in_realm():
+                self.send_key('esc', after_sleep=1)
+                if confirm_again := self.wait_feature(confirm_features, threshold=0.7, time_out=3, raise_if_not_found=False):
+                    self._click_exit_confirm_button(confirm_again)
+        self.wait_in_team_and_world(time_out=60)
 
     def click_dialog_right_button(self):
         confirm = self.find_one([

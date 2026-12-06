@@ -2,6 +2,12 @@
 
 Release history starts at v3.0.0.
 
+## v1.1.58 (2026-12-06)
+
+- Fixed `GardenTask` looping for 30 minutes after reaching the weekly travel-point cap: `is_garden_done()` now recognizes localized cap-reached text (`已达到上限`, `已達到上限`, `Limit Reached`, etc.) without false-matching `累计达到最高收益`; `is_weekly_garden_completed()` (`is_weekly_garden_progress_done()`) recognizes entry-page `[6000, 游历值]` so already completed/claimed weekly gardens are skipped immediately; added `_try_exit_garden_on_abort()` before raising timeout/stall errors.
+- Fixed all 5 printf-style multi-argument `Mon.Logger` calls (`CustomFlowTask.py` and `ui_i18n_patch.py`), preventing `TypeError: Logger.debug() takes 2 positional arguments but 3 were given` during post-failure recovery from aborting remaining `CustomFlowTask` steps; added AST guard tests in `tests/TestMonLoggerUsage.py`.
+- Hardened `BaseWWTask.esc_world_confirm()` against interrupted domain-exit clicks: replaced the single 120s wait with a two-stage wait (25s + recovery checks for `exit_challenge_failed_screen()`, lingering confirm / `gray_confirm_exit_button` re-click, and revive popup handling + 60s wait).
+
 ## v1.1.57 (2026-12-06)
 
 - Gated Echo Box daily activity top-up (`DailyTask.claim_daily_with_echo_box_topup` and `DailyTask.complete_daily_with_echo_box`) on confirming that the 180-Waveplate daily quest (`180/180`) is already completed while daily activity is still below `100`: avoids burning an Echo Box early when Waveplate spending is still unfinished (e.g. `120/180`) or unreadable.

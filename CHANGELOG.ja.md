@@ -2,6 +2,12 @@
 
 履歴はv3.0.0から掲載しています。
 
+## v1.1.58 (2026-12-06)
+
+- `GardenTask` が週間遊園ポイント上限到達後に 30 分間無限ループする不具合を修正しました：`is_garden_done()` が上限到達テキスト（`已达到上限`・`已達到上限`・`Limit Reached` 等、`累计达到最高收益` は誤検出しない）を認識するようにし、`is_weekly_garden_completed()`（`is_weekly_garden_progress_done()`）で入口画面の `[6000, 游历值]` を判定して完了・受取済みなら即スキップするようにしました。また異常終了前に `_try_exit_garden_on_abort()` で離脱を試みます。
+- `CustomFlowTask.py` と `ui_i18n_patch.py` の全 5 箇所の printf 形式複数引数 `Mon.Logger` 呼び出しを修正し、ステップ失敗後のリカバリで `TypeError: Logger.debug() takes 2 positional arguments but 3 were given` により後続ステップが全停止する問題を解消しました（AST ガードテスト `tests/TestMonLoggerUsage.py` を追加）。
+- `BaseWWTask.esc_world_confirm()` の秘境離脱待機を強化し、120 秒の単一待機を 2 段階（25 秒待機後に `exit_challenge_failed_screen()`・残留確認ボタン / `gray_confirm_exit_button` 再クリック・復活ポップアップ処理を実施して 60 秒待機）へ変更しました。
+
 ## v1.1.57 (2026-12-06)
 
 - デイリー活躍度の音骸箱補填（`DailyTask.claim_daily_with_echo_box_topup` / `DailyTask.complete_daily_with_echo_box`）に事前条件を追加し、**180 結晶波長板消費タスクが完了済み（`180/180`）かつ活躍度が依然 `100` 未満のときにのみ音骸箱を使用**するようにしました（`120/180` など未完了時に誤消費しないよう保護）。
