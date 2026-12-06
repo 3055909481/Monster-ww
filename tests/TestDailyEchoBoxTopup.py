@@ -60,9 +60,72 @@ class TestDailyEchoBoxTopup(unittest.TestCase):
 
     def test_activity_point_helper_reuses_daily_claim_click(self):
         helper = _method_source(DAILY, 'claim_activity_points')
+        row1 = _method_source(DAILY, '_row1_is_proceed')
         self.assertIn("self.openF2Book('gray_book_quest')", helper)
-        self.assertIn("find_one('boss_proceed'", helper)
+        self.assertIn('self._row1_is_proceed()', helper)
+        self.assertIn("find_one('boss_proceed'", row1)
         self.assertIn('self.click(0.885, 0.250, after_sleep=2)', helper)
+
+    def test_topup_requires_180_stamina_task_completed_behavior(self):
+        from types import SimpleNamespace
+        from unittest.mock import Mock
+        from src.task.DailyTask import DailyTask
+
+        def make_task(points, progress_pages, proceed_ocr=()):
+            task = DailyTask.__new__(DailyTask)
+            task.tr = str
+            task.log_info = Mock()
+            task.log_error = Mock()
+            task.screenshot = Mock()
+            task._echo_box_step = Mock()
+            task.openF2Book = Mock()
+            task.click = Mock()
+            task.ensure_main = Mock()
+            task.find_one = Mock(return_value=None)
+            task.use_one_echo_box = Mock(return_value=True)
+            task.claim_daily = Mock()
+            task._wait_for_daily_points = Mock(return_value=points)
+            page_iter = iter(progress_pages)
+
+            def fake_ocr(*args, **kwargs):
+                # Row 1 button OCR
+                if len(args) >= 4 and args[0] == 0.803:
+                    return list(proceed_ocr)
+                try:
+                    return [SimpleNamespace(name=v) for v in next(page_iter)]
+                except StopIteration:
+                    return []
+
+            task.ocr = fake_ocr
+            return task
+
+        # 1) 80/100 points but stamina quest at 120/180 -> must NOT use echo box
+        unfinished = make_task(80, [['120/180']], proceed_ocr=[SimpleNamespace(name='前往')])
+        self.assertFalse(unfinished.claim_daily_with_echo_box_topup(use_echo_box=True))
+        unfinished.use_one_echo_box.assert_not_called()
+        unfinished.claim_daily.assert_called_once()
+
+        # 2) <60 points -> impossible for 180 task (+60) to be claimed -> skip without scrolling
+        below_60 = make_task(40, [], proceed_ocr=[SimpleNamespace(name='前往')])
+        self.assertFalse(below_60.claim_daily_with_echo_box_topup(use_echo_box=True))
+        below_60.use_one_echo_box.assert_not_called()
+        below_60.claim_daily.assert_called_once()
+
+        # 3) 80/100 points and 180/180 found after scrolling -> use echo box
+        completed = make_task(80, [[], ['180/180']], proceed_ocr=[SimpleNamespace(name='前往')])
+        self.assertTrue(completed.claim_daily_with_echo_box_topup(use_echo_box=True))
+        completed.use_one_echo_box.assert_called_once()
+        completed.claim_daily.assert_called_once()
+
+        # 4) Standalone DailyTask complete_daily_with_echo_box respects 180 gate too
+        standalone_unfinished = make_task(80, [['120/180']])
+        self.assertFalse(standalone_unfinished.complete_daily_with_echo_box())
+        standalone_unfinished.use_one_echo_box.assert_not_called()
+
+        standalone_done = make_task(80, [['180/180']])
+        self.assertTrue(standalone_done.complete_daily_with_echo_box())
+        standalone_done.use_one_echo_box.assert_called_once()
+        standalone_done.claim_daily.assert_called_once()
 
     def test_claim_runs_even_when_topup_fails(self):
         # 异常降级分支之后必须仍调用一次领取，不能因开箱失败漏领奖励。

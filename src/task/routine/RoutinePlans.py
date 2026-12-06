@@ -192,7 +192,7 @@ def _build_entries():
         RoutineEntry('claim_daily', '领取活跃度奖励 / 邮件', '奖励',
                      {USE_ECHO_BOX_KEY: False},
                      {USE_ECHO_BOX_KEY:
-                      '领取活跃度奖励时若活跃度不足，用一个声骸箱完成活跃度任务后重新尝试领取。'},
+                      '仅在「累计消耗180点结晶波片」任务已完成且活跃度仍不足 100 时，用一个声骸箱补齐活跃度后重新尝试领取。'},
                      {USE_ECHO_BOX_KEY: {}},
                      description='领取每日活跃度宝箱，并清空邮箱奖励；不消耗体力。',
                      icon='bell'),

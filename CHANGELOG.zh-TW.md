@@ -2,6 +2,11 @@
 
 版本歷史從v3.0.0開始。
 
+## v1.1.57 (2026-12-06)
+
+- 為每日活躍度聲骸箱補齊邏輯（`DailyTask.claim_daily_with_echo_box_topup` 與 `DailyTask.complete_daily_with_echo_box`）加入前置檢查：**僅在確認「累計消耗180點結晶波片」任務已完成（`180/180`）且目前活躍度仍不足 `100` 時才使用聲骸箱**，避免體力任務仍在 `120/180` 未完成或無法確認時提前消耗聲骸箱，並同步更新設定說明。
+- 修復 `DailyTask._read_daily_points()` 原框 `(0.175, 0.82, 0.285, 0.885)` 裁切左下角活躍度數字下半部導致漏辨識的問題（調整為 `(0.17, 0.85, 0.285, 0.935)`），並在領取首列前先切換至「活躍度」分頁 `(0.17, 0.12)` 及透過 `_row1_is_proceed()` 結合 `boss_proceed` 範本與「前往」OCR 防止誤點。
+
 ## v1.1.56 (2026-12-06)
 
 - 修復由 **自訂任務流 (`CustomFlowTask`)**、多帳號/每日/日常一條龍等父任務巢狀啟動戰鬥（如 `NightmareNestTask.combat_once()`）時，怪物清除後仍持續揮空無法脫戰的問題：`TaskExecutor.sleep()` 僅會呼叫外層 `current_task`（其 `_in_combat` 為 `False`）的 `sleep_check()`，導致內層子任務睡眠期間完全不會檢查戰鬥狀態；現透過 `delegate_sleep_check`（接入 `BaseWWTask`、`BaseCombatTask.combat_once`、`CustomFlowTask._run_with_shared_info` 與 `MultiAccountDailyTask.run_task_by_class`）將 `sleep_check()` 與檢查間隔代理至當前執行中的子任務。

@@ -103,7 +103,7 @@ class DailyTask(EchoBoxMixin, WWOneTimeTask, BaseCombatTask):
                              'Cultivation Resource Farm task settings (Simplified Chinese, 16:9).',
             'Material Selection': 'Resonator EXP / Weapon EXP / Shell Credit',
             'Farm Nightmare Nest for Daily Echo': 'Farm 1 Echo from Nightmare Nest to complete Daily Task when needed.',
-            USE_ECHO_BOX_FOR_DAILY: 'When needed, use an Echo box from the Bag to obtain an Echo and complete daily activities.',
+            USE_ECHO_BOX_FOR_DAILY: 'When needed (180 Waveplate task completed but activity still below 100), use an Echo box from the Bag to obtain an Echo and complete daily activities.',
             ADDITIONAL_TASKS: 'Nightmare Nest runs after stamina farming. If Tacet Suppression yielded rewards, '
                               'daily rewards are claimed before Nightmare Nest.',
         }
@@ -278,17 +278,20 @@ class DailyTask(EchoBoxMixin, WWOneTimeTask, BaseCombatTask):
         self.log_info(self.tr('Daily Task Completed'), notify=True)
 
     def complete_daily_with_echo_box(self):
-        """原日常领取完成后检查积分，必要时使用一个箱子，成功后复用原领取方法。
+        """原日常领取完成后检查积分，仅在 180 活跃度任务已完成且仍不足 100 时使用声骸箱。
 
-        不改变梦魇或体力流程；积分读不清、无箱子或开箱失败时继续后续日常。
+        不改变梦魇或体力流程；180 任务未完成、积分读不清、无箱子或开箱失败时继续后续日常。
         """
         completed = False
         try:
             self._echo_box_step(self.tr('Checking daily activity after claiming rewards'))
-            self.open_daily()
+            self.openF2Book('gray_book_quest')
+            self.click(0.17, 0.12, after_sleep=1)
             points = self._wait_for_daily_points()
             if points is None:
                 self.log_info(self.tr('Could not read daily activity. No Echo box was used.'))
+            elif points < 100 and not self._is_180_stamina_task_completed(points=points):
+                self.log_info(self.tr('180 Waveplate daily task is not completed yet. No Echo box was used.'))
             elif points < 100:
                 self.ensure_main()
                 if self.use_one_echo_box():
@@ -315,6 +318,38 @@ class DailyTask(EchoBoxMixin, WWOneTimeTask, BaseCombatTask):
             self.screenshot('DailyEcho_return_failed')
         return completed
 
+    def _read_180_stamina_progress(self):
+        """在当前活跃度列表中读取 X/180 进度值；未找到返回 None。"""
+        boxes = self.ocr(0.1, 0.1, 0.5, 0.78, match=re.compile(r'^(\d+)\s*/\s*180$'))
+        if not boxes:
+            return None
+        match = re.search(r'(\d+)\s*/\s*180', boxes[0].name)
+        return int(match.group(1)) if match else None
+
+    def _is_180_stamina_task_completed(self, points=None):
+        """判断「累计消耗180点结晶波片」任务是否已完成。
+
+        只有在 180 体力任务已完成（180/180）时才允许用声骸箱补充活跃度；
+        未完成（如 120/180）或无法确认完成状态时返回 False。
+        """
+        if points is not None and points < 60:
+            return False
+        progress = self._read_180_stamina_progress()
+        if progress is None:
+            self.click(0.974, 0.6, after_sleep=1)
+            progress = self._read_180_stamina_progress()
+        if progress is None:
+            self.click(0.974, 0.74, after_sleep=1)
+            progress = self._read_180_stamina_progress()
+        return progress is not None and progress >= 180
+
+    def _row1_is_proceed(self):
+        """检查活跃度首行右侧按钮是否为「前往」（避免模板漏检时误点跳转）。"""
+        row1_box = self.box_of_screen(0.803, 0.189, 0.960, 0.312)
+        if self.find_one('boss_proceed', box=row1_box):
+            return True
+        return bool(self.ocr(0.803, 0.189, 0.960, 0.312, match=re.compile(r'前往|Proceed', re.IGNORECASE)))
+
     def claim_activity_points(self):
         """领取每日面板上已完成任务的活跃度点数，使活跃度数值到账。
 
@@ -324,7 +359,8 @@ class DailyTask(EchoBoxMixin, WWOneTimeTask, BaseCombatTask):
         """
         try:
             self.openF2Book('gray_book_quest')
-            if not self.find_one('boss_proceed', box=self.box_of_screen(0.803, 0.189, 0.960, 0.312)):
+            self.click(0.17, 0.12, after_sleep=1)
+            if not self._row1_is_proceed():
                 self.log_info(self.tr('no_boss_proceed, click claim activity points'))
                 self.click(0.885, 0.250, after_sleep=2)
                 return True
@@ -335,11 +371,11 @@ class DailyTask(EchoBoxMixin, WWOneTimeTask, BaseCombatTask):
         return False
 
     def claim_daily_with_echo_box_topup(self, use_echo_box=False):
-        """领取活跃度奖励；开关开启且活跃度不足时先用声骸箱补齐再领取。
+        """领取活跃度奖励；仅在 180 体力任务已完成且仍不足 100 时用声骸箱补齐再领取。
 
-        供日常一条龙的领取步骤调用。先领取已完成任务的任务活跃度，再判断数值，
-        避免把「已完成但未领取」的活跃度误判为不足。开箱完成任务后再次领取活跃度
-        并重新判断。读取失败、无箱子或开箱异常都会降级为原样的领取动作。
+        供日常一条龙与自定义任务流的领取步骤调用。先领取已完成任务的任务活跃度，再判断数值，
+        避免把「已完成但未领取」的活跃度误判为不足；同时确认 180 体力任务已完成（180/180）。
+        开箱完成任务后再次领取活跃度并重新判断。读取失败、无箱子或开箱异常都会降级为原样的领取动作。
         """
         if not use_echo_box:
             self.claim_daily()
@@ -352,17 +388,22 @@ class DailyTask(EchoBoxMixin, WWOneTimeTask, BaseCombatTask):
             if points is None:
                 self.log_info(self.tr('Could not read daily activity. Claiming rewards without an Echo box.'))
             elif points < 100:
-                self.ensure_main()
-                if self.use_one_echo_box():
-                    used = True
+                if not self._is_180_stamina_task_completed(points=points):
+                    self.log_info(self.tr(
+                        '180 Waveplate daily task is not completed yet. Claiming rewards without an Echo box.'
+                    ))
+                else:
                     self.ensure_main()
-                    self.log_info(self.tr('Claiming activity from the Echo box task before checking again'))
-                    self.claim_activity_points()
-                    points = self._wait_for_daily_points()
-                    if points is not None and points >= 100:
-                        self.log_info(self.tr('Daily activity is full after using one Echo box'))
-                    else:
-                        self.log_info(self.tr('Daily activity is still below 100 after using one Echo box'))
+                    if self.use_one_echo_box():
+                        used = True
+                        self.ensure_main()
+                        self.log_info(self.tr('Claiming activity from the Echo box task before checking again'))
+                        self.claim_activity_points()
+                        points = self._wait_for_daily_points()
+                        if points is not None and points >= 100:
+                            self.log_info(self.tr('Daily activity is full after using one Echo box'))
+                        else:
+                            self.log_info(self.tr('Daily activity is still below 100 after using one Echo box'))
         except TaskDisabledException:
             raise
         except Exception as error:
@@ -500,7 +541,7 @@ class DailyTask(EchoBoxMixin, WWOneTimeTask, BaseCombatTask):
 
     def _read_daily_points(self):
         """只读取活跃度数字，不包含下方标题与里程碑；识别失败返回 None。"""
-        boxes = self.ocr(0.175, 0.82, 0.285, 0.885,
+        boxes = self.ocr(0.17, 0.85, 0.285, 0.935,
                          match=re.compile(r'^\s*[0-9]{1,3}\s*$'), threshold=0.8)
         if len(boxes) == 1 and re.fullmatch(r'\s*[0-9]{1,3}\s*', boxes[0].name):
             return int(boxes[0].name.strip())
@@ -526,7 +567,8 @@ class DailyTask(EchoBoxMixin, WWOneTimeTask, BaseCombatTask):
     def claim_daily(self):
         self.info_set('current task', 'claim daily')
         self.openF2Book('gray_book_quest')
-        if not self.find_one('boss_proceed', box=self.box_of_screen(0.803, 0.189, 0.960, 0.312)):
+        self.click(0.17, 0.12, after_sleep=1)
+        if not self._row1_is_proceed():
             self.log_info(self.tr('no_boss_proceed, click claim'))
             # Click [Guidebook] in [Terminal] interface
             self.click(0.885, 0.250, after_sleep=2)
