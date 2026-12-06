@@ -2,6 +2,11 @@
 
 履歴はv3.0.0から掲載しています。
 
+## v1.1.60 (2026-12-06)
+
+- `RoutinePlans.describe_params()` および `FlowSteps.describe_params()` の選択肢表示ラベルを中国語表記にローカライズしました（`OPTION_DISPLAY_LABELS` / `format_option_value` により `Tacet Discord Nest` → `残像聚落`、`Nightmare Purification` → `梦魇拔除`、`Shell Credit` / `Resonator EXP` / `Weapon EXP`、`Walk` / `Yolo` / `Run in Circle` 等を変換。保存済み JSON 値は後方互換を維持し、`exit_app` 説明文の `Exit After Task` も置換）。
+- `i18n/zh_CN/LC_MESSAGES/ok.po` に不足していた `CharacterCodeTab` の簡体字中国語翻訳 15 件を追加し、`ok.mo` を再コンパイルしました。
+
 ## v1.1.59 (2026-12-06)
 
 - 戦闘中に敵 HP バーが見えているにもかかわらずロックオンが一時的に外れた際、`CombatCheck.target_enemy()` が最大 5〜30 秒キャラクターを棒立ちさせていた問題を修正しました：`UNLOCKED_HEALTH_RETARGET_BURST`（`1.2s`）の試行後は攻撃・移動を即時再開し、`UNLOCKED_HEALTH_RETARGET_COOLDOWN`（`2.5s`）中は非ブロッキングで再ロックします（誤検出による無限戦闘を防ぐため連続未ロック 30 秒の上限は維持し、`check_health=False` 待機中に新ウェーブの HP バーが出現した場合も早期復帰します）。

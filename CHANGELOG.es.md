@@ -2,6 +2,11 @@
 
 El historial comienza en v3.0.0.
 
+## v1.1.60 (2026-12-06)
+
+- Se localizan las etiquetas de opciones en `RoutinePlans.describe_params()` y `FlowSteps.describe_params()` (`OPTION_DISPLAY_LABELS` / `format_option_value`: `Tacet Discord Nest` → `残像聚落`, `Nightmare Purification` → `梦魇拔除`, `Shell Credit` / `Resonator EXP` / `Weapon EXP`, `Walk` / `Yolo` / `Run in Circle`, etc.) manteniendo compatibilidad total con los JSON guardados, formateando listas limpiamente y reemplazando `Exit After Task` en la descripción de `exit_app`.
+- Se añaden las 15 traducciones `zh_CN` faltantes de `CharacterCodeTab` en `i18n/zh_CN/LC_MESSAGES/ok.po` y se recompila `ok.mo`.
+
 ## v1.1.59 (2026-12-06)
 
 - Se corrigen los bloqueos inmóviles de 5–30 s en combate cuando `CombatCheck.target_enemy()` no logra fijar objetivo pese a verse la barra de vida enemiga: tras `UNLOCKED_HEALTH_RETARGET_BURST` (`1.2s`), se reanuda el combate sin fijado con un enfriamiento de `2.5s` (`UNLOCKED_HEALTH_RETARGET_COOLDOWN`), manteniendo el límite total de 30 s sin fijar para evitar combates infinitos por falsos positivos y detectando también barras de vida de nuevas oleadas durante esperas con `check_health=False`.

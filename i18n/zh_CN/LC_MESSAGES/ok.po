@@ -2712,3 +2712,48 @@ msgstr "删除这支队伍未生效的存档"
 
 msgid "Pull this team's builds from the offline workshop into saved variants"
 msgstr "从离线工坊把这支队伍的配置拉取为存档"
+
+msgid "Action"
+msgstr "操作"
+
+msgid "{count} configurations"
+msgstr "共 {count} 个配置"
+
+msgid "Configuration Details"
+msgstr "配置详情"
+
+msgid "Current team reloaded."
+msgstr "已重新加载当前队伍。"
+
+msgid "Deleted {count} saved variant(s)."
+msgstr "已删除 {count} 个已保存方案。"
+
+msgid "Archive is for a different team"
+msgstr "压缩包属于其他队伍"
+
+msgid "No workshop codes for this team."
+msgstr "工坊中暂无该队伍的配置。"
+
+msgid "Saved variants"
+msgstr "已保存方案"
+
+msgid "Workshop has {total} build(s) for this team: {added} saved, {existing} already saved."
+msgstr "工坊共有 {total} 个该队伍方案：新保存 {added} 个，已存在 {existing} 个。"
+
+msgid "Failed: {names}"
+msgstr "失败：{names}"
+
+msgid "Pick one from the saved-code dropdown to switch."
+msgstr "请从已保存方案下拉框中选择切换。"
+
+msgid "Workshop refresh failed: {error}"
+msgstr "工坊刷新失败：{error}"
+
+msgid "Workshop updated: {count} configurations."
+msgstr "工坊已更新：共 {count} 个配置。"
+
+msgid "Team imported as saved variant {variant}."
+msgstr "队伍已导入并保存为方案 {variant}。"
+
+msgid "The previous code was kept in the variants."
+msgstr "原代码已保留在已保存方案中。"

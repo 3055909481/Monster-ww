@@ -2,6 +2,11 @@
 
 版本历史从v3.0.0开始。
 
+## v1.1.60 (2026-12-06)
+
+- 中文化 `RoutinePlans.describe_params()` 与 `FlowSteps.describe_params()` 中的选项展示文案（新增 `OPTION_DISPLAY_LABELS` 与 `format_option_value()`：`Tacet Discord Nest` → `残像聚落`、`Nightmare Purification` → `梦魇拔除`、`Shell Credit` / `Resonator EXP` / `Weapon EXP` → `贝币` / `共鸣者经验` / `武器经验`、`Walk` / `Yolo` / `Run in Circle` → `后退再前进` / `Yolo模型` / `转圈奔跑` 等），同时保持底层存储配置键/值完全向后兼容，并将 `exit_app` 说明中的 `Exit After Task` 替换为「任务完成后退出」。
+- 补齐 `CharacterCodeTab`（角色代码页）在 `i18n/zh_CN/LC_MESSAGES/ok.po` 中缺失的 15 条简体中文翻译并重新编译 `ok.mo`。
+
 ## v1.1.59 (2026-12-06)
 
 - 修复战斗中 `CombatCheck.target_enemy()` 导致角色原地站桩 5~30 秒的问题：当屏幕上敌人血条仍可见但中键短时锁不到目标（距离稍远、击退、波次刷新或重击按住）时，最多原地尝试重锁 `1.2s`（`UNLOCKED_HEALTH_RETARGET_BURST`）即放行恢复攻击与位移，并在 `2.5s` 冷却期（`UNLOCKED_HEALTH_RETARGET_COOLDOWN`）内避免重复阻塞；同时保留 30 秒连续未锁总预算以防止红色特效误检导致不脱战，且在 `check_health=False` 重锁期间发现新刷怪物血条也会提前恢复战斗。
