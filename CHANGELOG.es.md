@@ -2,6 +2,12 @@
 
 El historial comienza en v3.0.0.
 
+## v1.1.56 (2026-12-06)
+
+- Se corrige el bloqueo por el cual un combate anidado desde tareas padre como `CustomFlowTask`, `MultiAccountDailyTask`, `DailyTask` o `RoutineTask` (`NightmareNestTask.combat_once()`, etc.) nunca terminaba tras derrotar a los enemigos: `TaskExecutor.sleep()` solo llamaba a `sleep_check()` en la tarea externa (`_in_combat=False`), omitiendo la comprobación de combate de la subtarea activa. Se añade `delegate_sleep_check` en `BaseWWTask`, `BaseCombatTask.combat_once`, `CustomFlowTask._run_with_shared_info` y `MultiAccountDailyTask.run_task_by_class` para reenviar tanto `sleep_check()` como `sleep_check_interval`.
+- Se corrige `BaseChar._record_liberation_failure()` para evitar que `check_combat()` (> `0.6s`) reinicie el temporizador de `8.0s`: ahora `_lib_fail_last` se actualiza tras `check_combat()` con tolerancia de `2.0s` (`LIBERATION_FAIL_GAP_RESET`), y `AutoCombatTask.run_auto_combat()` captura `StuckCharTurnException` para cambiar de personaje igual que `BaseCombatTask.combat_once()`.
+- Se añade `time_out=5` explícito a la espera `con_both` de `Linnai.py` dentro de `workshop_bundle/codes/Aemeath_Lynae_Mornye_楽山_3.2.0-mon1.zip` (actualizando `workshop_bundle/teams.json`) para evitar esperas por defecto de 10 segundos.
+
 ## v1.1.55 (2026-12-05)
 
 - Se corrige el fallo por el que la interfaz mostraba inglés por defecto y etiquetas sin traducir: se incluyen catálogos Qt `.qm` válidos en `i18n/qt/`, se añade `src/ui_i18n_patch.py` para establecer `zh_CN` como idioma predeterminado cuando no hay configuración previa y cargar los `.qm` desde disco evitando los offsets corruptos de `:/i18n`, se delega `CharacterCodeTab.tr()` en `translate_ui()` y se actualizan y compilan los 5 catálogos `ok.po`/`ok.mo`.

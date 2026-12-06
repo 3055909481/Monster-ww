@@ -32,8 +32,11 @@ class TestWorkshopBundle(unittest.TestCase):
         self.assertIn('self.last_heavy = time.time()', mornye_code)
         self.assertIn('time_out=5', mornye_code)
         self.assertNotIn('self,self.click_echo()', mornye_code)
+        linnai_code = info['codes']['Linnai']
+        self.assertIn('lambda: self.con_both(self), post_action=self.click, time_out=5', linnai_code)
         with zipfile.ZipFile(archive_path) as zf:
             self.assertIn('Mornye.py', zf.namelist())
+            self.assertIn('Linnai.py', zf.namelist())
 
 
 if __name__ == '__main__':

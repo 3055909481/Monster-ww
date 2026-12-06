@@ -21,6 +21,7 @@ from Mon.task.exceptions import WaitFailedException
 from src.task.BaseCombatTask import BaseCombatTask
 from src.task.BaseWWTask import (
     LOGIN_TEXTS, LOGIN_UPDATE_RESTART_RETRIES, LoginRestartedException,
+    delegate_sleep_check,
 )
 from src.task.DomainTask import DomainNotFoundException
 from src.task.MouseResetTask import MouseResetTask
@@ -1174,7 +1175,8 @@ class CustomFlowTask(WWOneTimeTask, BaseCombatTask):
         old_info = getattr(task, 'info', None)
         task.info = self.info
         try:
-            return runner()
+            with delegate_sleep_check(self, task):
+                return runner()
         finally:
             task.info = old_info
 

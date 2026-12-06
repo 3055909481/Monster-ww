@@ -93,6 +93,28 @@ _SOLO_OR_TEAM_BTN_RE = re.compile(
 )
 
 
+@contextmanager
+def delegate_sleep_check(parent, child):
+    """在嵌套子任务期间将执行器 sleep_check 与检测间隔代理到活动子任务。"""
+    if parent is None or child is None or parent is child:
+        yield
+        return
+    stack = parent.__dict__.setdefault('_sleep_check_stack', [])
+    prev_interval = getattr(parent, 'sleep_check_interval', -1)
+    child_interval = getattr(child, 'sleep_check_interval', -1)
+    stack.append(child)
+    if child_interval >= 0 and (prev_interval < 0 or child_interval < prev_interval):
+        parent.sleep_check_interval = child_interval
+    try:
+        yield
+    finally:
+        if stack and stack[-1] is child:
+            stack.pop()
+        elif child in stack:
+            stack.remove(child)
+        parent.sleep_check_interval = prev_interval
+
+
 class BaseWWTask(BaseTask):
     map_zoomed = False
 
@@ -113,6 +135,8 @@ class BaseWWTask(BaseTask):
         self._resource_verify_last_check = 0
         self._diag_last_log_time = 0
         self._diag_last_shot_time = 0
+        self._sleep_check_stack = []
+        self._delegating_sleep_check = False
 
     # ------------------------------------------------------------ 诊断辅助
     def _diag_log(self, message):
@@ -1318,6 +1342,30 @@ class BaseWWTask(BaseTask):
             if 0 < time.time() - self.next_monthly_card_start < 120:
                 return True
         return False
+
+    def _run_delegated_sleep_check(self):
+        stack = getattr(self, '_sleep_check_stack', None)
+        if not stack or getattr(self, '_delegating_sleep_check', False):
+            return False
+        target = stack[-1]
+        if target is None or target is self:
+            return False
+        if getattr(target, 'in_sleep_check', False):
+            return True
+        self._delegating_sleep_check = True
+        try:
+            target.sleep_check()
+        finally:
+            self._delegating_sleep_check = False
+        return True
+
+    def sleep_check(self):
+        self._run_delegated_sleep_check()
+
+    def run_task_by_class(self, cls):
+        task = self.get_task_by_class(cls)
+        with delegate_sleep_check(self, task):
+            return super().run_task_by_class(cls)
 
     def sleep(self, timeout):
         return super().sleep(timeout - self.check_for_monthly_card())

@@ -9,6 +9,7 @@ import win32process
 from Mon import Box
 from Mon.task.exceptions import WaitFailedException, TaskDisabledException
 from src.task.DailyTask import DailyTask
+from src.task.BaseWWTask import delegate_sleep_check
 from src.task.WWOneTimeTask import WWOneTimeTask
 from src.task.BaseCombatTask import BaseCombatTask
 from src.task.BaseWWTask import LOGIN_TEXTS
@@ -131,7 +132,8 @@ class MultiAccountDailyTask(WWOneTimeTask, BaseCombatTask):
         old_info = task.info
         task.info = self.info
         try:
-            task.run()
+            with delegate_sleep_check(self, task):
+                task.run()
         except TaskDisabledException:
             raise  # 正常停止, 不记错误、不截图
         except Exception as error:

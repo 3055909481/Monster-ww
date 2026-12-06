@@ -13,7 +13,7 @@ from src.char import BaseChar
 from src.char.BaseChar import StuckCharTurnException, SwitchPriority, dot_color  # noqa
 from src.char.CharFactory import get_char_by_pos
 from src.combat.CombatCheck import CombatCheck
-from src.task.BaseWWTask import isolate_white_text_to_black, binarize_for_matching
+from src.task.BaseWWTask import isolate_white_text_to_black, binarize_for_matching, delegate_sleep_check
 
 logger = Logger.get_logger(__name__)
 cd_regex = re.compile(r'\d{1,2}\.\d')
@@ -659,16 +659,19 @@ class BaseCombatTask(CombatCheck):
             self.load_chars()
             self.switch_healer()
         self.info['Combat Count'] = self.info.get('Combat Count', 0) + 1
+        executor = getattr(self, 'executor', None)
+        parent_task = getattr(executor, 'current_task', None) if executor is not None else None
         try:
-            while self.in_combat():
-                logger.debug(f'combat_once loop {self.chars}')
-                try:
-                    self.get_current_char().perform()
-                except StuckCharTurnException as e:
-                    logger.warning(f'combat_once aborting stuck char turn: {e}')
-                    current = self.get_current_char(raise_exception=False)
-                    if current is not None:
-                        current.switch_next_char()
+            with delegate_sleep_check(parent_task, self):
+                while self.in_combat():
+                    logger.debug(f'combat_once loop {self.chars}')
+                    try:
+                        self.get_current_char().perform()
+                    except StuckCharTurnException as e:
+                        logger.warning(f'combat_once aborting stuck char turn: {e}')
+                        current = self.get_current_char(raise_exception=False)
+                        if current is not None:
+                            current.switch_next_char()
             revive_popup = 'revive_confirm_hcenter_vcenter'
             if self.find_one(revive_popup, threshold=0.8) and not self.in_team()[0]:
                 self.next_frame()
@@ -1129,6 +1132,8 @@ class BaseCombatTask(CombatCheck):
             timeout (float): 休眠的秒数。
             check_combat (bool, optional): 是否在休眠前检查战斗状态。默认为 True。
         """
+        if self._run_delegated_sleep_check():
+            return
         if self.skip_combat_check:
             return
         # self.log_debug(f'sleep_check {self._in_combat}')

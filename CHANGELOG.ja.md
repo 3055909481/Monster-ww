@@ -2,6 +2,12 @@
 
 履歴はv3.0.0から掲載しています。
 
+## v1.1.56 (2026-12-06)
+
+- `CustomFlowTask`・`MultiAccountDailyTask`・`DailyTask`・`RoutineTask` などの親タスクからネスト起動した戦闘（`NightmareNestTask.combat_once()` 等）で敵撃破後も素振りが止まらず戦闘終了しない不具合を修正しました：`TaskExecutor.sleep()` は外側の `current_task`（自身の `_in_combat` が `False`）の `sleep_check()` のみ呼ぶため子タスクの脱戦判定が動いていませんでした。`delegate_sleep_check` を追加し、`BaseWWTask`・`BaseCombatTask.combat_once`・`CustomFlowTask._run_with_shared_info`・`MultiAccountDailyTask.run_task_by_class` 経由で実行中の子タスクへ `sleep_check()` と間隔を委譲します。
+- `BaseChar._record_liberation_failure()` 内で `check_combat()` の再ターゲットが `0.6s` を超えると `8.0s` 強制中断タイマーが誤リセットされる不具合を修正しました：`check_combat()` 完了後に `_lib_fail_last` を記録して許容間隔を `2.0s`（`LIBERATION_FAIL_GAP_RESET`）へ拡大し、`AutoCombatTask.run_auto_combat()` でも `StuckCharTurnException` を捕捉してキャラ交代するよう統一しました。
+- 同梱ワークショップアーカイブ `workshop_bundle/codes/Aemeath_Lynae_Mornye_楽山_3.2.0-mon1.zip` 内 `Linnai.py` の `con_both` 待機に明示的な `time_out=5` を追加し（`workshop_bundle/teams.json` 更新済み）、既定 10 秒タイムアウトによる停滞を解消しました。
+
 ## v1.1.55 (2026-12-05)
 
 - UI が既定で英語表示になる問題と未翻訳ラベルを修正しました：`i18n/qt/` に有効な `.qm` カタログを同梱し `src/ui_i18n_patch.py` で未設定時の既定言語を `zh_CN` に設定するとともに破損した `:/i18n` リソースを回避してディスク上の `.qm` を読み込むようにし、`CharacterCodeTab.tr()` を `translate_ui()` 経由へ統一して全 5 言語の `ok.po`/`ok.mo` を更新・コンパイルしました。

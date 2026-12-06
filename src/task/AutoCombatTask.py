@@ -3,7 +3,9 @@ import time
 from Mon import TriggerTask, Logger, TaskDisabledException
 from src.char.CharFactory import char_names
 from src.scene.WWScene import WWScene
-from src.task.BaseCombatTask import BaseCombatTask, NotInCombatException, CharDeadException
+from src.task.BaseCombatTask import (
+    BaseCombatTask, NotInCombatException, CharDeadException, StuckCharTurnException,
+)
 from src.task.task_icons import task_icon
 
 logger = Logger.get_logger(__name__)
@@ -173,6 +175,11 @@ class AutoCombatTask(BaseCombatTask, TriggerTask):
                     # 那会变成一次额外的战斗操作。
                     ret = False
                     break
+            except StuckCharTurnException as e:
+                logger.warning(f'auto_combat aborting stuck char turn: {e}')
+                current = self.get_current_char(raise_exception=False)
+                if current is not None:
+                    current.switch_next_char()
             except CharDeadException:
                 self.log_error(self.tr('Characters dead'), notify=True)
                 ret = False

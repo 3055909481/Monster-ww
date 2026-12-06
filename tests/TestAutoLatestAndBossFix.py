@@ -600,6 +600,135 @@ class TestAutoLatestAndBossFix(unittest.TestCase):
         combat.combat_once(wait_combat_time=0, raise_if_not_found=False)
         self.assertTrue(switched['ok'])
 
+    def test_liberation_fail_streak_survives_slow_check_combat(self):
+        clock = {'t': 100.0}
+
+        def slow_check_combat():
+            clock['t'] += 0.9
+
+        fake_task = SimpleNamespace(
+            use_liberation=True,
+            in_liberation=False,
+            has_cd=lambda name: False,
+            send_key=lambda *a, **kw: None,
+            wait_until=lambda *a, **kw: False,
+            next_frame=lambda: None,
+            get_liberation_key=lambda: 'r',
+            check_combat=slow_check_combat,
+        )
+        char = BaseChar(fake_task, 0, char_name='Aemeath')
+
+        with patch('src.char.BaseChar.time.monotonic', side_effect=lambda: clock['t']):
+            char._record_liberation_failure()
+            self.assertEqual(char._lib_fail_streak_start, 100.0)
+            clock['t'] = 102.0  # check_combat runs and advances clock by 0.9s -> 102.9
+            char._record_liberation_failure()
+            self.assertEqual(char._lib_fail_streak_start, 100.0)
+            self.assertAlmostEqual(char._lib_fail_last, 102.9)
+            # Next call arrives 0.2s later (103.1): must NOT reset streak!
+            clock['t'] = 103.1
+            char._record_liberation_failure()  # advances clock by 0.9s -> 104.0
+            self.assertEqual(char._lib_fail_streak_start, 100.0)
+            self.assertAlmostEqual(char._lib_fail_last, 104.0)
+            clock['t'] = 105.5
+            char._record_liberation_failure()  # -> 106.4
+            clock['t'] = 107.5  # gap 1.1s <= 2.0s; slow check_combat pushes past 108.0 -> aborts turn
+            with self.assertRaises(StuckCharTurnException):
+                char._record_liberation_failure()
+
+    def test_auto_combat_catches_stuck_char_turn_and_switches_char(self):
+        from src.task.AutoCombatTask import AutoCombatTask
+
+        task = AutoCombatTask.__new__(AutoCombatTask)
+        task.config = {'Use Liberation': True}
+        task.scene = SimpleNamespace(in_team=lambda *a, **kw: True)
+        task.in_team_and_world = lambda: True
+        task.in_world = lambda: True
+        task.warm_up_char_features = Mock()
+        task.switch_healer = Mock()
+        task.combat_end = Mock()
+        task.reset_auto_combat = Mock()
+        task.NO_PROGRESS_SECONDS = 20.0
+
+        switched = {'ok': False}
+        turns = {'n': 0}
+
+        def perform():
+            turns['n'] += 1
+            if turns['n'] == 1:
+                raise StuckCharTurnException('stuck')
+
+        cur_char = SimpleNamespace(
+            perform=perform,
+            switch_next_char=lambda: switched.__setitem__('ok', True),
+            last_liberation=0,
+            last_res=0,
+            last_echo=0,
+            is_current_char=True,
+        )
+        task.get_current_char = lambda **kw: cur_char
+        task.in_combat = Mock(side_effect=[True, True, False])
+        self.assertTrue(task.run_auto_combat())
+        self.assertTrue(switched['ok'])
+        self.assertEqual(turns['n'], 2)
+        task.combat_end.assert_called_once()
+        task.reset_auto_combat.assert_not_called()
+
+    def test_nested_task_sleep_check_delegation_and_combat_once(self):
+        from src.task.BaseCombatTask import NotInCombatException
+        from src.task.BaseWWTask import delegate_sleep_check
+
+        parent = BaseCombatTask.__new__(BaseCombatTask)
+        parent._sleep_check_stack = []
+        parent._delegating_sleep_check = False
+        parent.sleep_check_interval = -1
+        parent._in_combat = False
+        parent.skip_combat_check = False
+
+        child = BaseCombatTask.__new__(BaseCombatTask)
+        child._sleep_check_stack = []
+        child._delegating_sleep_check = False
+        child.sleep_check_interval = 0.4
+        child._in_combat = True
+        child.skip_combat_check = False
+        child.in_sleep_check = False
+        child.next_frame = Mock()
+        child.switch_healer_enabled = lambda: False
+        child.wait_in_team_and_world = Mock()
+        child.combat_end = Mock()
+        child._revive_on_combat_exit = Mock()
+        child.in_team = lambda: (True, 0, 1)
+        child.find_one = lambda *a, **kw: None
+        child.info = {}
+        child._executor = SimpleNamespace(current_task=parent)
+
+        # Simulated perform() triggers parent.sleep_check() (as TaskExecutor.sleep does).
+        # Even though parent._in_combat is False, child's sleep_check runs, sees no combat,
+        # and raises NotInCombatException out of perform() to end combat_once cleanly.
+        child.in_combat = Mock(side_effect=[True, False])
+        child.raise_not_in_combat = Mock(side_effect=NotInCombatException('sleep check not in combat'))
+
+        def perform():
+            self.assertEqual(parent.sleep_check_interval, 0.4)
+            parent.sleep_check()
+
+        cur_char = SimpleNamespace(perform=perform)
+        child.chars = [cur_char]
+        child.get_current_char = lambda **kw: cur_char
+
+        child.combat_once(wait_combat_time=0, raise_if_not_found=False)
+        child.raise_not_in_combat.assert_called_once_with('sleep check not in combat')
+        child.combat_end.assert_called_once()
+        self.assertEqual(parent.sleep_check_interval, -1)
+        self.assertEqual(parent._sleep_check_stack, [])
+
+        # Re-entrancy guard when child.in_sleep_check is True.
+        child.sleep_check = Mock()
+        child.in_sleep_check = True
+        with delegate_sleep_check(parent, child):
+            parent.sleep_check()
+        child.sleep_check.assert_not_called()
+
 
 if __name__ == '__main__':
     unittest.main()
