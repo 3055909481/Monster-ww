@@ -65,9 +65,11 @@ class TestScheduleDialogVisibility(unittest.TestCase):
         dlg = self._dialog([FakeTask('噩梦巢穴任务', 'NightmareNestTask')])
         self._sync(dlg, 0)
         self.assertTrue(dlg.schedule_plan_combo.isHidden())
-        # 账号/服务器对所有任务生效，不能隐藏
+        # 账号/服务器/错过补跑对所有任务生效，不能隐藏
         self.assertFalse(dlg.schedule_account_combo.isHidden())
         self.assertFalse(dlg.schedule_server_combo.isHidden())
+        self.assertFalse(dlg.schedule_missed_check.isHidden())
+        self.assertFalse(dlg.schedule_missed_check.isChecked())
 
     def test_extras_shown_for_routine_task(self):
         dlg = self._dialog([FakeTask('日常一条龙', 'RoutineTask')])
@@ -75,6 +77,8 @@ class TestScheduleDialogVisibility(unittest.TestCase):
         self.assertFalse(dlg.schedule_plan_combo.isHidden())
         self.assertFalse(dlg.schedule_account_combo.isHidden())
         self.assertFalse(dlg.schedule_server_combo.isHidden())
+        self.assertFalse(dlg.schedule_missed_check.isHidden())
+        self.assertFalse(dlg.schedule_missed_check.isChecked())
 
     def test_switching_task_resets_only_plan(self):
         dlg = self._dialog([

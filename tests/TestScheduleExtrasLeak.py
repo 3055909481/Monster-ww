@@ -11,7 +11,11 @@ from src import schedule_patch as sp
 
 class ManagerStub:
     def _generate_task_xml(self, *args, **kwargs):
-        return '<Arguments>main.py -t src.task.CustomFlowTask.CustomFlowTask -e</Arguments>'
+        return (
+            '<Task><Settings><StartWhenAvailable>true</StartWhenAvailable></Settings>'
+            '<Actions><Exec><Arguments>main.py -t src.task.CustomFlowTask.CustomFlowTask -e</Arguments>'
+            '</Exec></Actions></Task>'
+        )
 
 
 class TestScheduleExtrasLeak(unittest.TestCase):
@@ -23,11 +27,19 @@ class TestScheduleExtrasLeak(unittest.TestCase):
 
     def test_take_extras_clears_global_state(self):
         sp._LAST_EXTRAS.update({
-            'plan': '国际服清体力', 'account': 'user@example.com', 'server': '国际服'})
+            'plan': '国际服清体力',
+            'account': 'user@example.com',
+            'server': '国际服',
+            'start_when_available': True,
+        })
         extras = sp._take_extras()
         self.assertEqual(extras['plan'], '国际服清体力')
         self.assertEqual(extras['server'], '国际服')
-        self.assertEqual(sp._LAST_EXTRAS, {'plan': '', 'account': '', 'server': ''})
+        self.assertTrue(extras['start_when_available'])
+        self.assertEqual(
+            sp._LAST_EXTRAS,
+            {'plan': '', 'account': '', 'server': '', 'start_when_available': False},
+        )
 
     def test_generate_consumes_manager_extras_once(self):
         fake_ws = types.ModuleType('Mon.util.windows_schedule')
@@ -82,6 +94,44 @@ class TestScheduleExtrasLeak(unittest.TestCase):
         self.assertGreaterEqual(source.count('_reset_extras()'), 4)
         self.assertIn('_set_manager_extras(manager, _take_extras())', source)
         self.assertIn('_clear_manager_extras(self)', source)
+
+    def test_parse_and_apply_start_when_available(self):
+        self.assertTrue(sp.parse_start_when_available('<StartWhenAvailable>true</StartWhenAvailable>'))
+        self.assertFalse(sp.parse_start_when_available('<StartWhenAvailable>false</StartWhenAvailable>'))
+        self.assertFalse(sp.parse_start_when_available(''))
+        self.assertTrue(sp.parse_start_when_available('', default=True))
+
+        replaced = sp.apply_start_when_available(
+            '<Settings><StartWhenAvailable>true</StartWhenAvailable></Settings>', False
+        )
+        self.assertIn('<StartWhenAvailable>false</StartWhenAvailable>', replaced)
+
+        inserted = sp.apply_start_when_available('<Settings>\n  </Settings>', True)
+        self.assertIn('<StartWhenAvailable>true</StartWhenAvailable>', inserted)
+
+    def test_generate_sets_start_when_available_false_by_default_and_consumes_true(self):
+        fake_ws = types.ModuleType('Mon.util.windows_schedule')
+        fake_ws.WindowsScheduleManager = ManagerStub
+        fake_util = types.ModuleType('Mon.util')
+        fake_util.windows_schedule = fake_ws
+        with patch.dict(sys.modules, {
+                'Mon.util': fake_util,
+                'Mon.util.windows_schedule': fake_ws}):
+            sp._patch_create_task()
+
+        manager = ManagerStub()
+        # Even with no plan/account/server, default StartWhenAvailable must be false
+        default_xml = manager._generate_task_xml()
+        self.assertIn('<StartWhenAvailable>false</StartWhenAvailable>', default_xml)
+
+        manager._next_start_when_available = True
+        enabled_xml = manager._generate_task_xml()
+        self.assertIn('<StartWhenAvailable>true</StartWhenAvailable>', enabled_xml)
+        self.assertIsNone(manager._next_start_when_available)
+
+        # Next generation must revert to false
+        third_xml = manager._generate_task_xml()
+        self.assertIn('<StartWhenAvailable>false</StartWhenAvailable>', third_xml)
 
 
 if __name__ == '__main__':
