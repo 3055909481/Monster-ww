@@ -1232,18 +1232,18 @@ class FarmEchoTask(WWOneTimeTask, BaseCombatTask):
                 self.openF2Book('gray_book_boss')
                 current, back_up, _ = self._read_stamina_reliable()
                 if not self._can_afford_with_backup(current, back_up, _BOSS_CLAIM_COST):
+                    waited_ok = False
                     if (not stamina_waited and getattr(self, '_routine_wait_stamina', False)):
                         stamina_waited = True
                         gap = getattr(self, '_routine_stamina_gap', 10)
                         if self.wait_for_stamina_enough(_BOSS_CLAIM_COST, gap):
-                            current, back_up, _ = self._read_stamina_reliable()
-                            if self._can_afford_with_backup(current, back_up, _BOSS_CLAIM_COST):
-                                if requested_unlimited and getattr(self, '_routine_stamina_single_run', False):
-                                    effective_cap = min(3, runs + 1) if weekly else (runs + 1)
-                                continue
-                    self.log_info(self.tr('not enough stamina'), notify=True)
-                    self.back()
-                    return stamina_spent
+                            waited_ok = True
+                            if requested_unlimited and getattr(self, '_routine_stamina_single_run', False):
+                                effective_cap = min(3, runs + 1) if weekly else (runs + 1)
+                    if not waited_ok:
+                        self.log_info(self.tr('not enough stamina'), notify=True)
+                        self.back()
+                        return stamina_spent
 
                 try:
                     self.teleport_to_configured_boss_and_prepare()

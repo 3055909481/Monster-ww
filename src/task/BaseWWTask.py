@@ -653,17 +653,32 @@ class BaseWWTask(BaseTask):
             self._screenshot_stamina_error_throttled()
             return -1, -1, -1
         current = -1
-        back_up = 0
+        stamina_box = None
+        digit_boxes = []
         for box in boxes:
-            if match := stamina_re.search(box.name):
+            text = str(getattr(box, 'name', '') or '').strip()
+            if match := stamina_re.search(text):
                 current = int(match.group(1))
-            elif match := number_re.search(box.name):
-                back_up = int(match.group(1))
+                stamina_box = box
+            elif re.fullmatch(r'\d+', text):
+                digit_boxes.append((box, int(text)))
         if current < 0:
             # 仅读到零散数字（如延迟/FPS/备用结晶）而未读到「当前/240」时视为失败，
             # 绝不能退回 current=0 误判体力耗尽或触发 90 分钟空等。
             self._screenshot_stamina_error_throttled()
             return -1, -1, -1
+        back_up = 0
+        if digit_boxes:
+            sx = getattr(stamina_box, 'x', None)
+            if sx is not None:
+                left_boxes = [
+                    (b, val) for b, val in digit_boxes
+                    if getattr(b, 'x', None) is not None and b.x < sx
+                ]
+                if left_boxes:
+                    _, back_up = max(left_boxes, key=lambda item: item[0].x)
+            else:
+                back_up = digit_boxes[0][1]
         self.info_set('current_stamina', current)
         self.info_set('back_up_stamina', back_up)
         self._record_profile_stamina(current, back_up)
@@ -982,7 +997,12 @@ class BaseWWTask(BaseTask):
                     self.set_flow_detail(f'体力不足（{val}/{poll_target}），等待恢复后用备用结晶补齐...')
                 else:
                     self.set_flow_detail(f'体力不足（{val}/{need}），等待自然恢复中...')
-            return val >= poll_target
+            if val < poll_target:
+                return False
+            if val < need and poll_usable > 0:
+                val2, poll_backup2, _ = self._read_stamina_reliable()
+                return self._can_afford_with_backup(val2, poll_backup2, need)
+            return True
 
         result = self.wait_until(
             _stamina_ready,

@@ -94,6 +94,7 @@ class TacetTask(WWOneTimeTask, BaseCombatTask):
         recovery_retries = 0
         runs = 0
         stamina_waited = False
+        stamina_confirmed = False
         self.realm_entry_at_heal_point = False
         while True:
             self.sleep(1)
@@ -105,25 +106,27 @@ class TacetTask(WWOneTimeTask, BaseCombatTask):
             if open_entry is None and current == -1:
                 self.click_relative(0.04, 0.4, after_sleep=1)
                 current, back_up, _ = self.get_stamina()
-            if not self._can_afford_with_backup(current, back_up, self.stamina_once):
+            if stamina_confirmed:
+                stamina_confirmed = False
+            elif not self._can_afford_with_backup(current, back_up, self.stamina_once):
                 # Routine runs may wait once for natural recovery. An unlimited
                 # count is capped to one run after the wait so the task ends with
                 # stamina rather than burning it all again.
+                waited_ok = False
                 if (not stamina_waited and getattr(self, '_routine_wait_stamina', False)
                         and self.stamina_once):
                     stamina_waited = True
                     gap = getattr(self, '_routine_stamina_gap', 10)
                     if self.wait_for_stamina_enough(self.stamina_once, gap):
-                        current, back_up, _ = self.get_stamina()
-                        if self._can_afford_with_backup(current, back_up, self.stamina_once):
-                            if (must_use == 0 and not max_runs
-                                    and getattr(self, '_routine_stamina_single_run', False)):
-                                max_runs = 1
-                            continue
-                result = self.not_enough_stamina()
-                # Hook callers (CultivationTask) expect a spent-stamina count;
-                # default callers keep the historical None return.
-                return 0 if open_entry is not None else result
+                        waited_ok = True
+                        if (must_use == 0 and not max_runs
+                                and getattr(self, '_routine_stamina_single_run', False)):
+                            max_runs = 1
+                if not waited_ok:
+                    result = self.not_enough_stamina()
+                    # Hook callers (CultivationTask) expect a spent-stamina count;
+                    # default callers keep the historical None return.
+                    return 0 if open_entry is not None else result
 
             if enter_tacet is None:
                 self.open_boss_book('wuyin')
@@ -253,6 +256,7 @@ class TacetTask(WWOneTimeTask, BaseCombatTask):
                         if self.wait_for_stamina_enough(self.stamina_once, gap):
                             if not max_runs:
                                 max_runs = runs + 1  # 补刷一轮后由次数判断正常结束
+                            stamina_confirmed = True
                             break  # 回外层重新进本
                     return stamina_spent if return_spent else None
                 else:

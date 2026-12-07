@@ -6,6 +6,7 @@ from unittest.mock import Mock, patch
 
 from src.task.BaseWWTask import BaseWWTask
 from src.task.DomainTask import DomainTask
+from src.task.FarmEchoTask import FarmEchoTask
 from src.task.RoutineTask import (
     BACKUP_CRYSTAL_MAX_KEY, RoutineTask, STAMINA_GAP_KEY,
     USE_BACKUP_CRYSTAL_KEY, WAIT_STAMINA_KEY,
@@ -478,6 +479,237 @@ class TestBackupCrystalStamina(unittest.TestCase):
         self.assertEqual(len(confirms), 1)
         self.assertEqual(len(cancels), 1)
         task.click.assert_not_called()
+
+
+class TestGetStaminaBackupFiltering(unittest.TestCase):
+    """get_stamina 仅读取 current/240 左侧最邻近的纯数字框作为备用结晶，不被右侧/非纯数字噪点覆盖。"""
+
+    def _task_with_boxes(self, boxes):
+        task = BaseWWTask.__new__(BaseWWTask)
+        task.wait_ocr = Mock(return_value=boxes)
+        task._screenshot_stamina_error_throttled = Mock()
+        task.info_set = Mock()
+        task._record_profile_stamina = Mock()
+        return task
+
+    def test_right_side_stray_digit_does_not_overwrite_backup(self):
+        task = self._task_with_boxes([
+            SimpleNamespace(name='156', x=780),
+            SimpleNamespace(name='56/240', x=920),
+            SimpleNamespace(name='2', x=1050),
+        ])
+        self.assertEqual(task.get_stamina(), (56, 156, 212))
+
+    def test_non_pure_digit_left_box_is_ignored(self):
+        task = self._task_with_boxes([
+            SimpleNamespace(name='156', x=780),
+            SimpleNamespace(name='x2', x=840),
+            SimpleNamespace(name='56/240', x=920),
+        ])
+        self.assertEqual(task.get_stamina(), (56, 156, 212))
+
+    def test_multiple_left_digits_picks_closest_to_stamina(self):
+        task = self._task_with_boxes([
+            SimpleNamespace(name='12345', x=640),
+            SimpleNamespace(name='156', x=780),
+            SimpleNamespace(name='56/240', x=920),
+        ])
+        self.assertEqual(task.get_stamina(), (56, 156, 212))
+
+    def test_only_right_side_stray_digit_returns_zero_backup(self):
+        task = self._task_with_boxes([
+            SimpleNamespace(name='56/240', x=920),
+            SimpleNamespace(name='2', x=1050),
+        ])
+        self.assertEqual(task.get_stamina(), (56, 0, 56))
+
+    def test_boxes_without_x_attribute_remain_compatible(self):
+        task = self._task_with_boxes([
+            SimpleNamespace(name='156'),
+            SimpleNamespace(name='56/240'),
+        ])
+        self.assertEqual(task.get_stamina(), (56, 156, 212))
+
+
+class TestBackupFlickerAndPostWaitContinuation(unittest.TestCase):
+    """备用结晶单帧抖动不会误早退，且 wait_for_stamina_enough 返回 True 后外层不再重读翻车。"""
+
+    def test_single_frame_backup_flicker_does_not_exit_wait_early(self):
+        # 初始 (56, 2) 进入等待；轮询第 1 次先抖动成 (56, 156)，确认读回落为 (56, 2) -> 不早退
+        # 轮询第 2 次自然恢复到 60 -> 成功退出等待
+        task = BaseWWTask.__new__(BaseWWTask)
+        task.log_info = Mock()
+        task.tr = lambda msg, **kw: msg
+        task.sleep = Mock()
+        task._routine_wait_stamina = True
+        task._routine_use_backup_crystal = True
+        task._routine_backup_crystal_max = 5
+        readings = iter([
+            (56, 2, 58),
+            (56, 156, 212),
+            (56, 2, 58),
+            (60, 2, 62),
+        ])
+        task.get_stamina = Mock(side_effect=lambda: next(readings, (60, 2, 62)))
+        conds = []
+
+        def fake_wait(cond, **kw):
+            conds.append(cond())
+            conds.append(cond())
+            return conds[-1]
+
+        task.wait_until = Mock(side_effect=fake_wait)
+        self.assertTrue(task.wait_for_stamina_enough(60, 10))
+        self.assertEqual(conds, [False, True])
+
+    def test_stable_backup_crystal_confirms_and_exits_wait(self):
+        task = BaseWWTask.__new__(BaseWWTask)
+        task.log_info = Mock()
+        task.tr = lambda msg, **kw: msg
+        task.sleep = Mock()
+        task._routine_wait_stamina = True
+        task._routine_use_backup_crystal = True
+        task._routine_backup_crystal_max = 5
+        readings = iter([
+            (56, 2, 58),
+            (56, 156, 212),
+            (56, 156, 212),
+        ])
+        task.get_stamina = Mock(side_effect=lambda: next(readings, (56, 156, 212)))
+        conds = []
+
+        def fake_wait(cond, **kw):
+            conds.append(cond())
+            return conds[-1]
+
+        task.wait_until = Mock(side_effect=fake_wait)
+        self.assertTrue(task.wait_for_stamina_enough(60, 10))
+        self.assertEqual(conds, [True])
+
+    def test_tacet_enters_directly_after_wait_even_if_stamina_would_flicker(self):
+        task = TacetTask.__new__(TacetTask)
+        task.stamina_once = 60
+        task._routine_wait_stamina = True
+        task._routine_stamina_gap = 10
+        task._routine_stamina_single_run = True
+        task.config = {'Which Tacet Suppression to Farm': 1}
+        task.log_info = Mock()
+        task.tr = lambda msg, **kw: msg
+        task.info_incr = Mock()
+        task.realm_entry_at_heal_point = False
+        task.sleep = Mock()
+        task.openF2Book = Mock()
+        task.open_boss_book = Mock()
+        task.teleport_to_tacet = Mock()
+        task.click_team_challenge = Mock()
+        task.wait_in_team_and_world = Mock()
+        task.combat_once = Mock()
+        task.walk_to_treasure = Mock()
+        task.pick_f = Mock()
+        task.has_claim_stamina = Mock(return_value=True)
+        task.use_stamina = Mock(return_value=(True, 60))
+        task.click_relative = Mock()
+        # 进本读 (56, 2) 触发 wait；即使后续 get_stamina 仍返回 (56, 2)，也不能把已确认的等待推翻
+        task.get_stamina = Mock(return_value=(56, 2, 58))
+        task.wait_for_stamina_enough = Mock(return_value=True)
+
+        task.farm_tacet(max_runs=0)
+        self.assertEqual(task.combat_once.call_count, 1)
+        task.wait_for_stamina_enough.assert_called_once_with(60, 10)
+
+    def test_tacet_post_run_wait_enters_followup_even_if_outer_flickers(self):
+        task = TacetTask.__new__(TacetTask)
+        task.stamina_once = 60
+        task._routine_wait_stamina = True
+        task._routine_stamina_gap = 10
+        task._routine_stamina_single_run = True
+        task.config = {'Which Tacet Suppression to Farm': 1}
+        task.log_info = Mock()
+        task.tr = lambda msg, **kw: msg
+        task.info_incr = Mock()
+        task.realm_entry_at_heal_point = False
+        task.sleep = Mock()
+        task.openF2Book = Mock()
+        task.open_boss_book = Mock()
+        task.teleport_to_tacet = Mock()
+        task.click_team_challenge = Mock()
+        task.wait_in_team_and_world = Mock()
+        task.combat_once = Mock()
+        task.walk_to_treasure = Mock()
+        task.pick_f = Mock()
+        task.has_claim_stamina = Mock(return_value=True)
+        task.click_relative = Mock()
+        task.use_stamina = Mock(side_effect=[(False, 60), (False, 60)])
+        # 首轮读 119 进本，打完剩 59 触发 post-run wait 返回 True，
+        # 外层 break 后重读哪怕抖动成 (56, 2)，也必须直接放行进入补刷这一轮
+        readings = iter([(119, 0, 119), (56, 2, 58)])
+        task.get_stamina = Mock(side_effect=lambda: next(readings, (56, 2, 58)))
+        task.wait_for_stamina_enough = Mock(return_value=True)
+
+        task.farm_tacet(max_runs=0)
+        self.assertEqual(task.combat_once.call_count, 2)
+        task.wait_for_stamina_enough.assert_called_once_with(60, 10)
+
+    def test_domain_enters_directly_after_wait_without_reread(self):
+        task = DomainTask.__new__(DomainTask)
+        task.stamina_once = 40
+        task._routine_wait_stamina = True
+        task._routine_stamina_gap = 10
+        task._routine_stamina_single_run = True
+        task.log_info = Mock()
+        task.tr = lambda msg, **kw: msg
+        task.sleep = Mock()
+        task.realm_entry_at_heal_point = False
+        task.open_F2_book_and_get_stamina = Mock(return_value=(36, 2, 38))
+        task.wait_for_stamina_enough = Mock(return_value=True)
+        teleport = Mock()
+        seen = {}
+
+        def farm_in_domain(must_use=0, max_runs=0):
+            seen['max_runs'] = max_runs
+            return True, must_use
+
+        task.farm_in_domain = Mock(side_effect=farm_in_domain)
+        task.farm_domain_with_recovery_loop(0, teleport, max_runs=0)
+        teleport.assert_called_once()
+        task.open_F2_book_and_get_stamina.assert_called_once()
+        self.assertEqual(seen['max_runs'], 1)
+
+    def test_boss_claim_enters_directly_after_wait_without_reread_abort(self):
+        task = FarmEchoTask.__new__(FarmEchoTask)
+        task.config = {'Use Liberation': True}
+        task.info = {'Echo Count': 0}
+        task._routine_wait_stamina = True
+        task._routine_stamina_gap = 10
+        task._routine_stamina_single_run = True
+        task.log_info = Mock()
+        task.info_set = Mock()
+        task.info_incr = Mock()
+        task.ensure_main = Mock()
+        task.tr = lambda msg, **kw: msg
+        task.sleep = Mock()
+        task.openF2Book = Mock()
+        task.back = Mock()
+        task.manage_boss_parameters = Mock()
+        task.manage_boss_interactions = Mock()
+        task.in_combat = Mock(return_value=True)
+        task.check_boss_name = Mock()
+        task.combat_once = Mock()
+        task._pickup_boss_echo = Mock()
+        task._open_boss_claim_dialog = Mock()
+        task._confirm_boss_claim_dialog = Mock(return_value=(60, 0))
+        task._boss_result_buttons = Mock(return_value=False)
+        task._read_stamina_reliable = Mock(return_value=(56, 2, 58))
+        task.wait_for_stamina_enough = Mock(return_value=True)
+        task.teleport_to_configured_boss_and_prepare = Mock()
+        task._make_sure_in_world = Mock()
+
+        with patch('src.task.FarmEchoTask.WWOneTimeTask.run'):
+            spent = task.farm_and_claim(max_runs=0, weekly=False)
+        self.assertEqual(spent, 60)
+        task.wait_for_stamina_enough.assert_called_once_with(60, 10)
+        task.teleport_to_configured_boss_and_prepare.assert_called_once()
+        task._read_stamina_reliable.assert_called_once()
 
 
 if __name__ == '__main__':

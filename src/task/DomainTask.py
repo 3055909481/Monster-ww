@@ -181,18 +181,20 @@ class DomainTask(WWOneTimeTask, BaseCombatTask):
                 # With an unlimited configured count, cap the session to one run
                 # after recovery so the routine ends with stamina instead of
                 # immediately burning everything again.
+                waited_ok = False
                 if (not stamina_waited and getattr(self, '_routine_wait_stamina', False)
                         and self.stamina_once):
                     stamina_waited = True
                     gap = getattr(self, '_routine_stamina_gap', 10)
                     if self.wait_for_stamina_enough(self.stamina_once, gap):
+                        waited_ok = True
                         if (must_use == 0 and not max_runs
                                 and getattr(self, '_routine_stamina_single_run', False)):
                             max_runs = self._domain_runs_done + 1
-                        continue  # re-read stamina and proceed with the normal flow
-                self.log_info(self.tr('not enough stamina'), notify=True)
-                self.back()
-                return
+                if not waited_ok:
+                    self.log_info(self.tr('not enough stamina'), notify=True)
+                    self.back()
+                    return
             teleport_into_domain_once()
             self.sleep(1)
             finished, must_use = self.farm_in_domain(must_use=must_use, max_runs=max_runs)
