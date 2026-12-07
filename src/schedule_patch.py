@@ -33,12 +33,12 @@ _ORIGINAL_NAME_TAG = '[ok-original-name]'
 _INSTALLED = False
 
 # on_create -> on_task_created 之间传递本次选择（框架 signal 不带这些值）
-_LAST_EXTRAS = {'plan': '', 'account': '', 'server': ''}
+_LAST_EXTRAS = {'plan': '', 'account': '', 'server': '', 'start_when_available': False}
 
 
 def _reset_extras():
     """清空跨弹窗暂存的选择，避免取消/关闭后污染下一次创建。"""
-    _LAST_EXTRAS.update({'plan': '', 'account': '', 'server': ''})
+    _LAST_EXTRAS.update({'plan': '', 'account': '', 'server': '', 'start_when_available': False})
 
 
 def _take_extras():
@@ -55,6 +55,7 @@ def _set_manager_extras(manager, extras):
     manager._next_plan = extras.get('plan', '') or ''
     manager._next_account = extras.get('account', '') or ''
     manager._next_server = extras.get('server', '') or ''
+    manager._next_start_when_available = bool(extras.get('start_when_available', False))
 
 
 def _clear_manager_extras(manager):
@@ -64,6 +65,38 @@ def _clear_manager_extras(manager):
     manager._next_plan = ''
     manager._next_account = ''
     manager._next_server = ''
+    manager._next_start_when_available = None
+
+
+def parse_start_when_available(xml_config, default=False):
+    """Parse ``<StartWhenAvailable>`` from task XML, falling back to ``default``."""
+    match = re.search(
+        r'<StartWhenAvailable>\s*(true|false)\s*</StartWhenAvailable>',
+        str(xml_config or ''),
+        re.I,
+    )
+    return (match.group(1).lower() == 'true') if match else bool(default)
+
+
+def apply_start_when_available(xml, enabled):
+    """Set ``<StartWhenAvailable>`` in task XML to ``true`` or ``false``."""
+    value = 'true' if enabled else 'false'
+    text = str(xml or '')
+    if re.search(r'<StartWhenAvailable>\s*(?:true|false)\s*</StartWhenAvailable>', text, re.I):
+        return re.sub(
+            r'<StartWhenAvailable>\s*(?:true|false)\s*</StartWhenAvailable>',
+            f'<StartWhenAvailable>{value}</StartWhenAvailable>',
+            text,
+            count=1,
+            flags=re.I,
+        )
+    if '</Settings>' in text:
+        return text.replace(
+            '</Settings>',
+            f'    <StartWhenAvailable>{value}</StartWhenAvailable>\n  </Settings>',
+            1,
+        )
+    return text
 
 
 def _accounts():
@@ -312,7 +345,7 @@ def install():
 
 
 def _patch_create_dialog():
-    from PySide6.QtWidgets import QLabel
+    from PySide6.QtWidgets import QCheckBox, QLabel
     from Mon.ui.qt.kit.inputs import ComboBox
     from Mon.ui.qt.tasks import ScheduleTaskTab as mod
 
@@ -346,6 +379,16 @@ def _patch_create_dialog():
             self.schedule_server_combo.addItems([_tr('跟随全局'), '国服', '国际服'])
             grid.addWidget(self.schedule_server_label, row, 0)
             grid.addWidget(self.schedule_server_combo, row, 1)
+            row += 1
+
+            self.schedule_missed_label = QLabel(_tr('错过补跑'), self.panel)
+            self.schedule_missed_check = QCheckBox(_tr('错过计划时间后尽快补跑'), self.panel)
+            self.schedule_missed_check.setChecked(False)
+            self.schedule_missed_check.setToolTip(_tr(
+                '开启后，若关机/休眠错过定时，开机后会尽快补跑；默认关闭，避免开机补跑与当前任务冲突。'
+            ))
+            grid.addWidget(self.schedule_missed_label, row, 0)
+            grid.addWidget(self.schedule_missed_check, row, 1)
             row += 1
             self.form._row = row
 
@@ -410,6 +453,10 @@ def _patch_create_dialog():
                                        if hasattr(self, 'schedule_account_combo') else '')
             _LAST_EXTRAS['server'] = (self.schedule_server_combo.currentText()
                                       if hasattr(self, 'schedule_server_combo') else '')
+            _LAST_EXTRAS['start_when_available'] = (
+                bool(self.schedule_missed_check.isChecked())
+                if hasattr(self, 'schedule_missed_check') else False
+            )
         except Exception:
             _reset_extras()
         return original_create(self)
@@ -423,7 +470,7 @@ def _patch_modify_dialog():
     框架的 on_task_modified 会先 delete_task 再 create_task；修改弹窗没有
     我们的扩展控件，旧参数不会写回 XML，于是定时任务回退到配置默认流程。
     """
-    from PySide6.QtWidgets import QLabel
+    from PySide6.QtWidgets import QCheckBox, QLabel
     from Mon.ui.qt.kit.inputs import ComboBox
     from Mon.ui.qt.tasks import ScheduleTaskTab as mod
 
@@ -481,6 +528,19 @@ def _patch_modify_dialog():
             grid.addWidget(self.schedule_server_label, row, 0)
             grid.addWidget(self.schedule_server_combo, row, 1)
             row += 1
+
+            missed_value = parse_start_when_available(
+                getattr(task_info, 'xml_config', ''), default=False
+            )
+            self.schedule_missed_label = QLabel(_tr('错过补跑'), self.panel)
+            self.schedule_missed_check = QCheckBox(_tr('错过计划时间后尽快补跑'), self.panel)
+            self.schedule_missed_check.setChecked(missed_value)
+            self.schedule_missed_check.setToolTip(_tr(
+                '开启后，若关机/休眠错过定时，开机后会尽快补跑；默认关闭，避免开机补跑与当前任务冲突。'
+            ))
+            grid.addWidget(self.schedule_missed_label, row, 0)
+            grid.addWidget(self.schedule_missed_check, row, 1)
+            row += 1
             self.form._row = row
         except Exception:
             logger.exception('failed to add schedule extras to modify dialog')
@@ -499,6 +559,10 @@ def _patch_modify_dialog():
                                        if hasattr(self, 'schedule_account_combo') else '')
             _LAST_EXTRAS['server'] = (self.schedule_server_combo.currentText()
                                       if hasattr(self, 'schedule_server_combo') else '')
+            _LAST_EXTRAS['start_when_available'] = (
+                bool(self.schedule_missed_check.isChecked())
+                if hasattr(self, 'schedule_missed_check') else False
+            )
         except Exception:
             _reset_extras()
         return original_modify(self)
@@ -550,6 +614,8 @@ def _patch_create_task():
     from Mon.util import windows_schedule as mod
 
     original_generate = mod.WindowsScheduleManager._generate_task_xml
+    if getattr(original_generate, '_extras_patched', False):
+        return
 
     def patched_generate(self, *args, **kwargs):
         xml = original_generate(self, *args, **kwargs)
@@ -557,7 +623,11 @@ def _patch_create_task():
         plan = getattr(self, '_next_plan', '') or ''
         account = getattr(self, '_next_account', '') or ''
         server = getattr(self, '_next_server', '') or ''
+        start_when_available = getattr(self, '_next_start_when_available', None)
         _clear_manager_extras(self)
+        xml = apply_start_when_available(
+            xml, False if start_when_available is None else bool(start_when_available)
+        )
         effective_plan = None if plan.startswith(('不限制', '当前账号')) or not plan else plan
         effective_account = None if account.startswith(('不限制', '当前账号')) or not account else account
         effective_server = None if server.startswith(('跟随全局', '不限制')) or server not in ('国服', '国际服') else server
@@ -579,6 +649,7 @@ def _patch_create_task():
             logger.exception('failed to append schedule args to XML')
         return xml
 
+    patched_generate._extras_patched = True
     mod.WindowsScheduleManager._generate_task_xml = patched_generate
 
 
