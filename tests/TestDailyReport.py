@@ -280,6 +280,101 @@ class TestStandaloneReporting(unittest.TestCase):
         self.assertEqual(by_name['战歌重奏']['stamina'], 120)
         self.assertEqual(by_name['战歌重奏']['count'], 2)
 
+    def test_partial_step_with_stamina_records_runs_and_rewards(self):
+        store = DailyReportStore(self.folder)
+        store.record_step('tacet', {}, 180, account='A', status='partial')
+        report = store.load()
+        row = report['accounts']['A']
+        self.assertEqual(row['status'], 'partial')
+        step = row['groups'][0]['steps'][0]
+        self.assertEqual(step['stamina'], 180)
+        self.assertEqual(step['count'], 3)
+        self.assertEqual(step['status'], 'partial')
+        self.assertEqual(step['reward'], ['声骸', '调谐器'])
+
+    def test_partial_step_without_stamina_has_no_reward(self):
+        store = DailyReportStore(self.folder)
+        store.record_step('tacet', {}, 0, account='A', status='partial')
+        step = store.load()['accounts']['A']['groups'][0]['steps'][0]
+        self.assertEqual(step['count'], 0)
+        self.assertEqual(step['reward'], [])
+
+
+class TestRoutineInterruptionFlush(unittest.TestCase):
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.folder = Path(self.tmp.name)
+        reset_probe()
+
+    def tearDown(self):
+        reset_probe()
+        self.tmp.cleanup()
+
+    def _make_routine(self):
+        from types import SimpleNamespace
+        from src.task.RoutineTask import RoutineTask
+
+        task = RoutineTask.__new__(RoutineTask)
+        task._executor = SimpleNamespace(config_folder=str(self.folder))
+        task.plan_name = '默认'
+        task.results = []
+        task.info_set = lambda *args, **kwargs: None
+        task.log_info = lambda *args, **kwargs: None
+        task.set_flow_detail = lambda *args, **kwargs: None
+        task.ensure_main = lambda *args, **kwargs: None
+        task.capture_profile_if_incomplete = lambda *args, **kwargs: None
+        task.tr = lambda text: text
+        task._report_identity = lambda plan_name: ('13100007250', '国服')
+        return task
+
+    def test_routine_task_disabled_flushes_spent_stamina(self):
+        from unittest.mock import patch
+        from Mon import TaskDisabledException
+
+        task = self._make_routine()
+
+        def interrupt_with_spend(entry_id, params):
+            probe_stamina(180)
+            raise TaskDisabledException('stopped')
+
+        task._run_entry_with_restart_retry = interrupt_with_spend
+        fake_plans = {'默认': [{'id': 'tacet', 'enabled': True, 'params': {}}]}
+        with patch('src.task.RoutineTask.RoutinePlanStore') as mock_store:
+            mock_store.return_value.load.return_value = fake_plans
+            with self.assertRaises(TaskDisabledException):
+                task.run_selected_plan('默认')
+
+        report = DailyReportStore(self.folder).load()
+        row = report['accounts']['13100007250']
+        self.assertEqual(row['status'], 'partial')
+        step = row['groups'][0]['steps'][0]
+        self.assertEqual(step['name'], '无音清剿')
+        self.assertEqual(step['stamina'], 180)
+        self.assertEqual(step['count'], 3)
+        self.assertEqual(step['status'], 'partial')
+        self.assertEqual(step['reward'], ['声骸', '调谐器'])
+        self.assertEqual(take_step_stamina(), 0)
+
+    def test_routine_task_disabled_without_spend_skips_report_row(self):
+        from unittest.mock import patch
+        from Mon import TaskDisabledException
+
+        task = self._make_routine()
+
+        def interrupt_no_spend(entry_id, params):
+            raise TaskDisabledException('stopped')
+
+        task._run_entry_with_restart_retry = interrupt_no_spend
+        fake_plans = {'默认': [{'id': 'tacet', 'enabled': True, 'params': {}}]}
+        with patch('src.task.RoutineTask.RoutinePlanStore') as mock_store:
+            mock_store.return_value.load.return_value = fake_plans
+            with self.assertRaises(TaskDisabledException):
+                task.run_selected_plan('默认')
+
+        report = DailyReportStore(self.folder).load()
+        self.assertEqual(report['accounts'], {})
+
 
 if __name__ == '__main__':
     unittest.main()

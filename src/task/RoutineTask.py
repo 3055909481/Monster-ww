@@ -505,11 +505,13 @@ class RoutineTask(WWOneTimeTask, BaseCombatTask):
                 pass
         return account, server
 
-    def _record_daily_step(self, entry_id, params, status):
+    def _record_daily_step(self, entry_id, params, status, only_if_spent=False):
         """Record one routine step with its real stamina spend, never raising."""
         try:
             from src.daily_report import DailyReportStore, take_step_stamina
             used = take_step_stamina()
+            if only_if_spent and used <= 0:
+                return
             account, server = self._report_identity(self.plan_name)
             DailyReportStore(self.executor.config_folder).record_step(
                 entry_id, params, used, account=account, server=server,
@@ -610,6 +612,7 @@ class RoutineTask(WWOneTimeTask, BaseCombatTask):
                 try:
                     self._run_entry_with_restart_retry(entry_id, item['params'])
                 except TaskDisabledException:
+                    self._record_daily_step(entry_id, item['params'], 'partial', only_if_spent=True)
                     if entry is not None:
                         entry['status'] = 'pending'
                         entry['detail'] = ''
