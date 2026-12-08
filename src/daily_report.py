@@ -234,7 +234,11 @@ class DailyReportStore:
             count = raw_count if raw_count > 0 else 1
         else:
             count = 1 if status == 'success' else 0
-        rewards = list(reward) if reward else (list(meta[2]) if meta and status == 'success' else [])
+        rewards = list(reward) if reward else (
+            list(meta[2])
+            if meta and (status == 'success' or (status == 'partial' and int(used_stamina or 0) > 0))
+            else []
+        )
         step = {
             'name': display_name,
             'count': count,
