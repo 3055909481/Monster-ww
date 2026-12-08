@@ -27,9 +27,10 @@ from Mon.ui.qt.kit.theme import theme
 from Mon.ui.qt.tasks.config_form import ConfigForm
 
 from src.task.routine.FlowSteps import (
-    DEFAULT_FLOW_NAME, ENTRIES, ENTRIES_BY_ID, FLOW_SELECTOR, FlowItemConfig,
-    FlowStepStore, default_items, describe_params, new_item, normalize_items,
-    visible_param_keys,
+    DEFAULT_FLOW_NAME, ENTRIES, ENTRIES_BY_ID, FLOW_BACKUP_CRYSTAL_KEY,
+    FLOW_SELECTOR, FLOW_STAMINA_POLICY_OPTIONS, FLOW_WAIT_STAMINA_KEY,
+    FlowItemConfig, FlowStepStore, default_flow_settings, default_items,
+    describe_params, new_item, normalize_items, visible_param_keys,
 )
 
 ID_ROLE = Qt.UserRole
@@ -158,6 +159,7 @@ class CustomFlowDialog(Dialog):
         self.task = task
         self.store = FlowStepStore(task.executor.config_folder if task.executor else 'configs')
         self.flows = self.store.load()
+        self.flow_settings = self.store.load_settings(self.flows.keys())
         self.active_name = task.config.get(FLOW_SELECTOR, DEFAULT_FLOW_NAME)
         if self.active_name not in self.flows:
             self.active_name = DEFAULT_FLOW_NAME
@@ -172,6 +174,7 @@ class CustomFlowDialog(Dialog):
         layout.addWidget(self._build_detail_column(root), 1)
         self.body.addWidget(root)
         self._load_steps()
+        self._sync_flow_settings_ui()
         self._loading = False
 
     # ------------------------------------------------------------- left column
@@ -203,6 +206,20 @@ class CustomFlowDialog(Dialog):
         self.delete_button.clicked.connect(self._delete_flow)
         flow_row.addWidget(self.delete_button)
         inner.addLayout(flow_row)
+
+        policy_row = QHBoxLayout()
+        policy_row.setSpacing(6)
+        policy_row.addWidget(Label(self.task.tr('等待体力'), 'caption'), 0)
+        self.flow_wait_combo = ComboBox(list(FLOW_STAMINA_POLICY_OPTIONS), card)
+        self.flow_wait_combo.setToolTip(self.task.tr('该工作流内「日常一条龙」步骤默认等待体力策略；可被单步覆盖。'))
+        self.flow_wait_combo.currentTextChanged.connect(self._on_flow_setting_changed)
+        policy_row.addWidget(self.flow_wait_combo, 1)
+        policy_row.addWidget(Label(self.task.tr('备用结晶'), 'caption'), 0)
+        self.flow_backup_combo = ComboBox(list(FLOW_STAMINA_POLICY_OPTIONS), card)
+        self.flow_backup_combo.setToolTip(self.task.tr('该工作流内「日常一条龙」步骤默认使用备用结晶策略（需同时开启等待体力）。'))
+        self.flow_backup_combo.currentTextChanged.connect(self._on_flow_setting_changed)
+        policy_row.addWidget(self.flow_backup_combo, 1)
+        inner.addLayout(policy_row)
 
         list_row = QHBoxLayout()
         list_row.setSpacing(6)
@@ -581,6 +598,23 @@ class CustomFlowDialog(Dialog):
             self._render_detail(None)
         self._sync_buttons()
 
+    def _sync_flow_settings_ui(self):
+        cfg = self.flow_settings.get(self.active_name, default_flow_settings())
+        self.flow_wait_combo.blockSignals(True)
+        self.flow_backup_combo.blockSignals(True)
+        self.flow_wait_combo.setCurrentText(cfg[FLOW_WAIT_STAMINA_KEY])
+        self.flow_backup_combo.setCurrentText(cfg[FLOW_BACKUP_CRYSTAL_KEY])
+        self.flow_wait_combo.blockSignals(False)
+        self.flow_backup_combo.blockSignals(False)
+
+    def _on_flow_setting_changed(self, *_):
+        if self._loading:
+            return
+        self.flow_settings[self.active_name] = {
+            FLOW_WAIT_STAMINA_KEY: self.flow_wait_combo.currentText(),
+            FLOW_BACKUP_CRYSTAL_KEY: self.flow_backup_combo.currentText(),
+        }
+
     def _flow_changed(self, name):
         if self._loading or not name:
             return
@@ -588,6 +622,7 @@ class CustomFlowDialog(Dialog):
         self.flows[self.active_name] = self._collect_steps()
         self.active_name = name
         self._load_steps()
+        self._sync_flow_settings_ui()
         self._loading = False
         self._sync_buttons()
 
@@ -610,6 +645,7 @@ class CustomFlowDialog(Dialog):
             return
         self.flows[self.active_name] = self._collect_steps()
         self.flows[name] = default_items()
+        self.flow_settings[name] = default_flow_settings()
         self.flow_combo.blockSignals(True)
         self.flow_combo.addItem(name)
         self.flow_combo.setCurrentText(name)
@@ -617,6 +653,7 @@ class CustomFlowDialog(Dialog):
         self._loading = True
         self.active_name = name
         self._load_steps()
+        self._sync_flow_settings_ui()
         self._loading = False
         self._sync_buttons()
         show_toast(self, self.task.tr('已新建任务流：') + name, tone='success')
@@ -627,12 +664,14 @@ class CustomFlowDialog(Dialog):
             return
         name = self.active_name
         self.flows.pop(name, None)
+        self.flow_settings.pop(name, None)
         self.flow_combo.blockSignals(True)
         self.flow_combo.removeItem(self.flow_combo.findText(name))
         self.flow_combo.blockSignals(False)
         self._loading = True
         self.active_name = self.flow_combo.currentText()
         self._load_steps()
+        self._sync_flow_settings_ui()
         self._loading = False
         self._sync_buttons()
         show_toast(self, self.task.tr('已删除任务流：') + name, tone='success')
@@ -654,6 +693,7 @@ class CustomFlowDialog(Dialog):
     def validate(self):
         self.flows[self.active_name] = self._collect_steps()
         self.store.save(self.flows)
+        self.store.save_settings(self.flow_settings, flow_names=self.flows.keys())
         self.task.config[FLOW_SELECTOR] = self.active_name
         config_type = self.task.config_type.get(FLOW_SELECTOR)
         if isinstance(config_type, dict) and 'options' in config_type:

@@ -102,7 +102,7 @@ def active_task_names():
 # 账号配置、自定义工作流、日常一条龙、团队配置等都属于用户资产。
 PROTECTED_CONFIGS = frozenset({
     'MultiAccountConfig', 'MultiAccountConfigTask',
-    'CustomFlows', 'CustomFlowTask',
+    'CustomFlows', 'CustomFlowSettings', 'CustomFlowTask',
     'RoutinePlans', 'RoutineTask',
     'Character Config', 'Basic Options', 'Game Hotkey',
     'Monthly Card Config',

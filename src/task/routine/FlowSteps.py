@@ -41,6 +41,15 @@ DEFAULT_FLOW_NAME = '默认流程'
 FLOW_SELECTOR = 'Custom Flow'
 EDIT_FLOWS = 'Configure Custom Flows'
 
+FLOW_WAIT_STAMINA_KEY = '等待体力恢复'
+FLOW_BACKUP_CRYSTAL_KEY = '自动使用备用结晶'
+STAMINA_POLICY_FOLLOW = '跟随全局'
+STAMINA_STEP_POLICY_FOLLOW = '跟随工作流'
+STAMINA_POLICY_ON = '开启'
+STAMINA_POLICY_OFF = '关闭'
+FLOW_STAMINA_POLICY_OPTIONS = (STAMINA_POLICY_FOLLOW, STAMINA_POLICY_ON, STAMINA_POLICY_OFF)
+STEP_STAMINA_POLICY_OPTIONS = (STAMINA_STEP_POLICY_FOLLOW, STAMINA_POLICY_ON, STAMINA_POLICY_OFF)
+
 # ------------------------------------------------------------------ servers
 SERVER_CN = '国服'
 SERVER_GLOBAL = '国际服'
@@ -174,6 +183,8 @@ ENTRIES = [
         'run_task', '执行任务',
         {'任务': ROUTINE_TASK_NAME,
          ROUTINE_PLAN_KEY: '',
+         FLOW_WAIT_STAMINA_KEY: STAMINA_STEP_POLICY_FOLLOW,
+         FLOW_BACKUP_CRYSTAL_KEY: STAMINA_STEP_POLICY_FOLLOW,
          USE_ECHO_BOX_KEY: False,
          NIGHTMARE_MODE_KEY: NIGHTMARE_MODE_ALL,
          NIGHTMARE_TARGETS_KEY: list(NIGHTMARE_TARGETS),
@@ -206,6 +217,8 @@ ENTRIES = [
          REDEEM_CLAIM_MAIL_KEY: True},
         {'任务': '选择要执行的已有任务；不同任务会展开对应的配置选项。',
          ROUTINE_PLAN_KEY: '仅对「日常一条龙」有效；留空使用该任务当前设定的计划。',
+         FLOW_WAIT_STAMINA_KEY: '覆盖该工作流及全局「等待体力恢复」设置；默认「跟随工作流」。',
+         FLOW_BACKUP_CRYSTAL_KEY: '覆盖该工作流及全局「自动使用备用结晶」设置（需同时开启等待体力恢复才会生效）；默认「跟随工作流」。',
          USE_ECHO_BOX_KEY: '仅在「累计消耗180点结晶波片」任务已完成且活跃度仍不足 100 时，用一个声骸箱补齐活跃度后重新尝试领取。',
          NIGHTMARE_MODE_KEY: '全部刷取所有可用巢穴；仅补日常声骸则拿到 1 个声骸即停。',
          NIGHTMARE_TARGETS_KEY: '梦魇拔除 / 残象探寻；可多选，至少保留一项。',
@@ -239,7 +252,7 @@ ENTRIES = [
         {'任务': {'type': 'drop_down',
                   'options': list(TASK_REFERENCES),
                   'sub_configs': {
-                      ROUTINE_TASK_NAME: [ROUTINE_PLAN_KEY],
+                      ROUTINE_TASK_NAME: [ROUTINE_PLAN_KEY, FLOW_WAIT_STAMINA_KEY, FLOW_BACKUP_CRYSTAL_KEY],
                       CLAIM_DAILY_TASK_NAME: [USE_ECHO_BOX_KEY],
                       NIGHTMARE_TASK_NAME: [NIGHTMARE_MODE_KEY, NIGHTMARE_TARGETS_KEY],
                       '梦幻游园（周常乐园）': [],
@@ -262,6 +275,8 @@ ENTRIES = [
                       REDEEM_TASK_NAME: [REDEEM_CODES_KEY, REDEEM_SKIP_KEY, REDEEM_CLAIM_MAIL_KEY],
                   }},
          ROUTINE_PLAN_KEY: {'type': 'line_edit'},
+         FLOW_WAIT_STAMINA_KEY: {'type': 'drop_down', 'options': list(STEP_STAMINA_POLICY_OPTIONS)},
+         FLOW_BACKUP_CRYSTAL_KEY: {'type': 'drop_down', 'options': list(STEP_STAMINA_POLICY_OPTIONS)},
          USE_ECHO_BOX_KEY: {},
          NIGHTMARE_MODE_KEY: {'type': 'drop_down', 'options': list(NIGHTMARE_MODES)},
          NIGHTMARE_TARGETS_KEY: {'type': 'multi_selection', 'options': list(NIGHTMARE_TARGETS)},
@@ -430,7 +445,7 @@ def describe_params(entry, params):
                 continue
             pairs.append(f'{key} {text}')
             continue
-        if value is None or value == '' or value == SERVER_FOLLOW:
+        if value is None or value == '' or value == SERVER_FOLLOW or value == STAMINA_STEP_POLICY_FOLLOW:
             continue
         pairs.append(f'{key} {format_option_value(value)}')
     return pairs
@@ -558,11 +573,92 @@ def normalize_flows(flows):
     return normalized or {DEFAULT_FLOW_NAME: default_items()}
 
 
+def default_flow_settings():
+    return {
+        FLOW_WAIT_STAMINA_KEY: STAMINA_POLICY_FOLLOW,
+        FLOW_BACKUP_CRYSTAL_KEY: STAMINA_POLICY_FOLLOW,
+    }
+
+
+def normalize_flow_settings(raw, flow_names=None):
+    allowed_names = {str(n).strip() for n in flow_names if isinstance(n, str) and n.strip()} if flow_names is not None else None
+    result = {}
+    if isinstance(raw, dict):
+        for name, cfg in raw.items():
+            if not isinstance(name, str) or not name.strip():
+                continue
+            key = name.strip()
+            if allowed_names is not None and key not in allowed_names:
+                continue
+            item = default_flow_settings()
+            if isinstance(cfg, dict):
+                for field_key in (FLOW_WAIT_STAMINA_KEY, FLOW_BACKUP_CRYSTAL_KEY):
+                    val = cfg.get(field_key)
+                    if val in FLOW_STAMINA_POLICY_OPTIONS:
+                        item[field_key] = val
+            result[key] = item
+    if allowed_names is not None:
+        for key in allowed_names:
+            result.setdefault(key, default_flow_settings())
+    return result
+
+
+def resolve_routine_stamina_overrides(step_params=None, flow_settings=None):
+    """Resolve effective boolean overrides with precedence: step > flow > global (omit)."""
+    step = step_params if isinstance(step_params, dict) else {}
+    flow = flow_settings if isinstance(flow_settings, dict) else {}
+    overrides = {}
+    for key in (FLOW_WAIT_STAMINA_KEY, FLOW_BACKUP_CRYSTAL_KEY):
+        step_val = step.get(key)
+        if step_val in (STAMINA_POLICY_ON, STAMINA_POLICY_OFF):
+            overrides[key] = (step_val == STAMINA_POLICY_ON)
+            continue
+        flow_val = flow.get(key)
+        if flow_val in (STAMINA_POLICY_ON, STAMINA_POLICY_OFF):
+            overrides[key] = (flow_val == STAMINA_POLICY_ON)
+    return overrides
+
+
 class FlowStepStore:
     """Atomic JSON store, independent of the framework Config merge rules."""
 
     def __init__(self, folder='configs'):
         self.path = Path(folder) / 'CustomFlows.json'
+        self.settings_path = Path(folder) / 'CustomFlowSettings.json'
+
+    def load_settings(self, flow_names=None):
+        if not self.settings_path.exists():
+            return normalize_flow_settings({}, flow_names=flow_names)
+        try:
+            with self.settings_path.open(encoding='utf-8') as stream:
+                raw = json.load(stream)
+        except (OSError, ValueError):
+            return normalize_flow_settings({}, flow_names=flow_names)
+        return normalize_flow_settings(raw, flow_names=flow_names)
+
+    def settings_for(self, flow_name):
+        settings = self.load_settings()
+        return settings.get(flow_name, default_flow_settings())
+
+    def save_settings(self, settings, flow_names=None):
+        normalized = normalize_flow_settings(settings, flow_names=flow_names)
+        content = json.dumps(normalized, ensure_ascii=False, indent=2, allow_nan=False)
+        self.settings_path.parent.mkdir(parents=True, exist_ok=True)
+        temporary = None
+        try:
+            with tempfile.NamedTemporaryFile(mode='w', encoding='utf-8',
+                                             dir=self.settings_path.parent,
+                                             prefix='.CustomFlowSettings-', suffix='.tmp',
+                                             delete=False) as stream:
+                temporary = Path(stream.name)
+                stream.write(content + '\n')
+                stream.flush()
+                os.fsync(stream.fileno())
+            os.replace(temporary, self.settings_path)
+        finally:
+            if temporary is not None and temporary.exists():
+                temporary.unlink()
+        return normalized
 
     def load(self):
         if not self.path.exists():

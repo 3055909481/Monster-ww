@@ -50,7 +50,7 @@ from src.task.routine.FlowSteps import (
     TACET_TASK_NAME, TACET_ZONE_KEY, TRAINING_GUIDE_TASK_NAME,
     WEEKLY_BOSS_COUNT_KEY, WEEKLY_BOSS_NAME_KEY, WEEKLY_BOSS_TASK_NAME,
     FlowStepStore, describe_params, entry_config_type, normalize_items,
-    resolve_flow_account, task_reference,
+    resolve_flow_account, resolve_routine_stamina_overrides, task_reference,
 )
 from src.task.routine.RoutinePlans import (
     AUTO_LATEST_STEP_KEY, NIGHTMARE_MODE_ALL, USE_ECHO_BOX_KEY,
@@ -632,6 +632,7 @@ class CustomFlowTask(WWOneTimeTask, BaseCombatTask):
             else self.config.get(FLOW_SELECTOR, DEFAULT_FLOW_NAME)
         if self.flow_name not in flows:
             self.flow_name = DEFAULT_FLOW_NAME
+        self._active_flow_settings = store.settings_for(self.flow_name)
         self.log_info(self.tr('执行任务流：{name}').format(name=self.flow_name))
 
         steps = normalize_items(flows[self.flow_name])
@@ -752,6 +753,7 @@ class CustomFlowTask(WWOneTimeTask, BaseCombatTask):
         finally:
             self._remaining_steps = []
             self._flow_account_key = None
+            self._active_flow_settings = None
             try:
                 from src.schedule_runtime import set_current_account
                 set_current_account(None)
@@ -1234,7 +1236,15 @@ class CustomFlowTask(WWOneTimeTask, BaseCombatTask):
                 plans = routine_plan_options(self.executor.config_folder)
                 if plan not in plans:
                     plan = DEFAULT_PLAN_NAME
-                task.run_selected_plan(plan)
+                stamina_overrides = resolve_routine_stamina_overrides(
+                    step_params=params,
+                    flow_settings=getattr(self, '_active_flow_settings', None),
+                )
+                if stamina_overrides:
+                    with account_task_config(task, stamina_overrides):
+                        task.run_selected_plan(plan)
+                else:
+                    task.run_selected_plan(plan)
             elif task_name == CLAIM_DAILY_TASK_NAME and class_name == 'DailyTask':
                 task.ensure_main(time_out=180)
                 task.claim_daily_with_echo_box_topup(bool(params.get(USE_ECHO_BOX_KEY, False)))

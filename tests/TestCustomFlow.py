@@ -13,10 +13,13 @@ from unittest.mock import patch
 
 from src.task.routine.FlowSteps import (
     ACCOUNT_SOURCE_MANUAL, ACCOUNT_SOURCE_SELECT, DEFAULT_FLOW_NAME, ENTRIES,
-    ENTRIES_BY_ID, FLOW_SELECTOR, ROUTINE_PLAN_KEY, ROUTINE_TASK_NAME,
-    SERVER_CN, SERVER_FOLLOW, SERVER_GLOBAL, FlowStepStore,
+    ENTRIES_BY_ID, FLOW_BACKUP_CRYSTAL_KEY, FLOW_SELECTOR, FLOW_WAIT_STAMINA_KEY,
+    ROUTINE_PLAN_KEY, ROUTINE_TASK_NAME, SERVER_CN, SERVER_FOLLOW, SERVER_GLOBAL,
+    STAMINA_POLICY_FOLLOW, STAMINA_POLICY_OFF, STAMINA_POLICY_ON,
+    STAMINA_STEP_POLICY_FOLLOW, FlowStepStore, default_flow_settings,
     default_items, describe_params, entry_config_type, new_item, normalize_items,
-    normalize_flows, resolve_flow_account, task_reference,
+    normalize_flows, resolve_flow_account, resolve_routine_stamina_overrides,
+    task_reference,
 )
 
 
@@ -123,7 +126,7 @@ class TestAccountAndTaskResolution(unittest.TestCase):
         )
         entry = ENTRIES_BY_ID['run_task']
         sub = entry.config_type['任务']['sub_configs']
-        self.assertEqual(sub[ROUTINE_TASK_NAME], [ROUTINE_PLAN_KEY])
+        self.assertEqual(sub[ROUTINE_TASK_NAME], [ROUTINE_PLAN_KEY, FLOW_WAIT_STAMINA_KEY, FLOW_BACKUP_CRYSTAL_KEY])
         self.assertEqual(sub[ECHO_4C_TASK_NAME], [ECHO_4C_BOSS_KEY, ECHO_4C_COUNT_KEY])
         boss_options = entry.config_type[ECHO_4C_BOSS_KEY]['options']
         self.assertTrue(any(opt.startswith('讨伐强敌 · ') for opt in boss_options))
@@ -700,6 +703,148 @@ class TestRunTaskPerTaskConfig(unittest.TestCase):
                 [status for _, status, _ in runner.results],
                 ['failed', 'skipped', 'skipped', 'skipped', 'skipped', 'success', 'success', 'success'],
             )
+
+
+class TestFlowAndStepStaminaPolicy(unittest.TestCase):
+    def test_resolve_overrides_precedence_matrix(self):
+        # 1. 工作流与步骤都跟随 -> 空覆写（完全走全局配置）
+        self.assertEqual(
+            resolve_routine_stamina_overrides(
+                {FLOW_WAIT_STAMINA_KEY: STAMINA_STEP_POLICY_FOLLOW, FLOW_BACKUP_CRYSTAL_KEY: STAMINA_STEP_POLICY_FOLLOW},
+                {FLOW_WAIT_STAMINA_KEY: STAMINA_POLICY_FOLLOW, FLOW_BACKUP_CRYSTAL_KEY: STAMINA_POLICY_FOLLOW},
+            ),
+            {},
+        )
+        # 2. 工作流开启/关闭覆盖全局
+        self.assertEqual(
+            resolve_routine_stamina_overrides(
+                {FLOW_WAIT_STAMINA_KEY: STAMINA_STEP_POLICY_FOLLOW, FLOW_BACKUP_CRYSTAL_KEY: STAMINA_STEP_POLICY_FOLLOW},
+                {FLOW_WAIT_STAMINA_KEY: STAMINA_POLICY_ON, FLOW_BACKUP_CRYSTAL_KEY: STAMINA_POLICY_OFF},
+            ),
+            {FLOW_WAIT_STAMINA_KEY: True, FLOW_BACKUP_CRYSTAL_KEY: False},
+        )
+        # 3. 步骤显式设置优先级高于工作流
+        self.assertEqual(
+            resolve_routine_stamina_overrides(
+                {FLOW_WAIT_STAMINA_KEY: STAMINA_POLICY_OFF, FLOW_BACKUP_CRYSTAL_KEY: STAMINA_STEP_POLICY_FOLLOW},
+                {FLOW_WAIT_STAMINA_KEY: STAMINA_POLICY_ON, FLOW_BACKUP_CRYSTAL_KEY: STAMINA_POLICY_ON},
+            ),
+            {FLOW_WAIT_STAMINA_KEY: False, FLOW_BACKUP_CRYSTAL_KEY: True},
+        )
+        # 4. 混合：工作流跟随全局，单步单独覆写
+        self.assertEqual(
+            resolve_routine_stamina_overrides(
+                {FLOW_WAIT_STAMINA_KEY: STAMINA_POLICY_ON},
+                default_flow_settings(),
+            ),
+            {FLOW_WAIT_STAMINA_KEY: True},
+        )
+
+    def test_flow_settings_store_roundtrip_and_pruning(self):
+        with tempfile.TemporaryDirectory() as folder:
+            store = FlowStepStore(folder)
+            # 缺失文件回退默认
+            self.assertEqual(store.settings_for('流程A'), default_flow_settings())
+            # 损坏 JSON 回退默认
+            store.settings_path.write_text('{bad json', encoding='utf-8')
+            self.assertEqual(store.load_settings(['流程A']), {'流程A': default_flow_settings()})
+
+            # 保存并按有效流程列表裁剪已删流程
+            saved = store.save_settings(
+                {
+                    '流程A': {FLOW_WAIT_STAMINA_KEY: STAMINA_POLICY_OFF, FLOW_BACKUP_CRYSTAL_KEY: '非法值'},
+                    '已删除流程': {FLOW_WAIT_STAMINA_KEY: STAMINA_POLICY_ON},
+                },
+                flow_names=['流程A', '流程B'],
+            )
+            self.assertEqual(
+                saved,
+                {
+                    '流程A': {FLOW_WAIT_STAMINA_KEY: STAMINA_POLICY_OFF, FLOW_BACKUP_CRYSTAL_KEY: STAMINA_POLICY_FOLLOW},
+                    '流程B': default_flow_settings(),
+                },
+            )
+            self.assertEqual(store.settings_for('流程A')[FLOW_WAIT_STAMINA_KEY], STAMINA_POLICY_OFF)
+            # CustomFlows.json 格式不受影响
+            flows = store.load()
+            self.assertIn(DEFAULT_FLOW_NAME, flows)
+
+    def test_describe_params_hides_step_follow_and_shows_explicit(self):
+        entry = ENTRIES_BY_ID['run_task']
+        default_text = describe_params(entry, {
+            '任务': ROUTINE_TASK_NAME,
+            ROUTINE_PLAN_KEY: '默认',
+            FLOW_WAIT_STAMINA_KEY: STAMINA_STEP_POLICY_FOLLOW,
+            FLOW_BACKUP_CRYSTAL_KEY: STAMINA_STEP_POLICY_FOLLOW,
+        })
+        self.assertFalse(any(FLOW_WAIT_STAMINA_KEY in p for p in default_text))
+        self.assertFalse(any(FLOW_BACKUP_CRYSTAL_KEY in p for p in default_text))
+
+        explicit_text = describe_params(entry, {
+            '任务': ROUTINE_TASK_NAME,
+            ROUTINE_PLAN_KEY: '默认',
+            FLOW_WAIT_STAMINA_KEY: STAMINA_POLICY_OFF,
+            FLOW_BACKUP_CRYSTAL_KEY: STAMINA_POLICY_ON,
+        })
+        self.assertIn(f'{FLOW_WAIT_STAMINA_KEY} {STAMINA_POLICY_OFF}', explicit_text)
+        self.assertIn(f'{FLOW_BACKUP_CRYSTAL_KEY} {STAMINA_POLICY_ON}', explicit_text)
+
+    def test_custom_flow_task_applies_and_restores_routine_stamina_overrides(self):
+        from types import SimpleNamespace
+        from unittest.mock import Mock
+        from src.task.CustomFlowTask import CustomFlowTask
+        from src.task.RoutineTask import RoutineTask
+
+        with tempfile.TemporaryDirectory() as folder:
+            routine = RoutineTask.__new__(RoutineTask)
+            routine.config = {
+                'Routine Plan': '默认',
+                FLOW_WAIT_STAMINA_KEY: False,
+                FLOW_BACKUP_CRYSTAL_KEY: False,
+            }
+            routine.default_config = dict(routine.config)
+            observed = {}
+
+            def fake_run_plan(plan):
+                observed['plan'] = plan
+                observed['wait'] = routine.config[FLOW_WAIT_STAMINA_KEY]
+                observed['backup'] = routine.config[FLOW_BACKUP_CRYSTAL_KEY]
+
+            routine.run_selected_plan = Mock(side_effect=fake_run_plan)
+
+            runner = CustomFlowTask.__new__(CustomFlowTask)
+            runner._executor = SimpleNamespace(
+                config_folder=folder,
+                get_task_by_class=lambda cls: routine if cls is RoutineTask else None,
+                get_all_tasks=lambda: [routine],
+            )
+            runner._flow_account_key = None
+            runner._active_flow_settings = {
+                FLOW_WAIT_STAMINA_KEY: STAMINA_POLICY_ON,
+                FLOW_BACKUP_CRYSTAL_KEY: STAMINA_POLICY_ON,
+            }
+            runner.set_flow_detail = Mock()
+            runner.log_info = Mock()
+            runner.info_set = Mock()
+            runner.ensure_main = Mock()
+            runner.tr = lambda msg, **kw: msg
+
+            with patch('src.task.CustomFlowTask.routine_plan_options', return_value=['默认']):
+                CustomFlowTask._run_step(runner, 'run_task', {
+                    '任务': ROUTINE_TASK_NAME,
+                    ROUTINE_PLAN_KEY: '默认',
+                    FLOW_WAIT_STAMINA_KEY: STAMINA_STEP_POLICY_FOLLOW,
+                    FLOW_BACKUP_CRYSTAL_KEY: STAMINA_POLICY_OFF,
+                })
+
+            self.assertEqual(observed, {'plan': '默认', 'wait': True, 'backup': False})
+            # 执行完毕后必须恢复 RoutineTask 全局配置
+            self.assertFalse(routine.config[FLOW_WAIT_STAMINA_KEY])
+            self.assertFalse(routine.config[FLOW_BACKUP_CRYSTAL_KEY])
+
+    def test_custom_flow_settings_in_protected_configs(self):
+        from src.config_migration import PROTECTED_CONFIGS
+        self.assertIn('CustomFlowSettings', PROTECTED_CONFIGS)
 
 
 if __name__ == '__main__':
