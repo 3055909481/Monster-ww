@@ -1,3 +1,4 @@
+import threading
 import time
 
 from Mon import TriggerTask, Logger, TaskDisabledException
@@ -44,6 +45,23 @@ class AutoCombatTask(BaseCombatTask, TriggerTask):
         self._no_progress_stalls = 0
 
     def disable(self):
+        # 框架 TaskExecutor 在执行 task.run() 之前调用 _prepare_task_for_run / next_frame
+        # 时若抛出 CaptureException 等异常，会在 TaskExecutor 线程直接调用 task.disable()，
+        # 进而把 TriggerTask.config['_enabled'] 写盘为 False。AutoCombatTask 自身从不在
+        # 执行线程里关闭自己；所有合法关闭（UI 开关、监控页停止、重载）都在主线程。
+        is_exec_fn = getattr(getattr(self, 'executor', None), 'is_executor_thread', None)
+        on_executor_thread = (
+            (callable(is_exec_fn) and is_exec_fn() is True)
+            or threading.current_thread().name == 'TaskExecutor'
+        )
+        if on_executor_thread:
+            import traceback
+            logger.warning(
+                'AutoCombat disable ignored on TaskExecutor thread (preserving _enabled):\n'
+                + ''.join(traceback.format_stack(limit=8))
+            )
+            self._reset_combat_on_run = True
+            return
         # Diagnostic: log who turned this trigger off. The switch can go grey
         # without any UI click; a stack trace on the next occurrence pinpoints
         # the caller (UI switch / stop-all / config reload / internal reset).

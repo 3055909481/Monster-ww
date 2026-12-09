@@ -1,6 +1,7 @@
 import re
 
 from Mon import Logger
+from src.task.BaseWWTask import _EXIT_DOMAIN_BTN_RE
 from src.task.BaseCombatTask import (
     BaseCombatTask, CharDeadException, CharRevivedException, ClaimRewardException,
 )
@@ -224,13 +225,11 @@ class TacetTask(WWOneTimeTask, BaseCombatTask):
                 # used=once→1 次，used=once*2→2 次，max_runs 按双倍扣减。
                 runs += used // self.stamina_once if self.stamina_once else 1
                 if max_runs and runs >= max_runs:
-                    self.click_relative(0.365, 0.853, hcenter=True)
-                    self.wait_in_team_and_world(time_out=120)
+                    self._exit_tacet_reward_screen()
                     self.log_info(self.tr('reached configured run count ({runs})').format(runs=runs))
                     return stamina_spent if return_spent else None
                 if not can_continue:
-                    self.click_relative(0.365, 0.853, hcenter=True)
-                    self.wait_in_team_and_world(time_out=120)
+                    self._exit_tacet_reward_screen()
                     # 次数不限或有限次数未刷满且体力不足时，若开了等待且还没等过，
                     # 先打开 F2 体力页再等恢复，补刷一轮耗尽当天体力。
                     wants_wait = (
@@ -262,6 +261,34 @@ class TacetTask(WWOneTimeTask, BaseCombatTask):
                 else:
                     self.rechallenge_tacet()
                 must_use -= used
+
+    def _exit_tacet_reward_screen(self):
+        """退出无音区领奖结算页：优先 OCR 点击退出副本，带弹窗清理与重试，避免单次盲点卡死 120s。"""
+        ex = getattr(self, '_executor', None)
+        has_frame = ex is not None and hasattr(ex, 'frame')
+        own_dict = getattr(self, '__dict__', {})
+        can_world = has_frame or 'in_team_and_world' in own_dict
+        can_ocr = has_frame or 'ocr' in own_dict
+        for _ in range(3):
+            if can_world and self.in_team_and_world():
+                return
+            if hasattr(self, 'dismiss_companion_milestone_popup') and self.dismiss_companion_milestone_popup():
+                if self.wait_in_team_and_world(time_out=10, raise_if_not_found=False):
+                    return
+            exits = (
+                self.ocr(0.20, 0.78, 0.52, 0.90, match=_EXIT_DOMAIN_BTN_RE, name='tacet_exit_domain') or []
+                if can_ocr else []
+            )
+            if exits:
+                self.click(exits[0], after_sleep=0.5)
+            else:
+                self.click_relative(0.365, 0.853, hcenter=True)
+            if self.wait_in_team_and_world(time_out=15, raise_if_not_found=False):
+                return
+        if hasattr(self, 'ensure_main'):
+            self.ensure_main(time_out=120)
+        else:
+            self.wait_in_team_and_world(time_out=120)
 
     def clear_tacet_and_reach_reward(self):
         """打完无音区并走到领奖点；领奖点超时但仍在副本且战斗未结束时续战再走。

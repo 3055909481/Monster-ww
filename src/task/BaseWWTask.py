@@ -89,6 +89,8 @@ WIDE_MODE_UI_SCALE = 0.75
 TEAM_SCREEN_FEATURES = ('team_start_challenge', 'team_close')
 _CHALLENGE_FAILED_RE = re.compile(r'挑[战戰]失[败敗]|Challenge\s*Failed', re.IGNORECASE)
 _EXIT_DOMAIN_BTN_RE = re.compile(r'^\s*(?:退[出齣]\s*副[本本]|Leave\s*Domain|Quit|Exit)\s*$', re.IGNORECASE)
+_COMPANION_GIFT_BTN_RE = re.compile(r'领\s*取\s*伴\s*行\s*赠\s*礼|領\s*取\s*伴\s*行\s*贈\s*禮')
+_COMPANION_HEADER_RE = re.compile(r'长\s*迹\s*伴\s*行|長\s*跡\s*伴\s*行')
 _MAP_TRAVEL_BTN_RE = re.compile(r'传\s*送|傳\s*送|快速旅行|Fast\s*Travel', re.IGNORECASE)
 _SOLO_OR_TEAM_BTN_RE = re.compile(
     r'单人挑[战戰]|單人挑[戰]|开始挑[战戰]|開始挑[戰]|开启挑[战戰]|開啟挑[戰]|Solo|Start\s*Challenge',
@@ -1556,8 +1558,23 @@ class BaseWWTask(BaseTask):
             time.sleep(min(0.25, remaining))
 
     def wait_in_team_and_world(self, time_out=10, raise_if_not_found=True, esc=False):
-        success = self.wait_until(self.in_team_and_world, time_out=time_out, raise_if_not_found=raise_if_not_found,
-                                  post_action=lambda: self.back(after_sleep=2) if esc else None)
+        last_popup_check = [time.monotonic()]
+
+        def _post_action():
+            now = time.monotonic()
+            if now - last_popup_check[0] >= 3.0:
+                last_popup_check[0] = now
+                if self.dismiss_companion_milestone_popup():
+                    return
+            if esc:
+                self.back(after_sleep=2)
+
+        success = self.wait_until(
+            self.in_team_and_world,
+            time_out=time_out,
+            raise_if_not_found=raise_if_not_found,
+            post_action=_post_action,
+        )
         if success:
             self.sleep(0.5)
         return success
@@ -1658,6 +1675,8 @@ class BaseWWTask(BaseTask):
             return False
         if self.handle_monthly_card():
             return False
+        if self.dismiss_companion_milestone_popup():
+            return False
         if self.handle_cloud_disconnect():
             return self.in_team_and_world()
         if self._handle_disconnect_popup():
@@ -1699,6 +1718,30 @@ class BaseWWTask(BaseTask):
             self.click(garden_back, after_sleep=1.5)
             return True
         return False
+
+    def _close_companion_page(self):
+        headers = self.ocr(0.02, 0.04, 0.22, 0.14, match=_COMPANION_HEADER_RE, name='companion_header') or []
+        if not headers:
+            return False
+        self.log_info(self.tr('Companion milestone page detected; closing'))
+        self.back(after_sleep=1.5)
+        still_open = self.ocr(0.02, 0.04, 0.22, 0.14, match=_COMPANION_HEADER_RE, name='companion_header') or []
+        if still_open:
+            self.click_relative(0.945, 0.095, after_sleep=1.5)
+        return True
+
+    def dismiss_companion_milestone_popup(self):
+        """关闭「长迹伴行」里程碑弹窗（领取伴行赠礼 -> 长迹伴行页面 -> 返回大世界）。"""
+        ex = getattr(self, '_executor', None)
+        if not ((ex is not None and hasattr(ex, 'frame')) or 'ocr' in getattr(self, '__dict__', {})):
+            return False
+        gift_btns = self.ocr(0.34, 0.74, 0.66, 0.89, match=_COMPANION_GIFT_BTN_RE, name='companion_gift_btn') or []
+        if gift_btns:
+            self.log_info(self.tr('Companion milestone popup detected; opening and dismissing'))
+            self.click(gift_btns[0], after_sleep=1.5)
+            self._close_companion_page()
+            return True
+        return self._close_companion_page()
 
     def find_cloud_disconnect(self):
         """云游戏断线弹窗: 返回「退出游戏」按钮框, 否则 None。"""

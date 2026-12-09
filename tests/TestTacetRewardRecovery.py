@@ -91,5 +91,100 @@ class TestRechallengeTacet(unittest.TestCase):
         task.wait_click_skip_dialog_confirm.assert_called_once()
 
 
+class TestExitTacetRewardScreen(unittest.TestCase):
+    def _make_exit_task(self):
+        task = TacetTask.__new__(TacetTask)
+        task.in_team_and_world = Mock(return_value=False)
+        task.dismiss_companion_milestone_popup = Mock(return_value=False)
+        task.ocr = Mock(return_value=[])
+        task.click = Mock()
+        task.click_relative = Mock()
+        task.wait_in_team_and_world = Mock(return_value=True)
+        task.ensure_main = Mock()
+        return task
+
+    def test_exit_clicks_ocr_exit_button_and_returns(self):
+        task = self._make_exit_task()
+        btn = Mock()
+        task.ocr.return_value = [btn]
+
+        task._exit_tacet_reward_screen()
+
+        task.click.assert_called_once_with(btn, after_sleep=0.5)
+        task.click_relative.assert_not_called()
+        task.ensure_main.assert_not_called()
+
+    def test_exit_retries_when_first_click_misses_then_succeeds(self):
+        task = self._make_exit_task()
+        task.wait_in_team_and_world.side_effect = [False, True]
+
+        task._exit_tacet_reward_screen()
+
+        self.assertEqual(task.click_relative.call_count, 2)
+        task.ensure_main.assert_not_called()
+
+    def test_exit_dismisses_companion_popup_and_returns(self):
+        task = self._make_exit_task()
+        task.dismiss_companion_milestone_popup.return_value = True
+        task.wait_in_team_and_world.return_value = True
+
+        task._exit_tacet_reward_screen()
+
+        task.dismiss_companion_milestone_popup.assert_called_once()
+        task.click.assert_not_called()
+        task.click_relative.assert_not_called()
+
+    def test_exit_falls_back_to_ensure_main_after_three_failures(self):
+        task = self._make_exit_task()
+        task.wait_in_team_and_world.return_value = False
+
+        task._exit_tacet_reward_screen()
+
+        self.assertEqual(task.click_relative.call_count, 3)
+        task.ensure_main.assert_called_once_with(time_out=120)
+
+
+class TestCompanionMilestonePopup(unittest.TestCase):
+    def _make_base_task(self):
+        from src.task.BaseWWTask import BaseWWTask
+
+        task = BaseWWTask.__new__(BaseWWTask)
+        task.tr = str
+        task.log_info = Mock()
+        task.click = Mock()
+        task.click_relative = Mock()
+        task.back = Mock()
+        task.ocr = Mock(return_value=[])
+        return task
+
+    def test_dismisses_gift_popup_and_closes_companion_page(self):
+        task = self._make_base_task()
+        gift_btn = Mock()
+        header = Mock()
+        task.ocr.side_effect = [[gift_btn], [header], []]
+
+        self.assertTrue(task.dismiss_companion_milestone_popup())
+        task.click.assert_called_once_with(gift_btn, after_sleep=1.5)
+        task.back.assert_called_once_with(after_sleep=1.5)
+        task.click_relative.assert_not_called()
+
+    def test_closes_companion_page_with_close_button_fallback_when_back_fails(self):
+        task = self._make_base_task()
+        header = Mock()
+        task.ocr.side_effect = [[], [header], [header]]
+
+        self.assertTrue(task.dismiss_companion_milestone_popup())
+        task.back.assert_called_once_with(after_sleep=1.5)
+        task.click_relative.assert_called_once_with(0.945, 0.095, after_sleep=1.5)
+
+    def test_returns_false_when_no_companion_popup(self):
+        task = self._make_base_task()
+
+        self.assertFalse(task.dismiss_companion_milestone_popup())
+        task.click.assert_not_called()
+        task.back.assert_not_called()
+        task.click_relative.assert_not_called()
+
+
 if __name__ == '__main__':
     unittest.main()

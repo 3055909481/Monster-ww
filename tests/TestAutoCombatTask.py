@@ -181,6 +181,27 @@ class TestAutoCombatTask(unittest.TestCase):
         self.assertEqual(flags, [True, True, True])
         self.assertFalse(self.task.skip_combat_check)
 
+    def test_disable_from_executor_thread_preserves_enabled_and_config(self):
+        self.task._enabled = True
+        self.task.config['_enabled'] = True
+        self.executor.is_executor_thread = Mock(return_value=True)
+
+        self.task.disable()
+
+        self.assertTrue(self.task._enabled)
+        self.assertTrue(self.task.config['_enabled'])
+        self.assertTrue(self.task._reset_combat_on_run)
+
+    def test_disable_from_main_thread_still_disables(self):
+        self.task._enabled = True
+        self.task.config['_enabled'] = True
+        self.executor.is_executor_thread = Mock(return_value=False)
+
+        self.task.disable()
+
+        self.assertFalse(self.task._enabled)
+        self.assertFalse(self.task.config['_enabled'])
+
 
 if __name__ == '__main__':
     unittest.main()
