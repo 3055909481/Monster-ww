@@ -237,5 +237,54 @@ class TestGardenExitAndTimeout(unittest.TestCase):
         stub.click.assert_not_called()
 
 
+class TestGardenMaxSpeed(unittest.TestCase):
+
+    def _make_speed_stub(self, find_side_effect=None, box=object(), box_error=False):
+        stub = GardenTask.__new__(GardenTask)
+        stub._max_speed_failed = False
+        stub.find_one = MagicMock(side_effect=find_side_effect)
+        if box_error:
+            stub.get_box_by_name = MagicMock(side_effect=RuntimeError('missing box'))
+        else:
+            stub.get_box_by_name = MagicMock(return_value=box)
+        stub.click = MagicMock()
+        stub.log_info = MagicMock()
+        stub.tr = lambda s: s
+        return stub
+
+    def test_already_max_speed_does_not_click(self):
+        stub = self._make_speed_stub(find_side_effect=[object()])
+        self.assertTrue(stub._ensure_garden_max_speed())
+        stub.click.assert_not_called()
+        self.assertFalse(stub._max_speed_failed)
+
+    def test_clicks_until_max_speed_reached(self):
+        box = object()
+        stub = self._make_speed_stub(find_side_effect=[None, None, object()], box=box)
+        self.assertTrue(stub._ensure_garden_max_speed())
+        self.assertEqual(
+            stub.click.call_args_list,
+            [
+                unittest.mock.call(box, after_sleep=0.4),
+                unittest.mock.call(box, after_sleep=0.4),
+            ],
+        )
+        self.assertFalse(stub._max_speed_failed)
+
+    def test_caps_clicks_and_sets_failed_flag_when_unmatched(self):
+        box = object()
+        stub = self._make_speed_stub(find_side_effect=lambda *args, **kwargs: None, box=box)
+        self.assertFalse(stub._ensure_garden_max_speed())
+        self.assertEqual(stub.click.call_count, GardenTask.MAX_SPEED_CLICK_ATTEMPTS)
+        self.assertTrue(stub._max_speed_failed)
+        self.assertFalse(stub._ensure_garden_max_speed())
+        self.assertEqual(stub.click.call_count, GardenTask.MAX_SPEED_CLICK_ATTEMPTS)
+
+    def test_fallback_coordinates_when_box_missing(self):
+        stub = self._make_speed_stub(find_side_effect=[None, object()], box_error=True)
+        self.assertTrue(stub._ensure_garden_max_speed())
+        stub.click.assert_called_once_with(1280 / 1920, 62 / 1080, after_sleep=0.4)
+
+
 if __name__ == '__main__':
     unittest.main()

@@ -33,6 +33,7 @@ class GardenTask(WWOneTimeTask, BaseWWTask):
     SCREEN_PIXEL_DIFF_THRESHOLD = 12
     SCREEN_CHANGED_RATIO_THRESHOLD = 0.005
     MAX_STALL_RECOVERIES = 3
+    MAX_SPEED_CLICK_ATTEMPTS = 3
     _GARDEN_CAP_REACHED_RE = re.compile(
         r'(?:已\s*达\s*到?\s*上\s*限|已\s*達\s*到?\s*上\s*限|达\s*到\s*上\s*限|達\s*到\s*上\s*限'
         r'|limit\s*reached|reached\s*(?:the\s*)?(?:weekly\s*)?limit|max\s*limit'
@@ -69,6 +70,7 @@ class GardenTask(WWOneTimeTask, BaseWWTask):
         last_screen_change = last_activity
         anchor_frame = self._sample_frame_thumb()
         stall_recoveries = 0
+        self._max_speed_failed = False
         overall_deadline = last_activity + self.OVERALL_TIMEOUT_SECONDS  # 最多运行 75 分钟，防止异常界面永久死循环
         while True:
             now = time.monotonic()
@@ -114,6 +116,9 @@ class GardenTask(WWOneTimeTask, BaseWWTask):
                     if target.name == 'garden_start_game':
                         # At Garden Entrance, choose blessing1
                         self._choose_first_blessing()
+                        self._max_speed_failed = False
+                    elif target.name == 'garden_next_day':
+                        self._ensure_garden_max_speed()
                     self.log_info(self.tr('click {name} {confidence:.3f}').format(name=target.name, confidence=target.confidence))
                     self.click(target, after_sleep=1)
                 stall_reason = None
@@ -139,6 +144,7 @@ class GardenTask(WWOneTimeTask, BaseWWTask):
                         break
                     else:
                         self.click(garden_restart, after_sleep=1)
+                        self._max_speed_failed = False
                     stall_reason = None
                 else:
                     now = time.monotonic()
@@ -159,6 +165,7 @@ class GardenTask(WWOneTimeTask, BaseWWTask):
                     break
                 if outcome == 'resumed':
                     stall_recoveries += 1
+                    self._max_speed_failed = False
                     last_activity = time.monotonic()
                     last_screen_change = last_activity
                     anchor_frame = None
@@ -295,6 +302,30 @@ class GardenTask(WWOneTimeTask, BaseWWTask):
         """At Garden Entrance, choose first blessing"""
         # click blessing botton
         self.click(965 / 1920, 860 / 1080, after_sleep=2)
+
+    def _ensure_garden_max_speed(self):
+        """确保游园棋盘已切换到 MAX 倍速；若已为 MAX 则不点击，最多尝试 3 次防死循环。"""
+        if getattr(self, '_max_speed_failed', False):
+            return False
+        if self.find_one('the_garden_max'):
+            return True
+        box = None
+        if hasattr(self, 'get_box_by_name'):
+            try:
+                box = self.get_box_by_name('the_garden_max')
+            except Exception:
+                box = None
+        for _ in range(self.MAX_SPEED_CLICK_ATTEMPTS):
+            if box is not None:
+                self.click(box, after_sleep=0.4)
+            else:
+                self.click(1280 / 1920, 62 / 1080, after_sleep=0.4)
+            if self.find_one('the_garden_max'):
+                self.log_info(self.tr('Garden speed set to MAX'))
+                return True
+        self._max_speed_failed = True
+        logger.warning(f'Garden MAX speed button not confirmed after {self.MAX_SPEED_CLICK_ATTEMPTS} clicks; skipping further speed clicks this run')
+        return False
         # choose blessing1(Add-on)
         self.click(700 / 1920, 666 / 1080, after_sleep=2)
         # confirm
