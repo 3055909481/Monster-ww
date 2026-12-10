@@ -15,6 +15,8 @@ from typing import Optional
 PLAN_ARG = '--routine-plan'
 ACCOUNT_ARG = '--schedule-account'
 SERVER_ARG = '--schedule-server'
+WAIT_STAMINA_ARG = '--schedule-wait-stamina'
+BACKUP_CRYSTAL_ARG = '--schedule-backup-crystal'
 
 # 进程级"当前登录账号"。CLI 的 --schedule-account 只反映启动参数, 多账号
 # 流程里切号后它不会变; 流程内嵌任务还会临时屏蔽它(_no_scheduled_account)。
@@ -27,27 +29,30 @@ _current_account = None
 _launch_plan_used = False
 _launch_account_used = False
 _launch_server_used = False
+_launch_stamina_used = False
 _LAUNCH_PLAN_LOCK = threading.Lock()
 
 
 def reset_launch_consumption():
     """测试辅助：重置一次性启动参数消费标记。"""
-    global _launch_plan_used, _launch_account_used, _launch_server_used
+    global _launch_plan_used, _launch_account_used, _launch_server_used, _launch_stamina_used
     with _LAUNCH_PLAN_LOCK:
         _launch_plan_used = False
         _launch_account_used = False
         _launch_server_used = False
+        _launch_stamina_used = False
 
 
 def mark_launch_task_finished(task):
     """由启动任务结束时调用：标记本次 -t 计划参数全部失效，防止污染后续手动任务。"""
     if not _is_launch_task(task):
         return
-    global _launch_plan_used, _launch_account_used, _launch_server_used
+    global _launch_plan_used, _launch_account_used, _launch_server_used, _launch_stamina_used
     with _LAUNCH_PLAN_LOCK:
         _launch_plan_used = True
         _launch_account_used = True
         _launch_server_used = True
+        _launch_stamina_used = True
 
 
 def set_current_account(account):
@@ -178,6 +183,17 @@ def scheduled_account_for(task, consume: bool = False) -> Optional[str]:
     return account
 
 
+def _parse_bool_flag(raw: Optional[str]) -> Optional[bool]:
+    if raw is None:
+        return None
+    norm = str(raw).strip().lower()
+    if norm in ('on', 'true', '1', 'yes', '开启'):
+        return True
+    if norm in ('off', 'false', '0', 'no', '关闭'):
+        return False
+    return None
+
+
 def scheduled_server() -> Optional[str]:
     """本次定时任务指定的客户端服务器（国服/国际服）；未指定或启动任务已结束返回 None。"""
     if _launch_server_used:
@@ -185,11 +201,37 @@ def scheduled_server() -> Optional[str]:
     return _read_arg(SERVER_ARG)
 
 
+def scheduled_wait_stamina() -> Optional[bool]:
+    """本次定时任务指定的等待体力恢复覆盖；未指定或已消费返回 None。"""
+    if _launch_stamina_used:
+        return None
+    return _parse_bool_flag(_read_arg(WAIT_STAMINA_ARG))
+
+
+def scheduled_use_backup_crystal() -> Optional[bool]:
+    """本次定时任务指定的自动使用备用结晶覆盖；未指定或已消费返回 None。"""
+    if _launch_stamina_used:
+        return None
+    return _parse_bool_flag(_read_arg(BACKUP_CRYSTAL_ARG))
+
+
+def scheduled_stamina_overrides() -> dict:
+    """返回本次定时任务在命令行指定的体力策略覆盖字典（不含未指定项）。"""
+    overrides = {}
+    wait_val = scheduled_wait_stamina()
+    if wait_val is not None:
+        overrides['等待体力恢复'] = wait_val
+    backup_val = scheduled_use_backup_crystal()
+    if backup_val is not None:
+        overrides['自动使用备用结晶'] = backup_val
+    return overrides
+
+
 def parse_task_args(text: Optional[str]) -> dict:
-    """从计划任务的 Actions 参数文本读回 plan/account/server。
+    """从计划任务的 Actions 参数文本读回 plan/account/server/体力策略覆盖。
 
     修改已有计划任务时框架会删掉旧任务再重建；必须把旧参数回填到修改弹窗，
-    否则任务流/账号/服务器选择会在“修改”后静默丢失。
+    否则任务流/账号/服务器/体力开关选择会在“修改”后静默丢失。
     """
     import shlex
 
@@ -200,7 +242,9 @@ def parse_task_args(text: Optional[str]) -> dict:
         tokens = (text or '').split()
     for index, token in enumerate(tokens):
         for arg, key in ((PLAN_ARG, 'plan'), (ACCOUNT_ARG, 'account'),
-                         (SERVER_ARG, 'server')):
+                         (SERVER_ARG, 'server'),
+                         (WAIT_STAMINA_ARG, 'wait_stamina'),
+                         (BACKUP_CRYSTAL_ARG, 'use_backup_crystal')):
             if token == arg and index + 1 < len(tokens):
                 result[key] = _clean(tokens[index + 1])
             elif token.startswith(arg + '='):
@@ -209,13 +253,17 @@ def parse_task_args(text: Optional[str]) -> dict:
 
 
 def build_task_args(plan: Optional[str] = None, account: Optional[str] = None,
-                    server: Optional[str] = None) -> str:
+                    server: Optional[str] = None,
+                    wait_stamina: Optional[str] = None,
+                    use_backup_crystal: Optional[str] = None) -> str:
     """构造追加到 ``-t <task>`` 之后的命令行参数片段。
 
     账号/计划名可能含空格，统一用双引号包裹；内部双引号去除以防注入。
     """
     parts = []
-    for name, value in ((PLAN_ARG, plan), (ACCOUNT_ARG, account), (SERVER_ARG, server)):
+    for name, value in ((PLAN_ARG, plan), (ACCOUNT_ARG, account), (SERVER_ARG, server),
+                        (WAIT_STAMINA_ARG, wait_stamina),
+                        (BACKUP_CRYSTAL_ARG, use_backup_crystal)):
         if value:
             safe = str(value).replace('"', '').strip()
             if safe:

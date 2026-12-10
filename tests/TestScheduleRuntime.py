@@ -107,5 +107,52 @@ class TestLaunchPlanScope(unittest.TestCase):
             self.assertEqual(scheduled_plan_for(launched, consume=True), '流程B')
 
 
+class TestScheduleStaminaOverrides(unittest.TestCase):
+    def setUp(self):
+        schedule_runtime.reset_launch_consumption()
+
+    def tearDown(self):
+        schedule_runtime.reset_launch_consumption()
+
+    def test_build_and_parse_roundtrip_with_stamina_flags(self):
+        args = schedule_runtime.build_task_args(
+            plan='国服清体力',
+            account='user@x.com',
+            server='国服',
+            wait_stamina='on',
+            use_backup_crystal='off',
+        )
+        self.assertIn('--schedule-wait-stamina "on"', args)
+        self.assertIn('--schedule-backup-crystal "off"', args)
+        parsed = schedule_runtime.parse_task_args(f'main.py -t 1 {args}')
+        self.assertEqual(parsed, {
+            'plan': '国服清体力',
+            'account': 'user@x.com',
+            'server': '国服',
+            'wait_stamina': 'on',
+            'use_backup_crystal': 'off',
+        })
+
+    def test_scheduled_stamina_overrides_and_finish_cleanup(self):
+        task = SimpleNamespace(name='flow')
+        mon = TestLaunchPlanScope()._fake_mon([task])
+        argv = [
+            'main.py', '-t', '1',
+            schedule_runtime.WAIT_STAMINA_ARG, 'on',
+            schedule_runtime.BACKUP_CRYSTAL_ARG, 'off',
+        ]
+        with patch.dict(sys.modules, {'Mon': mon}), patch.object(sys, 'argv', argv):
+            self.assertIs(schedule_runtime.scheduled_wait_stamina(), True)
+            self.assertIs(schedule_runtime.scheduled_use_backup_crystal(), False)
+            self.assertEqual(
+                schedule_runtime.scheduled_stamina_overrides(),
+                {'等待体力恢复': True, '自动使用备用结晶': False},
+            )
+            schedule_runtime.mark_launch_task_finished(task)
+            self.assertIsNone(schedule_runtime.scheduled_wait_stamina())
+            self.assertIsNone(schedule_runtime.scheduled_use_backup_crystal())
+            self.assertEqual(schedule_runtime.scheduled_stamina_overrides(), {})
+
+
 if __name__ == '__main__':
     unittest.main()

@@ -846,6 +846,126 @@ class TestFlowAndStepStaminaPolicy(unittest.TestCase):
         from src.config_migration import PROTECTED_CONFIGS
         self.assertIn('CustomFlowSettings', PROTECTED_CONFIGS)
 
+    def test_schedule_override_wins_over_step_and_flow(self):
+        resolved = resolve_routine_stamina_overrides(
+            step_params={
+                FLOW_WAIT_STAMINA_KEY: STAMINA_POLICY_ON,
+                FLOW_BACKUP_CRYSTAL_KEY: STAMINA_POLICY_OFF,
+            },
+            flow_settings={
+                FLOW_WAIT_STAMINA_KEY: STAMINA_POLICY_ON,
+                FLOW_BACKUP_CRYSTAL_KEY: STAMINA_POLICY_OFF,
+            },
+            schedule_overrides={
+                FLOW_WAIT_STAMINA_KEY: False,
+                FLOW_BACKUP_CRYSTAL_KEY: True,
+            },
+        )
+        self.assertEqual(resolved, {
+            FLOW_WAIT_STAMINA_KEY: False,
+            FLOW_BACKUP_CRYSTAL_KEY: True,
+        })
+        # 未指定的计划任务项继续回退到步骤/工作流
+        partial = resolve_routine_stamina_overrides(
+            step_params={FLOW_WAIT_STAMINA_KEY: STAMINA_POLICY_ON},
+            flow_settings={FLOW_BACKUP_CRYSTAL_KEY: STAMINA_POLICY_OFF},
+            schedule_overrides={FLOW_WAIT_STAMINA_KEY: False},
+        )
+        self.assertEqual(partial, {
+            FLOW_WAIT_STAMINA_KEY: False,
+            FLOW_BACKUP_CRYSTAL_KEY: False,
+        })
+
+    def test_custom_flow_task_applies_schedule_stamina_overrides(self):
+        from types import SimpleNamespace
+        from unittest.mock import Mock
+        from src.task.CustomFlowTask import CustomFlowTask
+        from src.task.RoutineTask import RoutineTask
+
+        with tempfile.TemporaryDirectory() as folder:
+            routine = RoutineTask.__new__(RoutineTask)
+            routine.config = {
+                'Routine Plan': '默认',
+                FLOW_WAIT_STAMINA_KEY: False,
+                FLOW_BACKUP_CRYSTAL_KEY: False,
+            }
+            routine.default_config = dict(routine.config)
+            observed = {}
+
+            def fake_run_plan(plan):
+                observed['wait'] = routine.config[FLOW_WAIT_STAMINA_KEY]
+                observed['backup'] = routine.config[FLOW_BACKUP_CRYSTAL_KEY]
+
+            routine.run_selected_plan = Mock(side_effect=fake_run_plan)
+
+            runner = CustomFlowTask.__new__(CustomFlowTask)
+            runner._executor = SimpleNamespace(
+                config_folder=folder,
+                get_task_by_class=lambda cls: routine if cls is RoutineTask else None,
+                get_all_tasks=lambda: [routine],
+            )
+            runner._flow_account_key = None
+            runner._active_flow_settings = {
+                FLOW_WAIT_STAMINA_KEY: STAMINA_POLICY_OFF,
+                FLOW_BACKUP_CRYSTAL_KEY: STAMINA_POLICY_OFF,
+            }
+            runner.set_flow_detail = Mock()
+            runner.log_info = Mock()
+            runner.info_set = Mock()
+            runner.ensure_main = Mock()
+            runner.tr = lambda msg, **kw: msg
+
+            with patch('src.task.CustomFlowTask.routine_plan_options', return_value=['默认']), \
+                 patch('src.schedule_runtime.scheduled_stamina_overrides',
+                       return_value={FLOW_WAIT_STAMINA_KEY: True}):
+                CustomFlowTask._run_step(runner, 'run_task', {
+                    '任务': ROUTINE_TASK_NAME,
+                    ROUTINE_PLAN_KEY: '默认',
+                    FLOW_WAIT_STAMINA_KEY: STAMINA_POLICY_OFF,
+                    FLOW_BACKUP_CRYSTAL_KEY: STAMINA_STEP_POLICY_FOLLOW,
+                })
+
+            self.assertEqual(observed, {'wait': True, 'backup': False})
+            self.assertFalse(routine.config[FLOW_WAIT_STAMINA_KEY])
+            self.assertFalse(routine.config[FLOW_BACKUP_CRYSTAL_KEY])
+
+    def test_custom_flow_dialog_global_settings_panel_saves_and_resets(self):
+        from types import SimpleNamespace
+        from PySide6.QtWidgets import QApplication, QWidget
+        from src.gui.CustomFlowDialog import CustomFlowDialog
+
+        QApplication.instance() or QApplication([])
+        parent = QWidget()
+        with tempfile.TemporaryDirectory() as folder:
+            task = SimpleNamespace(
+                executor=SimpleNamespace(config_folder=folder),
+                config={FLOW_SELECTOR: DEFAULT_FLOW_NAME, 'Exit After Task': False},
+                default_config={FLOW_SELECTOR: DEFAULT_FLOW_NAME, 'Exit After Task': False},
+                config_description={'Exit After Task': 'exit'},
+                config_type={FLOW_SELECTOR: {'type': 'drop_down', 'options': [DEFAULT_FLOW_NAME]}},
+                tr=lambda s: s,
+                config_type_for=lambda step_id: {},
+            )
+            dlg = CustomFlowDialog(parent, task)
+            dlg._select_global_settings()
+            self.assertTrue(dlg._showing_global)
+            self.assertEqual(dlg.step_title.text(), '整体设置')
+            self.assertFalse(dlg.delete_step_button.isEnabled())
+
+            dlg._form.config[FLOW_WAIT_STAMINA_KEY] = STAMINA_POLICY_ON
+            dlg._form.config['Exit After Task'] = True
+            self.assertTrue(dlg.validate())
+            saved = FlowStepStore(folder).settings_for(DEFAULT_FLOW_NAME)
+            self.assertEqual(saved[FLOW_WAIT_STAMINA_KEY], STAMINA_POLICY_ON)
+            self.assertTrue(task.config['Exit After Task'])
+
+            dlg._reset_step()
+            self.assertEqual(
+                dlg.flow_settings[DEFAULT_FLOW_NAME],
+                default_flow_settings(),
+            )
+            self.assertFalse(dlg._exit_after_value)
+
 
 if __name__ == '__main__':
     unittest.main()

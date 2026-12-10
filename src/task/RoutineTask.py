@@ -476,7 +476,13 @@ class RoutineTask(WWOneTimeTask, BaseCombatTask):
             reset_probe()
         except Exception:
             pass
-        self.run_selected_plan(self.plan_name, status_list=status_list)
+        from src.schedule_runtime import scheduled_stamina_overrides
+        sched_stamina = scheduled_stamina_overrides()
+        if sched_stamina:
+            with account_task_config(self, sched_stamina):
+                self.run_selected_plan(self.plan_name, status_list=status_list)
+        else:
+            self.run_selected_plan(self.plan_name, status_list=status_list)
 
     def _report_identity(self, plan_name):
         """Best-effort (account key, server) for the daily report."""

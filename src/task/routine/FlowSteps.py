@@ -603,12 +603,16 @@ def normalize_flow_settings(raw, flow_names=None):
     return result
 
 
-def resolve_routine_stamina_overrides(step_params=None, flow_settings=None):
-    """Resolve effective boolean overrides with precedence: step > flow > global (omit)."""
+def resolve_routine_stamina_overrides(step_params=None, flow_settings=None, schedule_overrides=None):
+    """Resolve effective boolean overrides with precedence: schedule > step > flow > global (omit)."""
     step = step_params if isinstance(step_params, dict) else {}
     flow = flow_settings if isinstance(flow_settings, dict) else {}
+    sched = schedule_overrides if isinstance(schedule_overrides, dict) else {}
     overrides = {}
     for key in (FLOW_WAIT_STAMINA_KEY, FLOW_BACKUP_CRYSTAL_KEY):
+        if key in sched and sched[key] is not None:
+            overrides[key] = bool(sched[key])
+            continue
         step_val = step.get(key)
         if step_val in (STAMINA_POLICY_ON, STAMINA_POLICY_OFF):
             overrides[key] = (step_val == STAMINA_POLICY_ON)

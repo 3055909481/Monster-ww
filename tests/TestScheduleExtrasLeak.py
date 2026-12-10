@@ -38,7 +38,14 @@ class TestScheduleExtrasLeak(unittest.TestCase):
         self.assertTrue(extras['start_when_available'])
         self.assertEqual(
             sp._LAST_EXTRAS,
-            {'plan': '', 'account': '', 'server': '', 'start_when_available': False},
+            {
+                'plan': '',
+                'account': '',
+                'server': '',
+                'start_when_available': False,
+                'wait_stamina': '',
+                'use_backup_crystal': '',
+            },
         )
 
     def test_generate_consumes_manager_extras_once(self):
@@ -132,6 +139,30 @@ class TestScheduleExtrasLeak(unittest.TestCase):
         # Next generation must revert to false
         third_xml = manager._generate_task_xml()
         self.assertIn('<StartWhenAvailable>false</StartWhenAvailable>', third_xml)
+
+    def test_generate_encodes_and_clears_stamina_overrides(self):
+        fake_ws = types.ModuleType('Mon.util.windows_schedule')
+        fake_ws.WindowsScheduleManager = ManagerStub
+        fake_util = types.ModuleType('Mon.util')
+        fake_util.windows_schedule = fake_ws
+        with patch.dict(sys.modules, {
+                'Mon.util': fake_util,
+                'Mon.util.windows_schedule': fake_ws}):
+            sp._patch_create_task()
+
+        manager = ManagerStub()
+        manager._next_plan = '国服清体力'
+        manager._next_wait_stamina = '开启'
+        manager._next_use_backup_crystal = '关闭'
+        xml = manager._generate_task_xml()
+        self.assertIn('--schedule-wait-stamina "on"', xml)
+        self.assertIn('--schedule-backup-crystal "off"', xml)
+        self.assertEqual(manager._next_wait_stamina, '')
+        self.assertEqual(manager._next_use_backup_crystal, '')
+
+        second = manager._generate_task_xml()
+        self.assertNotIn('--schedule-wait-stamina', second)
+        self.assertNotIn('--schedule-backup-crystal', second)
 
 
 if __name__ == '__main__':

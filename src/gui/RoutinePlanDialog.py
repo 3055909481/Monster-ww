@@ -58,6 +58,21 @@ def _accent_fill(alpha: float):
     return color
 
 
+class _GlobalSettingsStub:
+    """Minimal task-like object required by ConfigForm for overall settings."""
+
+    def __init__(self, default_config, config_description, config_type):
+        self.default_config = default_config
+        self.config_description = config_description
+        self.config_type = config_type
+
+    def get_global_config_desc(self, key):
+        return None
+
+    def get_global_config(self, key):
+        return None
+
+
 class _PlanItemStub:
     """Minimal task-like object required by ConfigForm."""
 
@@ -187,6 +202,8 @@ class RoutinePlanDialog(Dialog):
             self.active_name = DEFAULT_PLAN_NAME
         self._loading = True
         self._form = None
+        self._showing_global = False
+        self._global_values = self._initial_global_values()
 
         root = QWidget(self.panel)
         layout = QHBoxLayout(root)
@@ -228,6 +245,13 @@ class RoutinePlanDialog(Dialog):
         self.delete_button.clicked.connect(self._delete_plan)
         plan_row.addWidget(self.delete_button)
         inner.addLayout(plan_row)
+
+        self.global_settings_button = Button(
+            self.task.tr('整体设置'), icon='gear', variant='subtle', parent=card
+        )
+        self.global_settings_button.setToolTip(self.task.tr('配置体力等待、备用结晶与完成后退出等整体选项'))
+        self.global_settings_button.clicked.connect(self._select_global_settings)
+        inner.addWidget(self.global_settings_button)
 
         list_row = QHBoxLayout()
         list_row.setSpacing(6)
@@ -357,6 +381,86 @@ class RoutinePlanDialog(Dialog):
     # --------------------------------------------------------------- helpers
     def _current_items(self):
         return self.plans.get(self.active_name, default_items())
+
+    def _global_spec(self):
+        from src.task.RoutineTask import (
+            BACKUP_CRYSTAL_MAX_KEY, STAMINA_GAP_KEY,
+            USE_BACKUP_CRYSTAL_KEY, WAIT_STAMINA_KEY,
+        )
+        task_defaults = getattr(self.task, 'default_config', {}) or {}
+        task_descs = getattr(self.task, 'config_description', {}) or {}
+        task_types = getattr(self.task, 'config_type', {}) or {}
+        fallback_defaults = {
+            WAIT_STAMINA_KEY: False,
+            STAMINA_GAP_KEY: 10,
+            USE_BACKUP_CRYSTAL_KEY: False,
+            BACKUP_CRYSTAL_MAX_KEY: 5,
+        }
+        keys = [WAIT_STAMINA_KEY, STAMINA_GAP_KEY, USE_BACKUP_CRYSTAL_KEY, BACKUP_CRYSTAL_MAX_KEY]
+        if 'Exit After Task' in task_defaults:
+            keys.append('Exit After Task')
+        defaults = {
+            k: deepcopy(task_defaults.get(k, fallback_defaults.get(k)))
+            for k in keys
+        }
+        descs = {k: task_descs.get(k, '') for k in keys}
+        types = {k: deepcopy(task_types[k]) for k in keys if k in task_types}
+        return defaults, descs, types
+
+    def _initial_global_values(self):
+        defaults, _, _ = self._global_spec()
+        cfg = getattr(self.task, 'config', {}) or {}
+        return {k: deepcopy(cfg.get(k, v)) for k, v in defaults.items()}
+
+    def _sync_global_button_style(self):
+        if not hasattr(self, 'global_settings_button'):
+            return
+        self.global_settings_button.setProperty('variant', 'tonal' if self._showing_global else 'subtle')
+        self.global_settings_button.style().unpolish(self.global_settings_button)
+        self.global_settings_button.style().polish(self.global_settings_button)
+
+    def _select_global_settings(self):
+        self._showing_global = True
+        self.step_list.blockSignals(True)
+        self.step_list.setCurrentRow(-1)
+        self.step_list.clearSelection()
+        self.step_list.blockSignals(False)
+        self._sync_global_button_style()
+        self._render_global_settings()
+        self._sync_buttons()
+
+    def _render_global_settings(self):
+        if self._form is not None:
+            self.form_scroll.takeWidget()
+            self._form.setParent(None)
+            self._form.deleteLater()
+            self._form = None
+        self._clear_layout(self.info_layout)
+        defaults, descs, types = self._global_spec()
+        self.tabs.setEnabled(True)
+        self.pages.setEnabled(True)
+        self.step_title.setText(self.task.tr('整体设置'))
+        self.step_description.setText(self.task.tr('配置日常一条龙的整体运行选项（体力等待、备用结晶及退出行为）。'))
+        self.reset_button.setEnabled(True)
+
+        def on_change(new_values):
+            self._global_values = deepcopy(new_values)
+
+        config = PlanItemConfig(self._global_values, defaults, on_change)
+        stub = _GlobalSettingsStub(defaults, descs, types)
+        self._form = ConfigForm(stub, config, defaults, descs, types, self.form_scroll)
+        self.form_scroll.setWidget(self._form)
+
+        from types import SimpleNamespace
+        pseudo = SimpleNamespace(
+            description=self.task.tr('配置日常一条龙的整体运行选项（体力等待、备用结晶及退出行为）。'),
+            default_config=defaults,
+            config_description=descs,
+            config_type=types,
+            stamina=0,
+        )
+        self._fill_info(pseudo, self._global_values)
+        self._show_tab(self.tabs.current_key() or 'settings')
 
     def _load_steps(self):
         self.step_list.blockSignals(True)
@@ -502,6 +606,12 @@ class RoutinePlanDialog(Dialog):
         self.plans[self.active_name] = self._collect_steps()
 
     def _reset_step(self):
+        if self._showing_global:
+            defaults, _, _ = self._global_spec()
+            self._global_values = deepcopy(defaults)
+            self._render_global_settings()
+            show_toast(self, self.task.tr('已恢复整体设置的默认值'), tone='success')
+            return
         widget_item = self.step_list.currentItem()
         if widget_item is None:
             return
@@ -515,6 +625,9 @@ class RoutinePlanDialog(Dialog):
     def _item_changed(self, current, previous):
         if self._loading:
             return
+        if current is not None and self._showing_global:
+            self._showing_global = False
+            self._sync_global_button_style()
         if previous is not None:
             previous.setData(PARAMS_ROLE, previous.data(PARAMS_ROLE))
         self.plans[self.active_name] = self._collect_steps()
@@ -543,11 +656,11 @@ class RoutinePlanDialog(Dialog):
         self._sync_buttons()
 
     def _sync_buttons(self):
-        row = self.step_list.currentRow()
+        row = -1 if self._showing_global else self.step_list.currentRow()
         count = self.step_list.count()
         self.up_button.setEnabled(row > 0)
         self.down_button.setEnabled(0 <= row < count - 1)
-        self.delete_step_button.setEnabled(count > 0)
+        self.delete_step_button.setEnabled(not self._showing_global and count > 0 and row >= 0)
 
     def _move(self, delta):
         row = self.step_list.currentRow()
@@ -672,6 +785,9 @@ class RoutinePlanDialog(Dialog):
     def validate(self):
         self.plans[self.active_name] = self._collect_steps()
         self.store.save(self.plans)
+        for key, value in self._global_values.items():
+            if self.task.config.get(key) != value:
+                self.task.config[key] = value
         self.task.config[PLAN_SELECTOR] = self.active_name
         config_type = self.task.config_type.get(PLAN_SELECTOR)
         if isinstance(config_type, dict) and 'options' in config_type:

@@ -191,5 +191,98 @@ class TestFixedStaminaCost(unittest.TestCase):
         self.assertEqual(1, len([m for m in logs if 'reached configured run count' in m]))
 
 
+class TestRoutineGlobalSettingsAndSchedule(unittest.TestCase):
+
+    def test_routine_plan_dialog_global_settings_panel_saves_and_resets(self):
+        import tempfile
+        from types import SimpleNamespace
+        from PySide6.QtWidgets import QApplication, QWidget
+        from src.gui.RoutinePlanDialog import RoutinePlanDialog
+        from src.task.RoutineTask import (
+            BACKUP_CRYSTAL_MAX_KEY, STAMINA_GAP_KEY,
+            USE_BACKUP_CRYSTAL_KEY, WAIT_STAMINA_KEY,
+        )
+
+        QApplication.instance() or QApplication([])
+        parent = QWidget()
+        with tempfile.TemporaryDirectory() as folder:
+            defaults = {
+                'Routine Plan': '默认',
+                WAIT_STAMINA_KEY: False,
+                STAMINA_GAP_KEY: 10,
+                USE_BACKUP_CRYSTAL_KEY: False,
+                BACKUP_CRYSTAL_MAX_KEY: 5,
+                'Exit After Task': False,
+            }
+            task = SimpleNamespace(
+                executor=SimpleNamespace(config_folder=folder),
+                config=dict(defaults),
+                default_config=dict(defaults),
+                config_description={k: k for k in defaults},
+                config_type={'Routine Plan': {'type': 'drop_down', 'options': ['默认']}},
+                tr=lambda s: s,
+            )
+            dlg = RoutinePlanDialog(parent, task)
+            dlg._select_global_settings()
+            self.assertTrue(dlg._showing_global)
+            self.assertEqual(dlg.step_title.text(), '整体设置')
+            self.assertFalse(dlg.delete_step_button.isEnabled())
+
+            dlg._form.config[WAIT_STAMINA_KEY] = True
+            dlg._form.config[USE_BACKUP_CRYSTAL_KEY] = True
+            dlg._form.config[STAMINA_GAP_KEY] = 15
+            dlg._form.config['Exit After Task'] = True
+            self.assertTrue(dlg.validate())
+            self.assertTrue(task.config[WAIT_STAMINA_KEY])
+            self.assertTrue(task.config[USE_BACKUP_CRYSTAL_KEY])
+            self.assertEqual(task.config[STAMINA_GAP_KEY], 15)
+            self.assertTrue(task.config['Exit After Task'])
+
+            dlg._reset_step()
+            self.assertFalse(dlg._global_values[WAIT_STAMINA_KEY])
+            self.assertEqual(dlg._global_values[STAMINA_GAP_KEY], 10)
+
+    def test_routine_task_run_applies_schedule_stamina_overrides_and_restores(self):
+        import tempfile
+        from types import SimpleNamespace
+        from unittest.mock import Mock, patch
+        from src.task.RoutineTask import (
+            RoutineTask, USE_BACKUP_CRYSTAL_KEY, WAIT_STAMINA_KEY,
+        )
+
+        with tempfile.TemporaryDirectory() as folder:
+            task = RoutineTask.__new__(RoutineTask)
+            task._executor = SimpleNamespace(config_folder=folder)
+            task.config = {
+                'Routine Plan': '默认',
+                WAIT_STAMINA_KEY: False,
+                USE_BACKUP_CRYSTAL_KEY: False,
+            }
+            task.default_config = dict(task.config)
+            task.info_set = Mock()
+            task.log_info = Mock()
+            task.tr = lambda s: s
+            observed = {}
+
+            def fake_run_plan(plan_name, status_list=None):
+                observed['wait'] = task.config[WAIT_STAMINA_KEY]
+                observed['backup'] = task.config[USE_BACKUP_CRYSTAL_KEY]
+
+            task.run_selected_plan = Mock(side_effect=fake_run_plan)
+            fake_plans = {'默认': [{'id': 'claim_daily', 'enabled': True, 'params': {}}]}
+            with patch('src.task.RoutineTask.WWOneTimeTask.run'), \
+                 patch('src.task.RoutineTask.RoutinePlanStore') as mock_store, \
+                 patch('src.schedule_runtime.scheduled_plan_for', return_value=None), \
+                 patch('src.schedule_runtime.scheduled_account', return_value=None), \
+                 patch('src.schedule_runtime.scheduled_stamina_overrides',
+                       return_value={WAIT_STAMINA_KEY: True, USE_BACKUP_CRYSTAL_KEY: True}):
+                mock_store.return_value.load.return_value = fake_plans
+                task.run()
+
+            self.assertEqual(observed, {'wait': True, 'backup': True})
+            self.assertFalse(task.config[WAIT_STAMINA_KEY])
+            self.assertFalse(task.config[USE_BACKUP_CRYSTAL_KEY])
+
+
 if __name__ == '__main__':
     unittest.main()

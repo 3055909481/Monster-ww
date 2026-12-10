@@ -1236,9 +1236,11 @@ class CustomFlowTask(WWOneTimeTask, BaseCombatTask):
                 plans = routine_plan_options(self.executor.config_folder)
                 if plan not in plans:
                     plan = DEFAULT_PLAN_NAME
+                from src.schedule_runtime import scheduled_stamina_overrides
                 stamina_overrides = resolve_routine_stamina_overrides(
                     step_params=params,
                     flow_settings=getattr(self, '_active_flow_settings', None),
+                    schedule_overrides=scheduled_stamina_overrides(),
                 )
                 if stamina_overrides:
                     with account_task_config(task, stamina_overrides):

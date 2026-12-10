@@ -65,6 +65,8 @@ class TestScheduleDialogVisibility(unittest.TestCase):
         dlg = self._dialog([FakeTask('噩梦巢穴任务', 'NightmareNestTask')])
         self._sync(dlg, 0)
         self.assertTrue(dlg.schedule_plan_combo.isHidden())
+        self.assertTrue(dlg.schedule_wait_combo.isHidden())
+        self.assertTrue(dlg.schedule_backup_combo.isHidden())
         # 账号/服务器/错过补跑对所有任务生效，不能隐藏
         self.assertFalse(dlg.schedule_account_combo.isHidden())
         self.assertFalse(dlg.schedule_server_combo.isHidden())
@@ -75,6 +77,10 @@ class TestScheduleDialogVisibility(unittest.TestCase):
         dlg = self._dialog([FakeTask('日常一条龙', 'RoutineTask')])
         self._sync(dlg, 0)
         self.assertFalse(dlg.schedule_plan_combo.isHidden())
+        self.assertFalse(dlg.schedule_wait_combo.isHidden())
+        self.assertFalse(dlg.schedule_backup_combo.isHidden())
+        self.assertEqual(dlg.schedule_wait_combo.currentText(), '跟随默认')
+        self.assertEqual(dlg.schedule_backup_combo.currentText(), '跟随默认')
         self.assertFalse(dlg.schedule_account_combo.isHidden())
         self.assertFalse(dlg.schedule_server_combo.isHidden())
         self.assertFalse(dlg.schedule_missed_check.isHidden())
@@ -86,14 +92,20 @@ class TestScheduleDialogVisibility(unittest.TestCase):
             FakeTask('噩梦巢穴任务', 'NightmareNestTask'),
         ])
         dlg.schedule_plan_combo.setCurrentText('国际服')
+        dlg.schedule_wait_combo.setCurrentText('开启')
+        dlg.schedule_backup_combo.setCurrentText('关闭')
         dlg.schedule_account_combo.setCurrentText('acc@x.com')
         dlg.schedule_server_combo.setCurrentText('国际服')
-        # 切到非一条龙：只有计划配置被隐藏并重置；账号/服务器保留
+        # 切到非一条龙：只有计划配置与体力覆盖被隐藏并重置；账号/服务器保留
         self._sync(dlg, 1)
         self.assertEqual(dlg.schedule_plan_combo.currentIndex(), 0)
+        self.assertEqual(dlg.schedule_wait_combo.currentIndex(), 0)
+        self.assertEqual(dlg.schedule_backup_combo.currentIndex(), 0)
         self.assertEqual(dlg.schedule_account_combo.currentText(), 'acc@x.com')
         self.assertEqual(dlg.schedule_server_combo.currentText(), '国际服')
         self.assertTrue(dlg.schedule_plan_combo.isHidden())
+        self.assertTrue(dlg.schedule_wait_combo.isHidden())
+        self.assertTrue(dlg.schedule_backup_combo.isHidden())
 
     def test_hidden_dialog_never_adjusts_size(self):
         """窗口未显示时切任务，不能调用 dialog.adjustSize()——它会把无 layout
@@ -123,6 +135,42 @@ class TestScheduleDialogVisibility(unittest.TestCase):
             self._sync(dlg, 1)
         fit.assert_called_once()
         adjust.assert_not_called()
+
+    def test_modify_dialog_backfills_stamina_combos(self):
+        from Mon.ui.qt.tasks.ScheduleTaskTab import ModifyScheduleTaskDialog
+        from Mon import og
+        tasks = [FakeTask('日常一条龙', 'RoutineTask')]
+        fake_executor = type('E', (), {'onetime_tasks': tasks})()
+        fake_app = type('A', (), {'tr': lambda self, text: text})()
+        task_info = type('Info', (), {
+            'name': '每日清体力',
+            'task_index': 0,
+            'task_name': '每日清体力',
+            'task_identifier': 'src.task.RoutineTask.RoutineTask',
+            'description': '',
+            'enabled': True,
+            'status': 'Ready',
+            'trigger_type': 'Daily',
+            'timeout_hours': 2,
+            'start_hour': 20,
+            'start_minute': 0,
+            'auto_exit': True,
+            'interval_days': 0,
+            'interval_hours': 0,
+            'actions': 'main.py -t 1 --routine-plan "默认" --schedule-wait-stamina "on" --schedule-backup-crystal "off"',
+            'xml_config': '<Settings><StartWhenAvailable>true</StartWhenAvailable></Settings>',
+        })()
+        with mock_patch('src.schedule_patch._plans', return_value=['默认']), \
+             mock_patch('src.schedule_patch._accounts', return_value=[]), \
+             mock_patch('src.schedule_patch._task_at_index', return_value=tasks[0]), \
+             mock_patch('src.schedule_patch._is_routine_task', return_value=True), \
+             mock_patch.object(og, 'executor', fake_executor, create=True), \
+             mock_patch.object(og, 'app', fake_app, create=True):
+            dlg = ModifyScheduleTaskDialog(task_info, PARENT)
+        self.assertFalse(dlg.schedule_wait_combo.isHidden())
+        self.assertFalse(dlg.schedule_backup_combo.isHidden())
+        self.assertEqual(dlg.schedule_wait_combo.currentText(), '开启')
+        self.assertEqual(dlg.schedule_backup_combo.currentText(), '关闭')
 
 
 if __name__ == '__main__':
