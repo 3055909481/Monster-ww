@@ -33,12 +33,45 @@ _ORIGINAL_NAME_TAG = '[ok-original-name]'
 _INSTALLED = False
 
 # on_create -> on_task_created 之间传递本次选择（框架 signal 不带这些值）
-_LAST_EXTRAS = {'plan': '', 'account': '', 'server': '', 'start_when_available': False}
+_LAST_EXTRAS = {
+    'plan': '',
+    'account': '',
+    'server': '',
+    'start_when_available': False,
+    'wait_stamina': '',
+    'use_backup_crystal': '',
+}
+_SCHEDULE_STAMINA_OPTIONS = ('跟随默认', '开启', '关闭')
+
+
+def _policy_to_cli(value):
+    text = str(value or '').strip()
+    if text == '开启':
+        return 'on'
+    if text == '关闭':
+        return 'off'
+    return None
+
+
+def _cli_to_policy(value):
+    norm = str(value or '').strip().lower()
+    if norm in ('on', 'true', '1', 'yes', '开启'):
+        return '开启'
+    if norm in ('off', 'false', '0', 'no', '关闭'):
+        return '关闭'
+    return '跟随默认'
 
 
 def _reset_extras():
     """清空跨弹窗暂存的选择，避免取消/关闭后污染下一次创建。"""
-    _LAST_EXTRAS.update({'plan': '', 'account': '', 'server': '', 'start_when_available': False})
+    _LAST_EXTRAS.update({
+        'plan': '',
+        'account': '',
+        'server': '',
+        'start_when_available': False,
+        'wait_stamina': '',
+        'use_backup_crystal': '',
+    })
 
 
 def _take_extras():
@@ -56,6 +89,8 @@ def _set_manager_extras(manager, extras):
     manager._next_account = extras.get('account', '') or ''
     manager._next_server = extras.get('server', '') or ''
     manager._next_start_when_available = bool(extras.get('start_when_available', False))
+    manager._next_wait_stamina = extras.get('wait_stamina', '') or ''
+    manager._next_use_backup_crystal = extras.get('use_backup_crystal', '') or ''
 
 
 def _clear_manager_extras(manager):
@@ -66,6 +101,8 @@ def _clear_manager_extras(manager):
     manager._next_account = ''
     manager._next_server = ''
     manager._next_start_when_available = None
+    manager._next_wait_stamina = ''
+    manager._next_use_backup_crystal = ''
 
 
 def parse_start_when_available(xml_config, default=False):
@@ -381,6 +418,21 @@ def _patch_create_dialog():
             grid.addWidget(self.schedule_server_combo, row, 1)
             row += 1
 
+            stamina_options = [_tr(opt) for opt in _SCHEDULE_STAMINA_OPTIONS]
+            self.schedule_wait_label = QLabel(_tr('等待体力恢复'), self.panel)
+            self.schedule_wait_combo = ComboBox(parent=self.panel)
+            self.schedule_wait_combo.addItems(stamina_options)
+            grid.addWidget(self.schedule_wait_label, row, 0)
+            grid.addWidget(self.schedule_wait_combo, row, 1)
+            row += 1
+
+            self.schedule_backup_label = QLabel(_tr('自动使用备用结晶'), self.panel)
+            self.schedule_backup_combo = ComboBox(parent=self.panel)
+            self.schedule_backup_combo.addItems(stamina_options)
+            grid.addWidget(self.schedule_backup_label, row, 0)
+            grid.addWidget(self.schedule_backup_combo, row, 1)
+            row += 1
+
             self.schedule_missed_label = QLabel(_tr('错过补跑'), self.panel)
             self.schedule_missed_check = QCheckBox(_tr('错过计划时间后尽快补跑'), self.panel)
             self.schedule_missed_check.setChecked(False)
@@ -399,8 +451,10 @@ def _patch_create_dialog():
                 # callers patch _is_routine_task to recognise stub task objects.
                 is_routine = _is_routine_task(selected) if selected is not None else False
                 kind = type(selected).__name__ if selected is not None else ''
-                # 计划/流程配置仅一条龙与自定义任务流可见；账号、服务器对所有任务可见。
-                for widget in (self.schedule_plan_label, self.schedule_plan_combo):
+                # 计划/流程配置及体力覆盖仅一条龙与自定义任务流可见；账号、服务器对所有任务可见。
+                for widget in (self.schedule_plan_label, self.schedule_plan_combo,
+                               self.schedule_wait_label, self.schedule_wait_combo,
+                               self.schedule_backup_label, self.schedule_backup_combo):
                     widget.setVisible(is_routine)
                 if is_routine:
                     # 一条龙显示「计划配置」，任务流显示「任务流」；复用同一
@@ -419,6 +473,8 @@ def _patch_create_dialog():
                 else:
                     # 切走时清空配置，防止残留值被写进定时任务参数
                     self.schedule_plan_combo.setCurrentIndex(0)
+                    self.schedule_wait_combo.setCurrentIndex(0)
+                    self.schedule_backup_combo.setCurrentIndex(0)
                 try:
                     # 与框架 _on_trigger_type_changed 保持一致：只在窗口可见时
                     # 用 _fit() 重新居中面板。dialog 本身铺满父窗口且没有 layout，
@@ -456,6 +512,14 @@ def _patch_create_dialog():
             _LAST_EXTRAS['start_when_available'] = (
                 bool(self.schedule_missed_check.isChecked())
                 if hasattr(self, 'schedule_missed_check') else False
+            )
+            _LAST_EXTRAS['wait_stamina'] = (
+                self.schedule_wait_combo.currentText()
+                if is_routine and hasattr(self, 'schedule_wait_combo') else ''
+            )
+            _LAST_EXTRAS['use_backup_crystal'] = (
+                self.schedule_backup_combo.currentText()
+                if is_routine and hasattr(self, 'schedule_backup_combo') else ''
             )
         except Exception:
             _reset_extras()
@@ -529,6 +593,27 @@ def _patch_modify_dialog():
             grid.addWidget(self.schedule_server_combo, row, 1)
             row += 1
 
+            stamina_options = [_tr(opt) for opt in _SCHEDULE_STAMINA_OPTIONS]
+            self.schedule_wait_label = QLabel(_tr('等待体力恢复'), self.panel)
+            self.schedule_wait_combo = ComboBox(parent=self.panel)
+            self.schedule_wait_combo.addItems(stamina_options)
+            self.schedule_wait_combo.setCurrentText(_tr(_cli_to_policy(old.get('wait_stamina'))))
+            self.schedule_wait_label.setVisible(is_routine)
+            self.schedule_wait_combo.setVisible(is_routine)
+            grid.addWidget(self.schedule_wait_label, row, 0)
+            grid.addWidget(self.schedule_wait_combo, row, 1)
+            row += 1
+
+            self.schedule_backup_label = QLabel(_tr('自动使用备用结晶'), self.panel)
+            self.schedule_backup_combo = ComboBox(parent=self.panel)
+            self.schedule_backup_combo.addItems(stamina_options)
+            self.schedule_backup_combo.setCurrentText(_tr(_cli_to_policy(old.get('use_backup_crystal'))))
+            self.schedule_backup_label.setVisible(is_routine)
+            self.schedule_backup_combo.setVisible(is_routine)
+            grid.addWidget(self.schedule_backup_label, row, 0)
+            grid.addWidget(self.schedule_backup_combo, row, 1)
+            row += 1
+
             missed_value = parse_start_when_available(
                 getattr(task_info, 'xml_config', ''), default=False
             )
@@ -562,6 +647,14 @@ def _patch_modify_dialog():
             _LAST_EXTRAS['start_when_available'] = (
                 bool(self.schedule_missed_check.isChecked())
                 if hasattr(self, 'schedule_missed_check') else False
+            )
+            _LAST_EXTRAS['wait_stamina'] = (
+                self.schedule_wait_combo.currentText()
+                if is_routine and hasattr(self, 'schedule_wait_combo') else ''
+            )
+            _LAST_EXTRAS['use_backup_crystal'] = (
+                self.schedule_backup_combo.currentText()
+                if is_routine and hasattr(self, 'schedule_backup_combo') else ''
             )
         except Exception:
             _reset_extras()
@@ -624,6 +717,8 @@ def _patch_create_task():
         account = getattr(self, '_next_account', '') or ''
         server = getattr(self, '_next_server', '') or ''
         start_when_available = getattr(self, '_next_start_when_available', None)
+        wait_stamina = getattr(self, '_next_wait_stamina', '') or ''
+        use_backup_crystal = getattr(self, '_next_use_backup_crystal', '') or ''
         _clear_manager_extras(self)
         xml = apply_start_when_available(
             xml, False if start_when_available is None else bool(start_when_available)
@@ -631,7 +726,13 @@ def _patch_create_task():
         effective_plan = None if plan.startswith(('不限制', '当前账号')) or not plan else plan
         effective_account = None if account.startswith(('不限制', '当前账号')) or not account else account
         effective_server = None if server.startswith(('跟随全局', '不限制')) or server not in ('国服', '国际服') else server
-        extra = build_task_args(effective_plan, effective_account, effective_server)
+        extra = build_task_args(
+            effective_plan,
+            effective_account,
+            effective_server,
+            wait_stamina=_policy_to_cli(wait_stamina),
+            use_backup_crystal=_policy_to_cli(use_backup_crystal),
+        )
         if not extra:
             return xml
         logger.info('schedule task args encoded: plan_set=%s, server=%s',
