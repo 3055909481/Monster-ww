@@ -23,8 +23,11 @@ from src.task.DailyTask import DailyTask
 from src.task.DomainTask import DomainNotFoundException
 from src.task.FarmEchoTask import FarmEchoTask
 from src.task.ForgeryTask import ForgeryTask
+from src.task.MatrixTask import MatrixTask
 from src.task.SimulationTask import SimulationTask
 from src.task.TacetTask import TacetTask
+from src.task.TowerTask import TowerTask
+from src.task.WastesTask import WastesTask
 from src.task.TrainingGuideTask import (
     BUDGET_KEY as GUIDE_BUDGET_KEY,
     ROLE_KEY as GUIDE_ROLE_KEY,
@@ -878,6 +881,34 @@ class RoutineTask(WWOneTimeTask, BaseCombatTask):
             self._ak_control_step(entry_id, params)
             if entry_id == AK_STOP:
                 return
+        elif entry_id == 'endgame_tower':
+            task = self.get_task_by_class(TowerTask)
+            cfg = {
+                TowerTask.CONFIG_RETRY: max(0, int(params.get(TowerTask.CONFIG_RETRY, 1) or 0)),
+                TowerTask.CONFIG_REHEARSAL: bool(params.get(TowerTask.CONFIG_REHEARSAL, False)),
+                TowerTask.CONFIG_FULL: bool(params.get(TowerTask.CONFIG_FULL, False)),
+                TowerTask.CONFIG_ONLY: str(params.get(TowerTask.CONFIG_ONLY, '') or ''),
+            }
+            with account_task_config(task, cfg):
+                task.run()
+        elif entry_id == 'endgame_matrix':
+            task = self.get_task_by_class(MatrixTask)
+            cfg = {
+                MatrixTask.CONFIG_SUB: str(params.get(MatrixTask.CONFIG_SUB, '奇点扩张') or '奇点扩张'),
+                MatrixTask.CONFIG_BUFF: max(1, min(4, int(params.get(MatrixTask.CONFIG_BUFF, 1) or 1))),
+                MatrixTask.CONFIG_REHEARSAL: bool(params.get(MatrixTask.CONFIG_REHEARSAL, False)),
+            }
+            with account_task_config(task, cfg):
+                task.run()
+        elif entry_id == 'endgame_wastes':
+            task = self.get_task_by_class(WastesTask)
+            cfg = {
+                WastesTask.CONFIG_REHEARSAL: bool(params.get(WastesTask.CONFIG_REHEARSAL, False)),
+                WastesTask.CONFIG_SKIP_MAXED: bool(params.get(WastesTask.CONFIG_SKIP_MAXED, True)),
+                WastesTask.CONFIG_TOKENS: bool(params.get(WastesTask.CONFIG_TOKENS, True)),
+            }
+            with account_task_config(task, cfg):
+                task.run()
         else:
             raise ValueError(self.tr('未知流水线步骤：{id}').format(id=entry_id))
         self.ensure_main()

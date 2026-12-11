@@ -436,6 +436,7 @@ config = {
         'group:Multi-account': {'light': '#7650A5', 'dark': '#C2A3EA'},
         'group:Diagnostics': {'light': '#3F6C8C', 'dark': '#8EBAD6'},
         'group:版本活动': {'light': '#B4682A', 'dark': '#F0AE72'},
+        'group:周期活动': {'light': '#9A4A7A', 'dark': '#E09AC2'},
     },
     'config_folder': CONFIG_FOLDER,
     'blur_area': blur_area,
@@ -450,6 +451,7 @@ config = {
         ["src.gui.CustomFlowTab", "CustomFlowTab"],
         ["src.gui.TaskMonitorTab", "TaskMonitorTab"],
         ["src.gui.DailyReportTab", "DailyReportTab"],
+        ["src.gui.EndgameTab", "EndgameTab"],
         # 跑轴记录/复盘暂时移除：recorder.py 的嵌套 wrapper 无法 Cython 编译，
         # 保留源码会泄露实现。代码仍在仓库，需要时恢复这行和 src/recorder/。
     ],
@@ -587,6 +589,10 @@ config = {
         # 版本活动（3.8）：单列分组，不并入日常活动
         ["src.task.GalGameTask", "GalGameTask"],
         ["src.task.RahaiBlocksTask", "RahaiBlocksTask"],
+        # 周期活动（自动打本）
+        ["src.task.TowerTask", "TowerTask"],
+        ["src.task.MatrixTask", "MatrixTask"],
+        ["src.task.WastesTask", "WastesTask"],
         # ADB / Android-emulator technical validation (capture + OCR + tap only).
         ["src.task.AdbDiagnosisTask", "AdbDiagnosisTask"],
         # ["src.task.DiagnosisTask", "DiagnosisTask"],

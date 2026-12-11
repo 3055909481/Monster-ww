@@ -59,7 +59,7 @@ from src.char.Yuanwu import Yuanwu
 from src.char.Zani import Zani
 from src.char.Zhezhi import Zhezhi
 # 本地工坊/角色代码特有的自定义类加载器（上游无），保留以不破坏流程配置 UI。
-from src.char.CustomCharLoader import load_team_char_class, normalize_team
+from src.char.CustomCharLoader import get_team_key, load_team_char_class, normalize_team
 
 _char_dict_raw = {
     Labels.char_aalto: {'cls': Aalto, 'char_type': CharType.SUB_DPS,
@@ -186,11 +186,11 @@ def _apply_char_config(task, char, info):
     return char
 
 
-def _find_registered_char(task, box, info):
+def _find_registered_char(task, box, info, threshold=0.6):
     template_names = info['template_names']
     if len(template_names) == 1:
-        return task.find_one(template_names[0], box=box, threshold=0.6)
-    return task.find_best_match_in_box(box, template_names, threshold=0.6)
+        return task.find_one(template_names[0], box=box, threshold=threshold)
+    return task.find_best_match_in_box(box, template_names, threshold=threshold)
 
 
 def get_char_by_pos(task, box, index, old_char):
@@ -200,7 +200,7 @@ def get_char_by_pos(task, box, index, old_char):
     char = None
     if old_char and old_char.confidence > 0.92 and old_char.char_name in char_names:
         info = char_dict.get(old_char.char_name)
-        char = _find_registered_char(task, box, info)
+        char = _find_registered_char(task, box, info, threshold=0.85)
         if char:
             cls = info.get('cls')
             # 兼容工坊自定义角色类（继承 BaseChar 但同名）：只要类名与内置类一致则保留实例
@@ -247,8 +247,12 @@ def apply_team_char_classes(task, chars):
         team = normalize_team(builtin_classes)
     except ValueError:
         return chars
+    team_key = get_team_key(team)
+    same_team_prefix = f'monster_ww_team_{team_key}_'
+    overrides = getattr(task, 'team_code_overrides', None)
+    folder = overrides.get(team_key) if isinstance(overrides, dict) else None
     for index, (char, builtin_cls) in enumerate(zip(chars, builtin_classes)):
-        desired_cls = load_team_char_class(builtin_cls, team)
+        desired_cls = load_team_char_class(builtin_cls, team, folder=folder)
         if type(char) is desired_cls:
             continue
         replacement = desired_cls(

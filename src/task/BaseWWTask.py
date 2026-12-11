@@ -49,6 +49,8 @@ RESOURCE_VERIFY_FAIL_TEXTS = [
     re.compile("resource verification failed", re.IGNORECASE),
 ]
 RESOURCE_VERIFY_CONFIRM_TEXTS = ["确认", "確認", "Confirm"]
+# 队伍 HUD「不在」要一直有人看着才连成一段: 两次看到不在隔了这么久 (中间没人看), 从后一次重新算。见 note_team_hud
+TEAM_HUD_GAP = 5.0
 # 诊断节流：同类日志/截图至少间隔这么久再记一次，避免刷屏。
 DIAGNOSTIC_LOG_INTERVAL = 10
 DIAGNOSTIC_SHOT_INTERVAL = 30
@@ -122,6 +124,8 @@ def delegate_sleep_check(parent, child):
 
 class BaseWWTask(BaseTask):
     map_zoomed = False
+    # 最近一次看到队伍 HUD 在 / 这一段「不在」从哪一帧起 / 最近一次看到不在, 都是画面截下来的时刻。见 note_team_hud
+    team_hud = (0.0, 0.0, 0.0)
     _GARDEN_SETTLE_LEAVE_POS = (0.425, 0.47)
 
     def __init__(self, *args, **kwargs):
@@ -2488,9 +2492,25 @@ class BaseWWTask(BaseTask):
                 exist_count += 1
         if exist_count == 2 or exist_count == 1:
             self.logged_in = True
+            self.note_team_hud(True)
             return True, current, exist_count + 1
         else:
+            self.note_team_hud(False)
             return False, -1, exist_count + 1
+
+    def note_team_hud(self, visible):
+        """记下这一帧队伍 HUD 在不在 (team_hud), 按画面是哪一刻截的算, 同一帧读几遍只算一次。"""
+        at = getattr(getattr(self, 'executor', None), '_last_frame_time', None)
+        if at is None:
+            at = time.time()
+        seen, missing, gone = self.team_hud
+        if visible:
+            if at > seen:
+                self.team_hud = (at, missing, gone)
+        elif at > gone:
+            if missing <= seen or at - gone > TEAM_HUD_GAP:
+                missing = at
+            self.team_hud = (seen, missing, at)
 
         # Function to check if a component forms a ring
 

@@ -6,6 +6,7 @@ from src.char.CharFactory import char_names
 from src.scene.WWScene import WWScene
 from src.task.BaseCombatTask import (
     BaseCombatTask, NotInCombatException, CharDeadException, StuckCharTurnException,
+    TeamChangedException,
 )
 from src.task.task_icons import task_icon
 
@@ -14,6 +15,7 @@ logger = Logger.get_logger(__name__)
 
 class AutoCombatTask(BaseCombatTask, TriggerTask):
     owns_switch_healer_config = True
+    auto_refresh_team = True
     _reset_combat_on_run = False
     # 长时间没有任何切人/解放进展时，只做任务级软复位，不注入战斗操作。
     # 阈值放保守些，避免打断主 C 的正常站场输出。
@@ -163,10 +165,16 @@ class AutoCombatTask(BaseCombatTask, TriggerTask):
         while self.in_combat():
             ret = True
             try:
+                self.check_team_changed()
                 if not switched_to_healer:
                     self.switch_healer()
                     switched_to_healer = True
                 current = self.get_current_char()
+                if current is None:
+                    logger.warning('auto_combat_task current_char is None, resetting combat state')
+                    BaseCombatTask.combat_end(self)
+                    self.reset_auto_combat('current char none')
+                    return ret
                 before_skills = (
                     getattr(current, 'last_liberation', 0),
                     getattr(current, 'last_res', 0),
@@ -198,6 +206,11 @@ class AutoCombatTask(BaseCombatTask, TriggerTask):
                 current = self.get_current_char(raise_exception=False)
                 if current is not None:
                     current.switch_next_char()
+            except TeamChangedException as e:
+                logger.info(f'auto_combat_task_team_changed {int(time.time() - combat_start)} {e}')
+                BaseCombatTask.combat_end(self)
+                self.reset_auto_combat('team changed')
+                return ret
             except CharDeadException:
                 self.log_error(self.tr('Characters dead'), notify=True)
                 ret = False

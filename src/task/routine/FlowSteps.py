@@ -79,6 +79,9 @@ TASK_REFERENCES = {
     '刷取声骸': ('src.task.FarmEchoTask', 'FarmEchoTask'),
     '周度游历奖励': ('src.task.DailyTask', 'DailyTask'),
     REDEEM_TASK_NAME: ('src.task.DailyTask', 'DailyTask'),
+    '自动深塔': ('src.task.TowerTask', 'TowerTask'),
+    '自动矩阵': ('src.task.MatrixTask', 'MatrixTask'),
+    '自动海墟': ('src.task.WastesTask', 'WastesTask'),
 }
 
 ROUTINE_TASK_NAME = '日常一条龙'
@@ -273,6 +276,9 @@ ENTRIES = [
                       ],
                       '周度游历奖励': [],
                       REDEEM_TASK_NAME: [REDEEM_CODES_KEY, REDEEM_SKIP_KEY, REDEEM_CLAIM_MAIL_KEY],
+                      '自动深塔': [],
+                      '自动矩阵': [],
+                      '自动海墟': [],
                   }},
          ROUTINE_PLAN_KEY: {'type': 'line_edit'},
          FLOW_WAIT_STAMINA_KEY: {'type': 'drop_down', 'options': list(STEP_STAMINA_POLICY_OPTIONS)},
