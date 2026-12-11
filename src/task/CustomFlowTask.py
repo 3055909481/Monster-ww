@@ -1374,6 +1374,11 @@ class CustomFlowTask(WWOneTimeTask, BaseCombatTask):
                     skip_recorded=bool(params.get(REDEEM_SKIP_KEY, True)),
                     claim_mail=bool(params.get(REDEEM_CLAIM_MAIL_KEY, True)),
                 )
+            elif class_name in ('TowerTask', 'MatrixTask', 'WastesTask', 'ScanRosterTask'):
+                from src.endgame.accounts import resolve_task_account, use_endgame_account
+                account = target or resolve_task_account(self)
+                with use_endgame_account(task, account):
+                    self.run_task_by_class(task_class)
             else:
                 self.run_task_by_class(task_class)
         self.ensure_main(time_out=180)

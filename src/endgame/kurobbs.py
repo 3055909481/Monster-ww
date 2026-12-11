@@ -1,0 +1,564 @@
+"""KuroBBS (库街区) optional resonator roster importer (CN official server only)."""
+
+from dataclasses import dataclass, field
+from datetime import datetime, timedelta, timezone
+import hashlib
+import json
+from pathlib import Path
+import threading
+import time
+import uuid
+
+import requests
+
+from Mon import Logger
+
+from src.char.BaseChar import Elements
+from src.endgame.accounts import (
+    DEFAULT_ACCOUNT,
+    kurobbs_checkin_state_path,
+    kurobbs_config_path,
+    list_endgame_accounts,
+)
+from src.endgame.characters import ROVER, ROVER_FORMS, all_characters, match_member
+from src.endgame.roster import MAX_CHAIN, RosterBook
+
+logger = Logger.get_logger(__name__)
+
+ROLE_LIST_URL = 'https://api.kurobbs.com/user/role/findRoleList'
+REFRESH_URL = 'https://api.kurobbs.com/aki/roleBox/akiBox/refreshData'
+ROLE_DATA_URL = 'https://api.kurobbs.com/aki/roleBox/akiBox/roleData'
+USER_MINE_URL = 'https://api.kurobbs.com/user/mineV2'
+DEFAULT_ROLE_URL = 'https://api.kurobbs.com/gamer/role/default'
+GAME_SIGN_URL = 'https://api.kurobbs.com/encourage/signIn/v2'
+COMMUNITY_SIGN_URL = 'https://api.kurobbs.com/user/signIn'
+GAME_ID_WW = '3'
+DEFAULT_SERVER_ID = '76402e5b20be2c39f095a152090afddc'
+DEFAULT_TIMEOUT = 15
+_BEIJING_TZ = timezone(timedelta(hours=8))
+_DEFAULT_DEVCODE = '2fba3859fe9bfe9099f2696b8648c2c6'
+_CONFIG_DEFAULT = {'token': '', 'role_id': '', 'auto_checkin': True}
+
+_ROVER_ATTR_HINTS = {
+    '衍射': Elements.SPECTRO,
+    '光': Elements.SPECTRO,
+    '气动': Elements.WIND,
+    '氣動': Elements.WIND,
+    '风': Elements.WIND,
+    '風': Elements.WIND,
+    '湮灭': Elements.HAVOC,
+    '湮滅': Elements.HAVOC,
+    '暗': Elements.HAVOC,
+    '导电': Elements.ELECTRIC,
+    '導電': Elements.ELECTRIC,
+    '雷': Elements.ELECTRIC,
+}
+
+_ATTR_ID_TO_ELEMENT = {
+    1: Elements.ICE,
+    2: Elements.FIRE,
+    3: Elements.ELECTRIC,
+    4: Elements.WIND,
+    5: Elements.SPECTRO,
+    6: Elements.HAVOC,
+}
+
+
+@dataclass(frozen=True)
+class KuroImportResult:
+    roles: dict = field(default_factory=dict)  # class_name -> chain (0..6)
+    rover_forms: dict = field(default_factory=dict)  # Elements -> chain (0..6)
+    unmatched: tuple = ()
+    role_id: str = ''
+    role_name: str = ''
+
+
+def _headers(token, dev_code=None):
+    token_str = str(token or '').strip()
+    if not token_str:
+        raise ValueError('请先填写库街区 token')
+    dev = dev_code or _DEFAULT_DEVCODE or str(uuid.uuid4())
+    return {
+        'osversion': 'Android',
+        'devcode': dev,
+        'devCode': dev,
+        'countrycode': 'CN',
+        'ip': '10.0.2.233',
+        'model': '2211133C',
+        'source': 'android',
+        'lang': 'zh-Hans',
+        'version': '1.0.9',
+        'versioncode': '1090',
+        'token': token_str,
+        'content-type': 'application/x-www-form-urlencoded; charset=utf-8',
+        'accept-encoding': 'gzip',
+        'user-agent': 'okhttp/3.10.0',
+    }
+
+
+def _check_api_payload(payload, action):
+    if not isinstance(payload, dict):
+        raise ValueError(f'{action} 返回格式异常')
+    code = payload.get('code')
+    if code not in (200, '200', 0, '0', None) or payload.get('success') is False:
+        msg = str(payload.get('msg') or payload.get('message') or f'code={code}')
+        raise ValueError(f'{action} 失败: {msg}')
+    return payload.get('data')
+
+
+def fetch_bound_roles(token, session=None, timeout=DEFAULT_TIMEOUT):
+    """Query Wuthering Waves roles bound to this KuroBBS token."""
+    client = session or requests
+    try:
+        resp = client.post(
+            ROLE_LIST_URL,
+            headers=_headers(token),
+            data={'gameId': GAME_ID_WW},
+            timeout=timeout,
+        )
+        resp.raise_for_status()
+        payload = resp.json()
+    except requests.RequestException as e:
+        raise ValueError(f'连接库街区失败: {e}') from e
+    except ValueError as e:
+        raise ValueError(f'库街区响应解析失败: {e}') from e
+
+    data = _check_api_payload(payload, '获取绑定角色')
+    items = data if isinstance(data, list) else (data.get('list') if isinstance(data, dict) else None)
+    roles = []
+    for item in items or ():
+        if not isinstance(item, dict):
+            continue
+        role_id = str(item.get('roleId') or '').strip()
+        if not role_id:
+            continue
+        roles.append({
+            'roleId': role_id,
+            'roleName': str(item.get('roleName') or '').strip(),
+            'serverId': str(item.get('serverId') or DEFAULT_SERVER_ID).strip(),
+            'serverName': str(item.get('serverName') or '').strip(),
+        })
+    return roles
+
+
+def fetch_role_box(token, role_id, server_id=DEFAULT_SERVER_ID, session=None, timeout=DEFAULT_TIMEOUT):
+    """Refresh (best-effort) and fetch the resonator box payload for a UID."""
+    uid = str(role_id or '').strip()
+    if not uid:
+        raise ValueError('缺少游戏 UID (roleId)')
+    srv = str(server_id or DEFAULT_SERVER_ID).strip() or DEFAULT_SERVER_ID
+    client = session or requests
+    headers = _headers(token)
+    body = {'gameId': GAME_ID_WW, 'roleId': uid, 'serverId': srv}
+
+    try:
+        client.post(REFRESH_URL, headers=headers, data=body, timeout=timeout)
+    except requests.RequestException as e:
+        logger.debug(f'kurobbs: refreshData skipped ({e})')
+
+    try:
+        resp = client.post(ROLE_DATA_URL, headers=headers, data=body, timeout=timeout)
+        resp.raise_for_status()
+        payload = resp.json()
+    except requests.RequestException as e:
+        raise ValueError(f'读取库街区角色数据失败: {e}') from e
+    except ValueError as e:
+        raise ValueError(f'库街区角色数据解析失败: {e}') from e
+
+    data = _check_api_payload(payload, '读取角色数据')
+    return data if isinstance(data, dict) else {}
+
+
+def _extract_chain(item):
+    for key in ('chainUnlockNum', 'chainNum', 'chain', 'resonanceChain'):
+        val = item.get(key)
+        if val is not None and not isinstance(val, bool):
+            try:
+                return max(0, min(MAX_CHAIN, int(val)))
+            except (TypeError, ValueError):
+                pass
+    return 0
+
+
+def _rover_form_from_item(item, raw_name):
+    for hint, element in _ROVER_ATTR_HINTS.items():
+        if hint in raw_name:
+            return element
+    attr_id = item.get('attributeId')
+    if attr_id is not None:
+        try:
+            elem = _ATTR_ID_TO_ELEMENT.get(int(attr_id))
+            if elem in ROVER_FORMS:
+                return elem
+        except (TypeError, ValueError):
+            pass
+    return None
+
+
+def parse_kurobbs_roles(payload, role_id='', role_name=''):
+    """Parse KuroBBS roleData payload into ``KuroImportResult``."""
+    data = payload.get('data') if isinstance(payload, dict) and 'data' in payload else payload
+    raw_list = None
+    if isinstance(data, dict):
+        raw_list = data.get('roleList') or data.get('roles')
+    elif isinstance(data, list):
+        raw_list = data
+
+    known = all_characters()
+    roles = {}
+    rover_forms = {}
+    unmatched = []
+    for item in raw_list or ():
+        if not isinstance(item, dict):
+            continue
+        raw_name = str(item.get('roleName') or item.get('name') or '').strip()
+        if not raw_name:
+            continue
+        chain = _extract_chain(item)
+        matched = match_member(raw_name, known)
+        if matched is None and '漂泊者' in raw_name:
+            matched = ROVER
+        if matched is None:
+            unmatched.append(raw_name)
+            continue
+        if matched == ROVER:
+            form = _rover_form_from_item(item, raw_name)
+            targets = (form,) if form in ROVER_FORMS else ROVER_FORMS
+            for target_form in targets:
+                prev = rover_forms.get(target_form)
+                rover_forms[target_form] = chain if prev is None else max(prev, chain)
+        else:
+            prev = roles.get(matched)
+            roles[matched] = chain if prev is None else max(prev, chain)
+
+    return KuroImportResult(
+        roles=roles,
+        rover_forms=rover_forms,
+        unmatched=tuple(unmatched),
+        role_id=str(role_id or ''),
+        role_name=str(role_name or ''),
+    )
+
+
+def apply_imported_roster(existing_book, result, replace_owned=True):
+    """Merge ``KuroImportResult`` into a ``RosterBook`` copy."""
+    base = existing_book if isinstance(existing_book, RosterBook) else RosterBook()
+    chains = dict(base.chains)
+    rover_chains = dict(base.rover_chains)
+    members = set() if replace_owned else set(base.members)
+    rover_forms = set(ROVER_FORMS) if not base.rover_forms else set(base.rover_forms)
+
+    for class_name, chain in result.roles.items():
+        chains[class_name] = max(0, min(MAX_CHAIN, int(chain)))
+        members.add(class_name)
+    for form, chain in result.rover_forms.items():
+        rover_chains[form] = max(0, min(MAX_CHAIN, int(chain)))
+        rover_forms.add(form)
+
+    return RosterBook(
+        chains=chains,
+        rover_chains=rover_chains,
+        members=members,
+        rover_forms=rover_forms,
+    )
+
+
+def import_kurobbs_roster(
+    token,
+    role_id='',
+    server_id='',
+    replace_owned=True,
+    existing_book=None,
+    session=None,
+):
+    """Fetch roles from KuroBBS and return ``(new_book, KuroImportResult)``."""
+    uid = str(role_id or '').strip()
+    srv = str(server_id or '').strip()
+    role_name = ''
+    if not uid:
+        bound = fetch_bound_roles(token, session=session)
+        if not bound:
+            raise ValueError('该库街区账号下未找到绑定的鸣潮角色（仅支持国服官服）')
+        uid = bound[0]['roleId']
+        srv = srv or bound[0]['serverId']
+        role_name = bound[0]['roleName']
+    data = fetch_role_box(token, uid, server_id=srv or DEFAULT_SERVER_ID, session=session)
+    result = parse_kurobbs_roles(data, role_id=uid, role_name=role_name)
+    if not result.roles and not result.rover_forms:
+        raise ValueError('库街区返回的角色列表为空，请先在库街区 App 打开一次鸣潮战绩卡片刷新数据')
+    new_book = apply_imported_roster(existing_book, result, replace_owned=replace_owned)
+    return new_book, result
+
+
+# ---------------- 配置持久化与每日自动签到 ----------------
+
+@dataclass(frozen=True)
+class KuroCheckinResult:
+    game_ok: bool
+    game_msg: str
+    community_ok: bool
+    community_msg: str
+    already_done: bool = False
+    summary: str = ''
+
+
+def load_kurobbs_config(account=None, path=None):
+    target = Path(path) if path else kurobbs_config_path(account)
+    cfg = dict(_CONFIG_DEFAULT)
+    try:
+        stored = json.loads(target.read_text(encoding='utf-8'))
+    except FileNotFoundError:
+        return cfg
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as e:
+        logger.warning(f'kurobbs: read config failed {target}: {e}')
+        return cfg
+    if isinstance(stored, dict):
+        cfg['token'] = str(stored.get('token') or '').strip()
+        cfg['role_id'] = str(stored.get('role_id') or '').strip()
+        cfg['auto_checkin'] = bool(stored.get('auto_checkin', True))
+    return cfg
+
+
+def save_kurobbs_config(data, account=None, path=None):
+    target = Path(path) if path else kurobbs_config_path(account)
+    payload = {
+        'token': str((data or {}).get('token') or '').strip(),
+        'role_id': str((data or {}).get('role_id') or '').strip(),
+        'auto_checkin': bool((data or {}).get('auto_checkin', True)),
+    }
+    target.parent.mkdir(parents=True, exist_ok=True)
+    temp = target.with_name(target.name + '.tmp')
+    temp.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding='utf-8')
+    temp.replace(target)
+    return target
+
+
+def beijing_today(now=None):
+    """Return ``('YYYY-MM-DD', 'MM')`` in Asia/Shanghai (UTC+8)."""
+    if now is None:
+        dt = datetime.now(_BEIJING_TZ)
+    elif now.tzinfo is None:
+        dt = now.replace(tzinfo=_BEIJING_TZ)
+    else:
+        dt = now.astimezone(_BEIJING_TZ)
+    return dt.strftime('%Y-%m-%d'), dt.strftime('%m')
+
+
+def _is_already_signed(code, msg):
+    if code in (1511, '1511'):
+        return True
+    text = str(msg or '')
+    return any(word in text for word in ('已签到', '重复签到', '已簽到', '重複簽到'))
+
+
+def _is_sign_ok(payload):
+    if not isinstance(payload, dict):
+        return False, '响应格式异常', False
+    code = payload.get('code')
+    msg = str(payload.get('msg') or payload.get('message') or '')
+    if _is_already_signed(code, msg):
+        return True, msg or '今日已签到', True
+    if payload.get('success') is True or code in (200, '200', 0, '0'):
+        return True, msg or '签到成功', False
+    return False, msg or f'code={code}', False
+
+
+def _post_json(client, url, headers, data, timeout):
+    try:
+        resp = client.post(url, headers=headers, data=data, timeout=timeout)
+        resp.raise_for_status()
+        payload = resp.json()
+    except requests.RequestException as e:
+        raise ValueError(f'请求失败: {e}') from e
+    except ValueError as e:
+        raise ValueError(f'响应解析失败: {e}') from e
+    if not isinstance(payload, dict):
+        raise ValueError('返回格式异常')
+    return payload
+
+
+def checkin_kurobbs(token, role_id='', session=None, timeout=DEFAULT_TIMEOUT, now=None):
+    """Perform KuroBBS game + community daily check-in (referencing leeezep/kurobbs_auto_checkin)."""
+    headers = _headers(token)
+    client = session or requests
+    _, month_str = beijing_today(now)
+
+    game_ok = False
+    game_msg = ''
+    game_already = False
+    try:
+        mine_payload = _post_json(client, USER_MINE_URL, headers, {'type': 1}, timeout)
+        mine_data = _check_api_payload(mine_payload, '获取库街区用户信息') or {}
+        user_id = (mine_data.get('mine') or {}).get('userId', 0)
+
+        role_payload = _post_json(client, DEFAULT_ROLE_URL, headers, {'queryUserId': user_id}, timeout)
+        role_data = _check_api_payload(role_payload, '获取默认游戏角色') or {}
+        role_list = role_data.get('defaultRoleList') or []
+        if not role_list:
+            raise ValueError('未找到默认游戏角色')
+
+        wanted_uid = str(role_id or '').strip()
+        chosen = None
+        if wanted_uid:
+            chosen = next((r for r in role_list if str(r.get('roleId') or '') == wanted_uid), None)
+        if chosen is None:
+            chosen = next((r for r in role_list if str(r.get('gameId') or '') == GAME_ID_WW), None)
+        if chosen is None:
+            chosen = role_list[0]
+
+        sign_data = {
+            'gameId': chosen.get('gameId', 3),
+            'serverId': chosen.get('serverId', DEFAULT_SERVER_ID),
+            'roleId': chosen.get('roleId', 0),
+            'userId': chosen.get('userId', user_id),
+            'reqMonth': month_str,
+        }
+        sign_payload = _post_json(client, GAME_SIGN_URL, headers, sign_data, timeout)
+        game_ok, game_msg, game_already = _is_sign_ok(sign_payload)
+    except Exception as e:  # noqa: BLE001
+        game_ok = False
+        game_msg = str(e)
+
+    comm_ok = False
+    comm_msg = ''
+    comm_already = False
+    try:
+        comm_payload = _post_json(client, COMMUNITY_SIGN_URL, headers, {'gameId': 2}, timeout)
+        comm_ok, comm_msg, comm_already = _is_sign_ok(comm_payload)
+    except Exception as e:  # noqa: BLE001
+        comm_ok = False
+        comm_msg = str(e)
+
+    already_done = bool(game_ok and comm_ok and game_already and comm_already)
+    parts = []
+    if game_ok:
+        parts.append('游戏今日已签到' if game_already else '游戏签到成功')
+    else:
+        parts.append(f'游戏签到失败({game_msg})')
+    if comm_ok:
+        parts.append('社区今日已签到' if comm_already else '社区签到成功')
+    else:
+        parts.append(f'社区签到失败({comm_msg})')
+
+    return KuroCheckinResult(
+        game_ok=game_ok,
+        game_msg=game_msg,
+        community_ok=comm_ok,
+        community_msg=comm_msg,
+        already_done=already_done,
+        summary='，'.join(parts),
+    )
+
+
+def load_checkin_state(path=None):
+    target = Path(path) if path else kurobbs_checkin_state_path()
+    try:
+        data = json.loads(target.read_text(encoding='utf-8'))
+    except FileNotFoundError:
+        return {}
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as e:
+        logger.warning(f'kurobbs: read checkin state failed {target}: {e}')
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def save_checkin_state(state, path=None):
+    target = Path(path) if path else kurobbs_checkin_state_path()
+    target.parent.mkdir(parents=True, exist_ok=True)
+    temp = target.with_name(target.name + '.tmp')
+    temp.write_text(json.dumps(state, ensure_ascii=False, indent=2), encoding='utf-8')
+    temp.replace(target)
+    return target
+
+
+def maybe_daily_kurobbs_checkin(
+    account=None,
+    force=False,
+    session=None,
+    now=None,
+    config_path=None,
+    state_path=None,
+):
+    """Run KuroBBS check-in once per Beijing day for the account if token & auto_checkin are set."""
+    cfg = load_kurobbs_config(account=account, path=config_path)
+    token = cfg.get('token', '').strip()
+    if not token:
+        return None
+    if not force and not cfg.get('auto_checkin', True):
+        return None
+
+    today, _ = beijing_today(now)
+    state_key = str(account or '').strip() or '__default__'
+    state = load_checkin_state(path=state_path)
+    if not force and isinstance(state.get(state_key), dict) and state[state_key].get('last_date') == today:
+        return None
+
+    result = checkin_kurobbs(token, role_id=cfg.get('role_id', ''), session=session, now=now)
+    if result.game_ok or result.community_ok:
+        state[state_key] = {'last_date': today, 'summary': result.summary}
+        save_checkin_state(state, path=state_path)
+        logger.info(f'库街区每日签到 ({account or "默认"}): {result.summary}')
+    else:
+        logger.warning(f'库街区每日签到失败 ({account or "默认"}): {result.summary}')
+    return result
+
+
+def run_all_due_kurobbs_checkins(accounts=None, session=None, now=None, state_path=None):
+    """Run due daily KuroBBS check-ins across configured accounts, deduplicated by token."""
+    if accounts is None:
+        keys = [key for key, _ in list_endgame_accounts()]
+    else:
+        keys = list(accounts)
+    if DEFAULT_ACCOUNT not in keys:
+        keys.append(DEFAULT_ACCOUNT)
+
+    seen_tokens = set()
+    results = {}
+    for key in keys:
+        cfg = load_kurobbs_config(account=key)
+        token = cfg.get('token', '').strip()
+        if not token:
+            continue
+        token_hash = hashlib.sha256(token.encode('utf-8')).hexdigest()
+        if token_hash in seen_tokens:
+            continue
+        seen_tokens.add(token_hash)
+        try:
+            res = maybe_daily_kurobbs_checkin(account=key, session=session, now=now, state_path=state_path)
+            if res is not None:
+                results[key or DEFAULT_ACCOUNT] = res
+        except Exception as e:  # noqa: BLE001
+            logger.warning(f'库街区每日签到异常 ({key or "默认"}): {e}')
+    return results
+
+
+_STARTUP_LOCK = threading.Lock()
+_STARTUP_STARTED = False
+
+
+def start_background_checkin(delay_seconds=3.0, runner=None):
+    """Run due daily KuroBBS check-ins once in a background daemon thread at app startup."""
+    global _STARTUP_STARTED
+    with _STARTUP_LOCK:
+        if _STARTUP_STARTED:
+            return None
+        _STARTUP_STARTED = True
+
+    fn = runner or run_all_due_kurobbs_checkins
+
+    def _worker():
+        if delay_seconds and delay_seconds > 0:
+            time.sleep(delay_seconds)
+        try:
+            fn()
+        except Exception as e:  # noqa: BLE001
+            logger.warning(f'库街区启动自动签到异常: {e}')
+
+    thread = threading.Thread(target=_worker, name='kurobbs-daily-checkin', daemon=True)
+    thread.start()
+    return thread
+
+
+def install():
+    start_background_checkin(delay_seconds=3.0)
+    return True

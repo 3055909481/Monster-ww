@@ -22,8 +22,9 @@ logger = Logger.get_logger(__name__)
 SETTINGS_FILE = Path('configs') / 'EndgameTab.json'
 
 
-def default_settings_path():
-    return config_dir() / 'EndgameTab.json'
+def default_settings_path(account=None):
+    from src.endgame.accounts import settings_path
+    return settings_path(account)
 COPY_CHOICES = (COPY_TO_3, COPY_TO_2, COPY_NONE)
 COPY_FLOORS = (1, 2, 3)  # 复写最多到第 3 层
 MODE_OPTION_KEYS = ('allow_advanced', 'allow_generic')  # 每个玩法单独存的开关
@@ -45,9 +46,9 @@ OPTIONS_DEFAULT = {
 }
 
 
-def load_settings(path=None):
+def load_settings(path=None, account=None):
     """读页面存的选项(缺的项用默认值); 文件没有或坏了就全用默认值。不写文件。"""
-    path = default_settings_path() if path is None else Path(path)
+    path = default_settings_path(account) if path is None else Path(path)
     options = dict(OPTIONS_DEFAULT)
     try:
         with open(path, encoding='utf-8') as file:
@@ -60,6 +61,57 @@ def load_settings(path=None):
     if isinstance(stored, dict):
         options.update(stored)
     return options
+
+
+def save_settings(data, path=None, account=None):
+    """保存页面选项到对应账号配置路径。"""
+    path = default_settings_path(account) if path is None else Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temp = path.with_name(path.name + '.tmp')
+    payload = {key: data.get(key, default) for key, default in OPTIONS_DEFAULT.items()}
+    for key, value in data.items():
+        if key not in payload:
+            payload[key] = value
+    temp.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding='utf-8')
+    temp.replace(path)
+    return path
+
+
+class AccountSettingsProxy:
+    """Dict-like proxy for EndgameTab options scoped to an account."""
+
+    def __init__(self, account=None, path=None):
+        self.account = account
+        self.path = path
+        self._data = load_settings(path=path, account=account)
+
+    def reload(self, account=None):
+        if account is not None:
+            self.account = account
+        self._data = load_settings(path=self.path, account=self.account)
+        return self._data
+
+    def get(self, key, default=None):
+        return self._data.get(key, default)
+
+    def __getitem__(self, key):
+        return self._data[key]
+
+    def __setitem__(self, key, value):
+        self._data[key] = value
+        save_settings(self._data, path=self.path, account=self.account)
+
+    def __contains__(self, key):
+        return key in self._data
+
+    def keys(self):
+        return self._data.keys()
+
+    def items(self):
+        return self._data.items()
+
+    def copy(self):
+        return dict(self._data)
 
 
 def slot_members(slots):

@@ -28,7 +28,7 @@ from pathlib import Path
 from PySide6.QtCore import QEvent, QPoint, QPointF, QRect, QRectF, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QFont, QFontMetrics, QGuiApplication, QIcon, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import (
-    QAbstractItemView, QApplication, QCheckBox, QFrame, QHBoxLayout, QHeaderView, QLabel, QLayout, QLineEdit,
+    QAbstractItemView, QApplication, QCheckBox, QDialog, QFrame, QHBoxLayout, QHeaderView, QLabel, QLayout, QLineEdit,
     QListWidget, QListWidgetItem, QStyle, QStyledItemDelegate, QStyleOptionViewItem, QTableWidget, QTableWidgetItem,
     QToolButton, QVBoxLayout, QWidget,
 )
@@ -61,9 +61,13 @@ from src.endgame.planner import (
     team_value,
 )
 from src.endgame.roster import load_book, save_book
+from src.endgame.accounts import DEFAULT_ACCOUNT, list_endgame_accounts
+from src.endgame.kurobbs import (
+    import_kurobbs_roster, load_kurobbs_config, maybe_daily_kurobbs_checkin, save_kurobbs_config,
+)
 from src.endgame.settings import (
-    COPY_CHOICES, COPY_FLOORS, OPTIONS_DEFAULT, copy_teams_for_plan, manual_picks, manual_teams, matrix_stable,
-    mode_option, stored_copy_teams, tower_slots, wastes_level_picks, wastes_token_picks, with_mode_option,
+    COPY_CHOICES, COPY_FLOORS, OPTIONS_DEFAULT, AccountSettingsProxy, copy_teams_for_plan, manual_picks, manual_teams,
+    matrix_stable, mode_option, stored_copy_teams, tower_slots, wastes_level_picks, wastes_token_picks, with_mode_option,
 )
 from src.endgame.team_code import (
     CODE_DOWNLOAD, CODE_LIVE, CODE_VARIANT, code_status, code_status_label, ensure_local_copy,
@@ -73,6 +77,7 @@ from src.endgame.matrix_run import FULL_LEVEL, LOW_CHOICES, LOW_TEMPLATE
 from src.endgame.wastes_run import load_resist
 from src.endgame.wastes_tokens import AUTO as TOKEN_AUTO, catalog as token_catalog, load_gold, token_tip
 from src.task.MatrixTask import SUB_CHOICES as MATRIX_SUB_CHOICES, MatrixTask
+from src.task.ScanRosterTask import ScanRosterTask
 from src.task.TowerTask import TowerTask
 from src.task.WastesTask import WastesTask
 
@@ -1083,6 +1088,148 @@ def _pick_qss():
                            accent=accent.name(), soft=rgba(accent, 0.16), strong=rgba(accent, 0.30))
 
 
+class _KuroImportDialog(QDialog):
+    """库街区配置、每日自动签到与角色导入弹窗（仅国服官服）。"""
+
+    _done = Signal(str, object, object)
+
+    def __init__(self, current_book, account=DEFAULT_ACCOUNT, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle('库街区配置、导入与签到')
+        self.setMinimumWidth(480)
+        self._current_book = current_book
+        self._account = account
+        self.result_book = None
+        self.result_summary = None
+        self._done.connect(self._on_finished)
+
+        saved = load_kurobbs_config(account=account)
+        layout = QVBoxLayout(self)
+        layout.setSpacing(10)
+        layout.addWidget(Label(
+            '仅支持鸣潮国服官服。保存当前账号 Token 并勾选自动签到后，软件启动时每日自动执行一次库街区游戏+社区签到。',
+            role='caption', word_wrap=True,
+        ))
+
+        layout.addWidget(QLabel('库街区 Token'))
+        token_row = QHBoxLayout()
+        self.token_edit = QLineEdit()
+        self.token_edit.setEchoMode(QLineEdit.EchoMode.Password)
+        self.token_edit.setPlaceholderText('粘贴库街区登录 token')
+        self.token_edit.setText(saved.get('token', ''))
+        token_row.addWidget(self.token_edit, 1)
+        self.show_token_check = QCheckBox('显示')
+        self.show_token_check.toggled.connect(self._toggle_echo)
+        token_row.addWidget(self.show_token_check)
+        layout.addLayout(token_row)
+
+        layout.addWidget(QLabel('游戏 UID（可选）'))
+        self.uid_edit = QLineEdit()
+        self.uid_edit.setPlaceholderText('留空则自动获取该库街区账号绑定的首个鸣潮角色')
+        self.uid_edit.setText(saved.get('role_id', ''))
+        layout.addWidget(self.uid_edit)
+
+        self.auto_checkin_check = QCheckBox('启用每日自动签到（领取库街区奖励）')
+        self.auto_checkin_check.setChecked(bool(saved.get('auto_checkin', True)))
+        layout.addWidget(self.auto_checkin_check)
+
+        self.replace_check = QCheckBox('导入角色时覆盖“是否使用”（未拥有的取消勾选）')
+        self.replace_check.setChecked(True)
+        layout.addWidget(self.replace_check)
+
+        self.status_label = Label('', role='caption', word_wrap=True)
+        layout.addWidget(self.status_label)
+
+        buttons = QHBoxLayout()
+        self.save_btn = Button('保存配置')
+        self.save_btn.clicked.connect(self._save_config)
+        buttons.addWidget(self.save_btn)
+        self.checkin_btn = Button('立即签到', icon='check')
+        self.checkin_btn.clicked.connect(self._start_checkin)
+        buttons.addWidget(self.checkin_btn)
+        buttons.addStretch(1)
+        self.cancel_btn = Button('关闭')
+        self.cancel_btn.clicked.connect(self.reject)
+        buttons.addWidget(self.cancel_btn)
+        self.import_btn = Button('导入角色与命座', icon='download', variant='primary')
+        self.import_btn.clicked.connect(self._start_import)
+        buttons.addWidget(self.import_btn)
+        layout.addLayout(buttons)
+
+    def _toggle_echo(self, checked):
+        self.token_edit.setEchoMode(
+            QLineEdit.EchoMode.Normal if checked else QLineEdit.EchoMode.Password
+        )
+
+    def _save_config(self, quiet=False):
+        save_kurobbs_config({
+            'token': self.token_edit.text().strip(),
+            'role_id': self.uid_edit.text().strip(),
+            'auto_checkin': self.auto_checkin_check.isChecked(),
+        }, account=self._account)
+        if not quiet:
+            self.status_label.setText('已保存当前账号的库街区配置')
+
+    def _set_busy(self, busy):
+        for btn in (self.save_btn, self.checkin_btn, self.import_btn, self.cancel_btn):
+            btn.setEnabled(not busy)
+
+    def _start_checkin(self):
+        token = self.token_edit.text().strip()
+        if not token:
+            self.status_label.setText('请先填写库街区 Token')
+            return
+        self._save_config(quiet=True)
+        self._set_busy(True)
+        self.status_label.setText('正在执行库街区签到...')
+
+        def work():
+            try:
+                res = maybe_daily_kurobbs_checkin(account=self._account, force=True)
+                self._done.emit('checkin', res, None)
+            except Exception as err:  # noqa: BLE001
+                self._done.emit('checkin', None, str(err))
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def _start_import(self):
+        token = self.token_edit.text().strip()
+        if not token:
+            self.status_label.setText('请先填写库街区 Token')
+            return
+        self._save_config(quiet=True)
+        uid = self.uid_edit.text().strip()
+        replace_owned = self.replace_check.isChecked()
+        self._set_busy(True)
+        self.status_label.setText('正在连接库街区获取角色列表...')
+
+        def work():
+            try:
+                new_book, result = import_kurobbs_roster(
+                    token=token,
+                    role_id=uid,
+                    replace_owned=replace_owned,
+                    existing_book=self._current_book,
+                )
+                self._done.emit('import', (new_book, result), None)
+            except Exception as err:  # noqa: BLE001
+                self._done.emit('import', None, str(err))
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def _on_finished(self, action, payload, error):
+        self._set_busy(False)
+        if error:
+            prefix = '签到失败' if action == 'checkin' else '导入失败'
+            self.status_label.setText(f'{prefix}: {error}')
+            return
+        if action == 'checkin':
+            self.status_label.setText(payload.summary if payload else '未执行签到')
+            return
+        self.result_book, self.result_summary = payload
+        self.accept()
+
+
 class EndgameTab(CustomTab):
     # 后台线程干完活, 把(回调, 结果, 异常)交回界面线程
     background_done = Signal(object, object, object)
@@ -1090,8 +1237,10 @@ class EndgameTab(CustomTab):
     def __init__(self):
         super().__init__()
         self.background_done.connect(lambda done, result, error: done(result, error))
-        self.options = Config('EndgameTab', dict(OPTIONS_DEFAULT))
-        self.book = load_book()  # 用谁、命座三个本共用
+        self.current_account = DEFAULT_ACCOUNT
+        self._account_keys = [DEFAULT_ACCOUNT]
+        self.options = AccountSettingsProxy(account=self.current_account)
+        self.book = load_book(account=self.current_account)  # 按当前选中的账号隔离角色库与配队
         self.catalog = None
         self.catalog_loading = False
         self.busy = False
@@ -1118,6 +1267,27 @@ class EndgameTab(CustomTab):
         self._axis_groups = (None, {})  # (哪次配队, {(三个人, 漂泊者形态): 这队能用的轴}): 同一次配队的几格共用
         self._team_rows = (None, [])  # (哪次配队, 选人面板「现成的队」)
         self._buff_titles = {}  # 子模式 -> 增幅回路卡名(_show_plan 每次重读)
+
+        self._scan_poll_timer = QTimer(self)
+        self._scan_poll_timer.setInterval(500)
+        self._scan_poll_timer.timeout.connect(self._poll_scan_roster)
+        self._scan_was_active = False
+
+        # 账号切换栏（支持多账号各自保存角色库与配队；默认即单账号全局配置）
+        acc_box = QWidget()
+        acc_row = QHBoxLayout(acc_box)
+        acc_row.setContentsMargins(0, 0, 0, 0)
+        acc_row.addWidget(QLabel('配置账号'))
+        self.account_combo = ComboBox([])
+        self.account_combo.setToolTip('为不同账号单独保存角色库与三本配队；日常一条龙 / 任务流会自动按当前账号加载')
+        acc_row.addWidget(self.account_combo)
+        self.account_refresh_btn = Button('刷新账号', icon='refresh')
+        self.account_refresh_btn.clicked.connect(lambda *_: self._refresh_account_list())
+        acc_row.addWidget(self.account_refresh_btn)
+        acc_row.addStretch(1)
+        self._refresh_account_list()
+        self.account_combo.currentIndexChanged.connect(self._on_account_changed)
+        self.add_widget(acc_box)
 
         # 三个本各一个页签; 用人三个本共用, 下面的配队、自动打跟着页签换成那个本的
         self.mode_tabs = TabStrip('underline')
@@ -1164,6 +1334,14 @@ class EndgameTab(CustomTab):
         clear_button.setToolTip('全不用(漂泊者除外); 命座不清')
         clear_button.clicked.connect(lambda *_: self._set_all_owned(False))
         top.addWidget(clear_button)
+        self.scan_roster_button = Button('扫描游戏角色', icon='search')
+        self.scan_roster_button.setToolTip('打开游戏共鸣者界面自动识别已拥有角色与共鸣链，保存到当前账号（国服/国际服中文可用）')
+        self.scan_roster_button.clicked.connect(lambda *_: self._start_scan_roster())
+        top.addWidget(self.scan_roster_button)
+        self.kuro_import_button = Button('库街区', icon='download')
+        self.kuro_import_button.setToolTip('配置库街区 Token、每日自动签到领奖，以及一键导入角色与共鸣链（仅国服官服）')
+        self.kuro_import_button.clicked.connect(lambda *_: self._open_kuro_import())
+        top.addWidget(self.kuro_import_button)
         layout.addLayout(top)
         layout.addWidget(Label('点头像切换用不用, 下拉填共鸣链; 深塔、矩阵、海墟共用', role='caption'))
         grid = QWidget()
@@ -1253,10 +1431,99 @@ class EndgameTab(CustomTab):
 
     def _save_and_replan(self):
         try:
-            save_book(self.book)
+            save_book(self.book, account=self.current_account)
         except OSError as e:
             show_toast(self.window(), f'角色库存不了: {e}', title='出错了', tone='danger')
         self._replan()
+
+    def _refresh_account_list(self):
+        items = list_endgame_accounts()
+        self._account_keys = [key for key, _ in items]
+        self.account_combo.blockSignals(True)
+        try:
+            self.account_combo.clear()
+            for _, label in items:
+                self.account_combo.addItem(label)
+            idx = self._account_keys.index(self.current_account) if self.current_account in self._account_keys else 0
+            self.account_combo.setCurrentIndex(idx)
+            self.current_account = self._account_keys[idx] if self._account_keys else DEFAULT_ACCOUNT
+        finally:
+            self.account_combo.blockSignals(False)
+
+    def _on_account_changed(self, index):
+        if 0 <= index < len(self._account_keys):
+            self.switch_account(self._account_keys[index])
+
+    def switch_account(self, account_key):
+        key = str(account_key or '').strip()
+        self.current_account = key
+        if key in self._account_keys:
+            idx = self._account_keys.index(key)
+            if self.account_combo.currentIndex() != idx:
+                self.account_combo.blockSignals(True)
+                self.account_combo.setCurrentIndex(idx)
+                self.account_combo.blockSignals(False)
+        self.options = AccountSettingsProxy(account=self.current_account)
+        self.book = load_book(account=self.current_account)
+        self.stable_check.blockSignals(True)
+        self.stable_check.setChecked(matrix_stable(self.options))
+        self.stable_check.blockSignals(False)
+        copy_value = self.options.get('tower_copy', COPY_TO_3)
+        self.copy_combo.blockSignals(True)
+        self.copy_combo.setCurrentIndex(COPY_CHOICES.index(copy_value) if copy_value in COPY_CHOICES else 0)
+        self.copy_combo.blockSignals(False)
+        self.per_floor_check.blockSignals(True)
+        self.per_floor_check.setChecked(bool(self.options.get('copy_per_floor', False)))
+        self.per_floor_check.blockSignals(False)
+        self._sync_mode_options()
+        self._refresh_roster_view()
+        self._update_mode_view()
+        self._replan()
+
+    def _start_scan_roster(self):
+        task = self._task_of(ScanRosterTask)
+        if task is None:
+            show_toast(self.window(), '扫描角色库任务还没准备好，重启程序再试', title='开不了', tone='danger')
+            return
+        from Mon.ui.qt.tasks.tasks_page import start_task, stop_task, task_active
+        try:
+            if task_active(task):
+                stop_task(task)
+                self._scan_poll_timer.stop()
+                self._scan_was_active = False
+                return
+            task.endgame_account_key = self.current_account
+            start_task(task, self)
+            self._scan_was_active = True
+            self._scan_poll_timer.start()
+        except Exception as e:  # noqa: BLE001
+            logger.error(f'自动打本: 扫描角色库出错 {e}')
+            show_toast(self.window(), str(e), title='出错了', tone='danger')
+
+    def _poll_scan_roster(self):
+        task = self._task_of(ScanRosterTask)
+        if task is None:
+            self._scan_poll_timer.stop()
+            return
+        from Mon.ui.qt.tasks.tasks_page import task_active
+        active = task_active(task)
+        if self._scan_was_active and not active:
+            self._scan_was_active = False
+            self._scan_poll_timer.stop()
+            self.book = load_book(account=self.current_account)
+            self._refresh_roster_view()
+            self._replan()
+            show_toast(self.window(), '已从游戏同步当前账号角色库并更新推荐配队', title='扫描完成', tone='success')
+
+    def _open_kuro_import(self):
+        dialog = _KuroImportDialog(self.book, account=self.current_account, parent=self)
+        if dialog.exec() == QDialog.DialogCode.Accepted and dialog.result_book is not None:
+            self.book = dialog.result_book
+            save_book(self.book, account=self.current_account)
+            self._refresh_roster_view()
+            self._replan()
+            count = len(dialog.result_summary.roles) if dialog.result_summary else 0
+            show_toast(self.window(), f'已导入 {count} 名角色并更新推荐配队', title='导入成功', tone='success')
 
     # ---------------- 配队 ----------------
 
@@ -2274,6 +2541,7 @@ class EndgameTab(CustomTab):
                 stop_task(task)
             else:
                 self._set_tower_option(TowerTask.CONFIG_ONLY, self.tower_only_edit.text().strip())
+                task.endgame_account_key = self.current_account
                 start_task(task, self)
         except Exception as e:  # noqa: BLE001 显示给用户
             logger.error(f'自动打本: 自动深塔按钮出错 {e}')
@@ -2427,6 +2695,7 @@ class EndgameTab(CustomTab):
                 stop_task(task)
             else:
                 self._save_matrix_templates()  # 打了字没按回车也算
+                task.endgame_account_key = self.current_account
                 start_task(task, self)
         except Exception as e:  # noqa: BLE001 显示给用户
             logger.error(f'自动打本: 自动矩阵按钮出错 {e}')
@@ -2528,6 +2797,7 @@ class EndgameTab(CustomTab):
             if task_active(task):
                 stop_task(task)
             else:
+                task.endgame_account_key = self.current_account
                 start_task(task, self)
         except Exception as e:  # noqa: BLE001 显示给用户
             logger.error(f'自动打本: 自动海墟按钮出错 {e}')

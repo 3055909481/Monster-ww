@@ -89,6 +89,7 @@ _POST_OK_EXTENSIONS: Tuple[Tuple[str, bool], ...] = (
     ("src.runtime_diagnostics_patch", False),
     ("src.ak_accel_patch", False),
     ("src.exit_cleanup", False),
+    ("src.endgame.kurobbs", False),
 )
 
 

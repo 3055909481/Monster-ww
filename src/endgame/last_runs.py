@@ -17,8 +17,9 @@ logger = Logger.get_logger(__name__)
 LAST_RUNS_FILE = Path('cache') / 'endgame' / 'last_runs.json'
 
 
-def default_last_runs_path():
-    return cache_dir() / 'last_runs.json'
+def default_last_runs_path(account=None):
+    from src.endgame.accounts import last_runs_path
+    return last_runs_path(account)
 
 # 算「打成了」的结果(三个任务 record 写的状态): 满印记/满分跳过的层这期已经打完了, 也算
 DONE_STATUS = {
@@ -34,9 +35,9 @@ def count_done(mode, results):
     return sum(1 for row in results or () if len(row) >= 3 and row[2] in statuses)
 
 
-def load_last_runs(path=None):
+def load_last_runs(path=None, account=None):
     """{玩法: 记录}; 文件没有或坏了返回空的。"""
-    path = default_last_runs_path() if path is None else Path(path)
+    path = default_last_runs_path(account) if path is None else Path(path)
     try:
         with open(path, encoding='utf-8') as file:
             data = json.load(file)
@@ -49,11 +50,11 @@ def load_last_runs(path=None):
         if isinstance(data, dict) else {}
 
 
-def save_last_run(mode, results, planned=0, rehearsal=False, path=None, now=None):
+def save_last_run(mode, results, planned=0, rehearsal=False, path=None, now=None, account=None):
     """记这个本这一次的结果; 一个都没打(results 空)不记。写不进去只记日志, 不让打本报错。"""
     if not results:
         return
-    path = default_last_runs_path() if path is None else Path(path)
+    path = default_last_runs_path(account) if path is None else Path(path)
     data = load_last_runs(path)
     data[mode] = {'done': count_done(mode, results), 'total': max(int(planned or 0), len(results)),
                   'time': float(time.time() if now is None else now), 'rehearsal': bool(rehearsal)}

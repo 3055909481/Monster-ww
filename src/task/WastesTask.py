@@ -20,6 +20,7 @@ from dataclasses import replace
 import cv2
 
 from Mon import Logger
+from src.endgame.accounts import effective_task_account
 from src.endgame.axis_catalog import MODE_WASTES, build_catalog
 from src.endgame.characters import DUAL_MODES, ELEMENT_ZH, ROVER, ROVER_FORM_ZH, member_zh, team_zh
 from src.endgame.formation import (
@@ -162,8 +163,10 @@ class WastesTask(WWOneTimeTask, BaseCombatTask):
     # ---------------- 配队 ----------------
 
     def prepare_jobs(self):
-        settings = load_settings()
-        self.roster = load_roster()  # 「自动打本」用人里勾的人(三个本共用)
+        account = effective_task_account(self)
+        self._active_endgame_account = account
+        settings = load_settings(account=account)
+        self.roster = load_roster(account=account)  # 「自动打本」用人里勾的人(三个本共用)
         self.catalog = build_catalog()
         self.options = plan_options(settings, MODE_WASTES)
         self.tokens = catalog(self.options.wastes_gold)
@@ -767,7 +770,8 @@ class WastesTask(WWOneTimeTask, BaseCombatTask):
         done = sum(1 for _label, _team, status, _reason in self.results if status in ('打完', '编好了', '跳过'))
         summary = f'自动海墟结束: {done}/{len(self.results)} 层'
         self.info_set(self.name, summary)
-        save_last_run(MODE_WASTES, self.results, self.planned, bool(self.config.get(self.CONFIG_REHEARSAL)))
+        save_last_run(MODE_WASTES, self.results, self.planned, bool(self.config.get(self.CONFIG_REHEARSAL)),
+                      account=getattr(self, '_active_endgame_account', None))
         self.log_info(summary + '\n' + '\n'.join(
             f'  {label} {team} {status} {reason}'.rstrip() for label, team, status, reason in self.results),
             notify=True)

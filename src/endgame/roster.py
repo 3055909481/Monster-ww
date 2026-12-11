@@ -35,9 +35,9 @@ SINGLE_VERSION = 2  # 只有 owned / rover_forms 的格式(Roster.to_json)
 MAX_CHAIN = 6
 
 
-def default_roster_path():
-    from Mon.util.config import Config
-    return Path(Config.config_folder) / ROSTER_FILE
+def default_roster_path(account=None):
+    from src.endgame.accounts import roster_path
+    return roster_path(account)
 
 
 def _clean_chain(value):
@@ -240,8 +240,8 @@ class RosterBook:
         return book
 
 
-def load_book(path=None):
-    path = Path(path) if path else default_roster_path()
+def load_book(path=None, account=None):
+    path = Path(path) if path else default_roster_path(account)
     try:
         payload = json.loads(path.read_text(encoding='utf-8'))
     except FileNotFoundError:
@@ -252,13 +252,13 @@ def load_book(path=None):
     return RosterBook.from_json(payload)
 
 
-def load_roster(path=None):
+def load_roster(path=None, account=None):
     """用的人(三个本的配队、打本都用这个)。"""
-    return load_book(path).roster()
+    return load_book(path, account=account).roster()
 
 
-def save_book(book, path=None):
-    path = Path(path) if path else default_roster_path()
+def save_book(book, path=None, account=None):
+    path = Path(path) if path else default_roster_path(account)
     path.parent.mkdir(parents=True, exist_ok=True)
     temp = path.with_name(path.name + '.tmp')
     temp.write_text(json.dumps(book.to_json(), ensure_ascii=False, indent=2), encoding='utf-8')

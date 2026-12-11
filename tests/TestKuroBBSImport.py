@@ -1,0 +1,219 @@
+"""Unit tests for KuroBBS resonator roster importer."""
+
+import datetime
+import tempfile
+import threading
+import unittest
+from unittest import mock
+
+from Mon.util.config import Config
+from src.char.BaseChar import Elements
+import src.endgame.kurobbs as kurobbs_mod
+from src.endgame.kurobbs import (
+    COMMUNITY_SIGN_URL,
+    GAME_SIGN_URL,
+    beijing_today,
+    checkin_kurobbs,
+    fetch_bound_roles,
+    import_kurobbs_roster,
+    load_kurobbs_config,
+    maybe_daily_kurobbs_checkin,
+    parse_kurobbs_roles,
+    run_all_due_kurobbs_checkins,
+    save_kurobbs_config,
+    start_background_checkin,
+)
+from src.endgame.roster import RosterBook
+
+
+class _FakeResp:
+    def __init__(self, payload, status_code=200):
+        self._payload = payload
+        self.status_code = status_code
+
+    def raise_for_status(self):
+        if self.status_code >= 400:
+            raise RuntimeError(f'HTTP {self.status_code}')
+
+    def json(self):
+        return self._payload
+
+
+class KuroBBSImportTest(unittest.TestCase):
+    def test_parse_kurobbs_roles_maps_chars_and_rover_forms(self):
+        payload = {
+            'roleList': [
+                {'roleName': '守岸人', 'chainUnlockNum': 2},
+                {'roleName': '今汐', 'chainUnlockNum': 6},
+                {'roleName': '漂泊者·衍射', 'chainUnlockNum': 6},
+                {'roleName': '漂泊者·湮灭', 'chainUnlockNum': 4},
+                {'roleName': '未知新角色', 'chainUnlockNum': 1},
+            ]
+        }
+        res = parse_kurobbs_roles(payload, role_id='111233573', role_name='终端')
+        self.assertEqual(res.roles, {'ShoreKeeper': 2, 'Jinhsi': 6})
+        self.assertEqual(res.rover_forms[Elements.SPECTRO], 6)
+        self.assertEqual(res.rover_forms[Elements.HAVOC], 4)
+        self.assertEqual(res.unmatched, ('未知新角色',))
+
+    def test_fetch_bound_roles_and_auth_failure(self):
+        session = mock.Mock()
+        session.post.return_value = _FakeResp({
+            'code': 200,
+            'data': [{'roleId': '111233573', 'roleName': '终端', 'serverId': 'srv1', 'serverName': '鸣潮'}],
+        })
+        roles = fetch_bound_roles('tok', session=session)
+        self.assertEqual(len(roles), 1)
+        self.assertEqual(roles[0]['roleId'], '111233573')
+
+        session.post.return_value = _FakeResp({'code': 220, 'msg': '登录已过期'})
+        with self.assertRaises(ValueError):
+            fetch_bound_roles('tok', session=session)
+
+    def test_import_kurobbs_roster_replace_and_merge_modes(self):
+        session = mock.Mock()
+        session.post.side_effect = [
+            _FakeResp({'code': 200, 'data': [{'roleId': '1001', 'roleName': 'A', 'serverId': 's1'}]}),
+            _FakeResp({'code': 200, 'data': {}}),  # refreshData
+            _FakeResp({'code': 200, 'data': {'roleList': [
+                {'roleName': '心', 'chainUnlockNum': 3},
+                {'roleName': '守岸人', 'chainUnlockNum': 1},
+            ]}}),
+        ]
+        existing = RosterBook(chains={'Jinhsi': 2}, members={'Jinhsi'})
+        new_book, result = import_kurobbs_roster('tok', replace_owned=True, existing_book=existing, session=session)
+        self.assertEqual(result.role_id, '1001')
+        self.assertEqual(new_book.members, {'Hsin', 'ShoreKeeper'})
+        self.assertEqual(new_book.chains['Hsin'], 3)
+        self.assertEqual(new_book.chains['Jinhsi'], 2)  # chain preserved even when unchecked
+
+        session.post.side_effect = [
+            _FakeResp({'code': 200, 'data': {}}),  # refreshData
+            _FakeResp({'code': 200, 'data': {'roleList': [{'roleName': '心', 'chainUnlockNum': 4}]}}),
+        ]
+        merged, _ = import_kurobbs_roster('tok', role_id='1001', replace_owned=False, existing_book=existing, session=session)
+        self.assertEqual(merged.members, {'Jinhsi', 'Hsin'})
+        self.assertEqual(merged.chains['Hsin'], 4)
+
+
+class KuroBBSCheckinTest(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.saved_folder = Config.config_folder
+        Config.config_folder = self.temp.name
+
+    def tearDown(self):
+        Config.config_folder = self.saved_folder
+        self.temp.cleanup()
+
+    def test_config_isolated_per_account(self):
+        save_kurobbs_config({'token': 'tok_a', 'role_id': '101', 'auto_checkin': True}, account='acc_a')
+        save_kurobbs_config({'token': 'tok_b', 'role_id': '', 'auto_checkin': False}, account='acc_b')
+        self.assertEqual(load_kurobbs_config(account='acc_a')['token'], 'tok_a')
+        self.assertTrue(load_kurobbs_config(account='acc_a')['auto_checkin'])
+        self.assertEqual(load_kurobbs_config(account='acc_b')['token'], 'tok_b')
+        self.assertFalse(load_kurobbs_config(account='acc_b')['auto_checkin'])
+        self.assertEqual(load_kurobbs_config(account='')['token'], '')
+
+    def test_checkin_kurobbs_prefers_ww_role_and_signs_game_and_community(self):
+        session = mock.Mock()
+        session.post.side_effect = [
+            _FakeResp({'code': 200, 'data': {'mine': {'userId': 999}}}),
+            _FakeResp({'code': 200, 'data': {'defaultRoleList': [
+                {'gameId': 2, 'serverId': 'pgr', 'roleId': '111', 'userId': 999},
+                {'gameId': 3, 'serverId': 'ww_srv', 'roleId': '222', 'userId': 999},
+            ]}}),
+            _FakeResp({'code': 200, 'success': True, 'msg': '请求成功'}),
+            _FakeResp({'code': 200, 'success': True, 'msg': '签到成功'}),
+        ]
+        now = datetime.datetime(2026, 12, 5, 1, 0, tzinfo=datetime.timezone(datetime.timedelta(hours=8)))
+        res = checkin_kurobbs('tok_1', session=session, now=now)
+        self.assertTrue(res.game_ok)
+        self.assertTrue(res.community_ok)
+        self.assertFalse(res.already_done)
+        game_call = session.post.call_args_list[2]
+        self.assertEqual(game_call.args[0], GAME_SIGN_URL)
+        self.assertEqual(game_call.kwargs['data']['roleId'], '222')
+        self.assertEqual(game_call.kwargs['data']['reqMonth'], '12')
+        comm_call = session.post.call_args_list[3]
+        self.assertEqual(comm_call.args[0], COMMUNITY_SIGN_URL)
+
+    def test_already_signed_treated_as_ok(self):
+        session = mock.Mock()
+        session.post.side_effect = [
+            _FakeResp({'code': 200, 'data': {'mine': {'userId': 999}}}),
+            _FakeResp({'code': 200, 'data': {'defaultRoleList': [
+                {'gameId': 3, 'serverId': 'ww_srv', 'roleId': '222', 'userId': 999},
+            ]}}),
+            _FakeResp({'code': 1511, 'success': False, 'msg': '请勿重复签到'}),
+            _FakeResp({'code': 1511, 'success': False, 'msg': '今日已签到'}),
+        ]
+        res = checkin_kurobbs('tok_1', session=session)
+        self.assertTrue(res.game_ok)
+        self.assertTrue(res.community_ok)
+        self.assertTrue(res.already_done)
+
+    def test_maybe_daily_checkin_runs_once_per_beijing_day_and_dedups_tokens(self):
+        save_kurobbs_config({'token': 'same_tok', 'role_id': '', 'auto_checkin': True}, account='acc_1')
+        save_kurobbs_config({'token': 'same_tok', 'role_id': '', 'auto_checkin': True}, account='acc_2')
+        save_kurobbs_config({'token': 'off_tok', 'role_id': '', 'auto_checkin': False}, account='acc_off')
+
+        session = mock.Mock()
+        session.post.return_value = _FakeResp({'code': 200, 'success': True, 'data': {
+            'mine': {'userId': 1},
+            'defaultRoleList': [{'gameId': 3, 'serverId': 's', 'roleId': 'r1', 'userId': 1}],
+        }})
+        day1 = datetime.datetime(2026, 12, 12, 9, 0, tzinfo=datetime.timezone(datetime.timedelta(hours=8)))
+        day2 = datetime.datetime(2026, 12, 13, 9, 0, tzinfo=datetime.timezone(datetime.timedelta(hours=8)))
+
+        # acc_off disabled
+        self.assertIsNone(maybe_daily_kurobbs_checkin(account='acc_off', session=session, now=day1))
+
+        # run_all_due deduplicates acc_1 and acc_2 sharing same_tok
+        res1 = run_all_due_kurobbs_checkins(['acc_1', 'acc_2', 'acc_off'], session=session, now=day1)
+        self.assertEqual(list(res1.keys()), ['acc_1'])
+        self.assertEqual(session.post.call_count, 4)
+
+        # Calling again on same Beijing day is skipped
+        self.assertIsNone(maybe_daily_kurobbs_checkin(account='acc_1', session=session, now=day1))
+        self.assertEqual(session.post.call_count, 4)
+
+        # force=True still runs
+        forced = maybe_daily_kurobbs_checkin(account='acc_1', force=True, session=session, now=day1)
+        self.assertIsNotNone(forced)
+        self.assertEqual(session.post.call_count, 8)
+
+        # Next Beijing day runs automatically again
+        self.assertEqual(beijing_today(day2), ('2026-12-13', '12'))
+        next_day = maybe_daily_kurobbs_checkin(account='acc_1', session=session, now=day2)
+        self.assertIsNotNone(next_day)
+
+    def test_start_background_checkin_runs_once_and_registered_in_bootstrap(self):
+        from src import bootstrap as bs
+
+        self.assertIn(('src.endgame.kurobbs', False), bs._POST_OK_EXTENSIONS)
+
+        done = threading.Event()
+        calls = []
+
+        def fake_runner():
+            calls.append(1)
+            done.set()
+
+        prev = kurobbs_mod._STARTUP_STARTED
+        kurobbs_mod._STARTUP_STARTED = False
+        try:
+            thread = start_background_checkin(delay_seconds=0, runner=fake_runner)
+            self.assertIsNotNone(thread)
+            self.assertTrue(done.wait(timeout=2.0))
+            thread.join(timeout=2.0)
+            self.assertEqual(calls, [1])
+            # Second call is a no-op while _STARTUP_STARTED is True
+            self.assertIsNone(start_background_checkin(delay_seconds=0, runner=fake_runner))
+            self.assertEqual(calls, [1])
+        finally:
+            kurobbs_mod._STARTUP_STARTED = prev
+
+
+if __name__ == '__main__':
+    unittest.main()

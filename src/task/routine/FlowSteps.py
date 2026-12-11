@@ -82,6 +82,7 @@ TASK_REFERENCES = {
     '自动深塔': ('src.task.TowerTask', 'TowerTask'),
     '自动矩阵': ('src.task.MatrixTask', 'MatrixTask'),
     '自动海墟': ('src.task.WastesTask', 'WastesTask'),
+    '扫描角色库': ('src.task.ScanRosterTask', 'ScanRosterTask'),
 }
 
 ROUTINE_TASK_NAME = '日常一条龙'
@@ -279,6 +280,7 @@ ENTRIES = [
                       '自动深塔': [],
                       '自动矩阵': [],
                       '自动海墟': [],
+                      '扫描角色库': [],
                   }},
          ROUTINE_PLAN_KEY: {'type': 'line_edit'},
          FLOW_WAIT_STAMINA_KEY: {'type': 'drop_down', 'options': list(STEP_STAMINA_POLICY_OPTIONS)},

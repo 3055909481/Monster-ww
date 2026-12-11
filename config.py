@@ -593,6 +593,7 @@ config = {
         ["src.task.TowerTask", "TowerTask"],
         ["src.task.MatrixTask", "MatrixTask"],
         ["src.task.WastesTask", "WastesTask"],
+        ["src.task.ScanRosterTask", "ScanRosterTask"],
         # ADB / Android-emulator technical validation (capture + OCR + tap only).
         ["src.task.AdbDiagnosisTask", "AdbDiagnosisTask"],
         # ["src.task.DiagnosisTask", "DiagnosisTask"],

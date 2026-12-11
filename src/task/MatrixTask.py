@@ -26,6 +26,7 @@ import time
 import cv2
 
 from Mon import Logger
+from src.endgame.accounts import effective_task_account
 from src.endgame.axis_catalog import MODE_MATRIX, build_catalog
 from src.endgame.characters import ROVER, all_characters, char_info, match_member, member_zh
 from src.endgame.formation import (
@@ -199,9 +200,11 @@ class MatrixTask(WWOneTimeTask, BaseCombatTask):
 
     def prepare(self):
         """和配队表同一套打分算出候选; 稳态协议另外按配队表排好 3 队(先在这 3 队里挑)。"""
-        settings = load_settings()
+        account = effective_task_account(self)
+        self._active_endgame_account = account
+        settings = load_settings(account=account)
         self.sub = self.sub_to_run(settings)
-        roster = load_roster()  # 「自动打本」用人里勾的人(三个本共用)
+        roster = load_roster(account=account)  # 「自动打本」用人里勾的人(三个本共用)
         catalog = build_catalog()
         options = plan_options(settings, MODE_MATRIX)
         self.roster, self.settings = roster, settings
@@ -1078,7 +1081,8 @@ class MatrixTask(WWOneTimeTask, BaseCombatTask):
         done = sum(1 for _label, _team, status, _reason in self.results if status in ('打完', '编好了'))
         summary = f'自动矩阵结束: 打了 {done} 队'
         self.info_set(self.name, summary)
-        save_last_run(MODE_MATRIX, self.results, rehearsal=bool(self.config.get(self.CONFIG_REHEARSAL)))
+        save_last_run(MODE_MATRIX, self.results, rehearsal=bool(self.config.get(self.CONFIG_REHEARSAL)),
+                      account=getattr(self, '_active_endgame_account', None))
         self.log_info(summary + '\n' + '\n'.join(
             f'  {label} {team} {status} {reason}'.rstrip() for label, team, status, reason in self.results),
             notify=True)

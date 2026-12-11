@@ -24,6 +24,7 @@ import win32con
 import win32gui
 
 from Mon import Logger, PostMessageInteraction
+from src.endgame.accounts import effective_task_account
 from src.endgame.axis_catalog import MODE_TOWER, build_catalog
 from src.endgame.characters import DUAL_MODES, ELEMENT_ZH, ROVER, ROVER_FORM_ZH, char_info, member_zh
 from src.endgame.formation import (
@@ -185,8 +186,10 @@ class TowerTask(WWOneTimeTask, BaseCombatTask):
 
     def prepare_jobs(self):
         """按页面存的选项重排一遍深塔配队(和页面上看到的一样), 返回要打的层。"""
-        settings = load_settings()
-        roster = load_roster()  # 「自动打本」用人里勾的人(三个本共用)
+        account = effective_task_account(self)
+        self._active_endgame_account = account
+        settings = load_settings(account=account)
+        roster = load_roster(account=account)  # 「自动打本」用人里勾的人(三个本共用)
         catalog = build_catalog()
         plan = plan_tower(catalog, roster, plan_options(settings, MODE_TOWER))
         jobs, notes = floor_jobs(plan)
@@ -977,7 +980,8 @@ class TowerTask(WWOneTimeTask, BaseCombatTask):
         done = sum(1 for _label, _team, status, _reason in self.results if status in ('成功', '编好了'))
         summary = f'自动深塔结束: {done}/{len(self.results)} 层'
         self.info_set('自动深塔', summary)
-        save_last_run(MODE_TOWER, self.results, self.planned, bool(self.config.get(self.CONFIG_REHEARSAL)))
+        save_last_run(MODE_TOWER, self.results, self.planned, bool(self.config.get(self.CONFIG_REHEARSAL)),
+                      account=getattr(self, '_active_endgame_account', None))
         self.log_info(summary + '\n' + '\n'.join(
             f'  {label} {team} {status} {reason}'.rstrip() for label, team, status, reason in self.results),
             notify=True)
