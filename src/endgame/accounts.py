@@ -87,6 +87,23 @@ def list_endgame_accounts():
         if server:
             label = f'{label} ({server})'
         items.append((key, label))
+
+    try:
+        from src.task.account.AccountProfileStore import AccountProfileStore
+        from src.task.account.MultiAccountConfigStore import display_account
+        profiles = AccountProfileStore(config_dir()).load().get('profiles', {})
+        for raw_key, entry in profiles.items():
+            key = str(raw_key or '').strip()
+            if not key or key in seen or not isinstance(entry, dict):
+                continue
+            seen.add(key)
+            server = str(entry.get('server') or '').strip()
+            label = display_account(key)
+            if server:
+                label = f'{label} ({server})'
+            items.append((key, label))
+    except Exception as e:
+        logger.debug(f'endgame: list profile accounts failed: {e}')
     return items
 
 

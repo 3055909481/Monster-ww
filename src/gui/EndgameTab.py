@@ -1104,10 +1104,28 @@ class _KuroImportDialog(QDialog):
         self._done.connect(self._on_finished)
 
         saved = load_kurobbs_config(account=account)
+        prefill_token = saved.get('token', '')
+        prefill_uid = saved.get('role_id', '')
+        if account == DEFAULT_ACCOUNT and not prefill_token:
+            try:
+                from src.endgame.paths import config_dir
+                from src.task.account.AccountProfileStore import AccountProfileStore
+                profiles = AccountProfileStore(config_dir()).load().get('profiles', {})
+                with_tok = [
+                    v for v in profiles.values()
+                    if isinstance(v, dict) and str(v.get('kuro_token') or '').strip()
+                ]
+                if len(with_tok) == 1:
+                    prefill_token = str(with_tok[0].get('kuro_token') or '').strip()
+                    if not prefill_uid:
+                        prefill_uid = str(with_tok[0].get('kuro_role_id') or with_tok[0].get('feature_code') or '').strip()
+            except Exception:
+                pass
+
         layout = QVBoxLayout(self)
         layout.setSpacing(10)
         layout.addWidget(Label(
-            '仅支持鸣潮国服官服。保存当前账号 Token 并勾选自动签到后，软件启动时每日自动执行一次库街区游戏+社区签到。',
+            '仅支持鸣潮国服官服。自动复用体力看板已配置的库街区 Token（在此修改也会同步回看板配置）；勾选自动签到后，软件启动时每日自动执行一次游戏+社区签到。',
             role='caption', word_wrap=True,
         ))
 
@@ -1116,7 +1134,7 @@ class _KuroImportDialog(QDialog):
         self.token_edit = QLineEdit()
         self.token_edit.setEchoMode(QLineEdit.EchoMode.Password)
         self.token_edit.setPlaceholderText('粘贴库街区登录 token')
-        self.token_edit.setText(saved.get('token', ''))
+        self.token_edit.setText(prefill_token)
         token_row.addWidget(self.token_edit, 1)
         self.show_token_check = QCheckBox('显示')
         self.show_token_check.toggled.connect(self._toggle_echo)
@@ -1126,7 +1144,7 @@ class _KuroImportDialog(QDialog):
         layout.addWidget(QLabel('游戏 UID（可选）'))
         self.uid_edit = QLineEdit()
         self.uid_edit.setPlaceholderText('留空则自动获取该库街区账号绑定的首个鸣潮角色')
-        self.uid_edit.setText(saved.get('role_id', ''))
+        self.uid_edit.setText(prefill_uid)
         layout.addWidget(self.uid_edit)
 
         self.auto_checkin_check = QCheckBox('启用每日自动签到（领取库街区奖励）')

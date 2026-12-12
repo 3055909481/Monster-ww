@@ -21,6 +21,7 @@ from src.endgame.accounts import (
     list_endgame_accounts,
 )
 from src.endgame.characters import ROVER, ROVER_FORMS, all_characters, match_member
+from src.endgame.paths import config_dir
 from src.endgame.roster import MAX_CHAIN, RosterBook
 
 logger = Logger.get_logger(__name__)
@@ -302,20 +303,56 @@ class KuroCheckinResult:
     summary: str = ''
 
 
+def _read_profile_kuro(account):
+    key = str(account or '').strip()
+    if not key:
+        return '', ''
+    try:
+        from src.task.account.AccountProfileStore import AccountProfileStore
+        entry = AccountProfileStore(config_dir()).get(key)
+        tok = str(entry.get('kuro_token') or '').strip()
+        uid = str(entry.get('kuro_role_id') or entry.get('feature_code') or '').strip()
+        return tok, uid
+    except Exception as e:  # noqa: BLE001
+        logger.debug(f'kurobbs: read profile failed for {key}: {e}')
+        return '', ''
+
+
+def _list_profile_kuro_accounts():
+    try:
+        from src.task.account.AccountProfileStore import AccountProfileStore
+        profiles = AccountProfileStore(config_dir()).load().get('profiles', {})
+        return [
+            str(k).strip()
+            for k, v in profiles.items()
+            if str(k or '').strip() and isinstance(v, dict) and str(v.get('kuro_token') or '').strip()
+        ]
+    except Exception as e:  # noqa: BLE001
+        logger.debug(f'kurobbs: list profile accounts failed: {e}')
+        return []
+
+
 def load_kurobbs_config(account=None, path=None):
     target = Path(path) if path else kurobbs_config_path(account)
     cfg = dict(_CONFIG_DEFAULT)
     try:
         stored = json.loads(target.read_text(encoding='utf-8'))
     except FileNotFoundError:
-        return cfg
+        stored = None
     except (OSError, UnicodeDecodeError, json.JSONDecodeError) as e:
         logger.warning(f'kurobbs: read config failed {target}: {e}')
-        return cfg
+        stored = None
     if isinstance(stored, dict):
         cfg['token'] = str(stored.get('token') or '').strip()
         cfg['role_id'] = str(stored.get('role_id') or '').strip()
         cfg['auto_checkin'] = bool(stored.get('auto_checkin', True))
+
+    if path is None and str(account or '').strip():
+        prof_token, prof_uid = _read_profile_kuro(account)
+        if prof_token:
+            cfg['token'] = prof_token
+        if not cfg['role_id'] and prof_uid:
+            cfg['role_id'] = prof_uid
     return cfg
 
 
@@ -330,6 +367,17 @@ def save_kurobbs_config(data, account=None, path=None):
     temp = target.with_name(target.name + '.tmp')
     temp.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding='utf-8')
     temp.replace(target)
+
+    acc_key = str(account or '').strip()
+    if path is None and acc_key:
+        try:
+            from src.task.account.AccountProfileStore import AccountProfileStore
+            kwargs = {'kuro_token': payload['token']}
+            if payload['role_id']:
+                kwargs['kuro_role_id'] = payload['role_id']
+            AccountProfileStore(config_dir()).update_identity(acc_key, **kwargs)
+        except Exception as e:  # noqa: BLE001
+            logger.warning(f'kurobbs: sync token to profile failed ({acc_key}): {e}')
     return target
 
 
@@ -507,6 +555,9 @@ def run_all_due_kurobbs_checkins(accounts=None, session=None, now=None, state_pa
     """Run due daily KuroBBS check-ins across configured accounts, deduplicated by token."""
     if accounts is None:
         keys = [key for key, _ in list_endgame_accounts()]
+        for acc in _list_profile_kuro_accounts():
+            if acc not in keys:
+                keys.append(acc)
     else:
         keys = list(accounts)
     if DEFAULT_ACCOUNT not in keys:

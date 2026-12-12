@@ -214,6 +214,46 @@ class KuroBBSCheckinTest(unittest.TestCase):
         finally:
             kurobbs_mod._STARTUP_STARTED = prev
 
+    def test_reuses_token_and_uid_from_account_profile_store(self):
+        from src.task.account.AccountProfileStore import AccountProfileStore
+
+        store = AccountProfileStore(self.temp.name)
+        store.update_identity('acc_card', kuro_token='card_tok_1', feature_code='111233573')
+
+        cfg = load_kurobbs_config(account='acc_card')
+        self.assertEqual(cfg['token'], 'card_tok_1')
+        self.assertEqual(cfg['role_id'], '111233573')
+        self.assertTrue(cfg['auto_checkin'])
+
+        # Updating kuro_token in AccountProfileStore overrides an older saved kurobbs_config token
+        save_kurobbs_config({'token': 'old_tok', 'role_id': '', 'auto_checkin': True}, account='acc_card')
+        store.update_identity('acc_card', kuro_token='card_tok_2', kuro_role_id='222333444')
+        cfg2 = load_kurobbs_config(account='acc_card')
+        self.assertEqual(cfg2['token'], 'card_tok_2')
+        self.assertEqual(cfg2['role_id'], '222333444')
+
+    def test_save_kurobbs_config_syncs_back_to_account_profile_store(self):
+        from src.task.account.AccountProfileStore import AccountProfileStore
+
+        save_kurobbs_config({'token': 'sync_tok', 'role_id': '123456', 'auto_checkin': True}, account='acc_sync')
+        profile = AccountProfileStore(self.temp.name).get('acc_sync')
+        self.assertEqual(profile.get('kuro_token'), 'sync_tok')
+        self.assertEqual(profile.get('kuro_role_id'), '123456')
+
+    def test_run_all_due_discovers_accounts_from_account_profile_store(self):
+        from src.task.account.AccountProfileStore import AccountProfileStore
+
+        AccountProfileStore(self.temp.name).update_identity('acc_only_card', kuro_token='tok_only_card')
+        session = mock.Mock()
+        session.post.return_value = _FakeResp({'code': 200, 'success': True, 'data': {
+            'mine': {'userId': 1},
+            'defaultRoleList': [{'gameId': 3, 'serverId': 's', 'roleId': 'r1', 'userId': 1}],
+        }})
+        day1 = datetime.datetime(2026, 12, 12, 10, 0, tzinfo=datetime.timezone(datetime.timedelta(hours=8)))
+        res = run_all_due_kurobbs_checkins(session=session, now=day1)
+        self.assertIn('acc_only_card', res)
+        self.assertTrue(res['acc_only_card'].game_ok)
+
 
 if __name__ == '__main__':
     unittest.main()
