@@ -1105,20 +1105,23 @@ class _KuroImportDialog(QDialog):
 
         saved = load_kurobbs_config(account=account)
         prefill_token = saved.get('token', '')
+        prefill_app_token = saved.get('app_token', '')
         prefill_uid = saved.get('role_id', '')
         self._prefill_user_id = saved.get('user_id', '')
         self._prefill_dev_code = saved.get('dev_code', '')
-        if account == DEFAULT_ACCOUNT and not prefill_token:
+        if account == DEFAULT_ACCOUNT and not prefill_token and not prefill_app_token:
             try:
                 from src.endgame.paths import config_dir
                 from src.task.account.AccountProfileStore import AccountProfileStore
                 profiles = AccountProfileStore(config_dir()).load().get('profiles', {})
                 with_tok = [
                     v for v in profiles.values()
-                    if isinstance(v, dict) and str(v.get('kuro_token') or '').strip()
+                    if isinstance(v, dict)
+                    and (str(v.get('kuro_token') or '').strip() or str(v.get('kuro_app_token') or '').strip())
                 ]
                 if len(with_tok) == 1:
                     prefill_token = str(with_tok[0].get('kuro_token') or '').strip()
+                    prefill_app_token = str(with_tok[0].get('kuro_app_token') or '').strip()
                     if not prefill_uid:
                         prefill_uid = str(with_tok[0].get('kuro_role_id') or with_tok[0].get('feature_code') or '').strip()
                     if not self._prefill_user_id:
@@ -1131,21 +1134,28 @@ class _KuroImportDialog(QDialog):
         layout = QVBoxLayout(self)
         layout.setSpacing(10)
         layout.addWidget(Label(
-            '仅支持鸣潮国服官服。自动复用体力看板已配置的库街区 Token（在此修改也会同步回看板配置）；勾选自动签到后，软件启动时每日自动执行一次游戏+社区签到。',
+            '仅支持鸣潮国服官服。网页端 Token 与 App 端 Token 独立保存并同步至体力看板：App 端可导入完整共鸣链，失效时自动回退网页端；签到优先使用网页端（不顶手机 App）。',
             role='caption', word_wrap=True,
         ))
 
-        layout.addWidget(QLabel('库街区 Token'))
+        layout.addWidget(QLabel('网页端 Token（推荐，不顶手机 App，用于看板/签到/兜底）'))
         token_row = QHBoxLayout()
         self.token_edit = QLineEdit()
         self.token_edit.setEchoMode(QLineEdit.EchoMode.Password)
-        self.token_edit.setPlaceholderText('粘贴库街区登录 token')
+        self.token_edit.setPlaceholderText('粘贴网页端库街区 token（或下方一键获取）')
         self.token_edit.setText(prefill_token)
         token_row.addWidget(self.token_edit, 1)
         self.show_token_check = QCheckBox('显示')
         self.show_token_check.toggled.connect(self._toggle_echo)
         token_row.addWidget(self.show_token_check)
         layout.addLayout(token_row)
+
+        layout.addWidget(QLabel('App 端 Token（可选，用于同步共鸣链，失效时自动回退网页端）'))
+        self.app_token_edit = QLineEdit()
+        self.app_token_edit.setEchoMode(QLineEdit.EchoMode.Password)
+        self.app_token_edit.setPlaceholderText('可选：App 端库街区 token（仅需要自动同步共鸣链时填写）')
+        self.app_token_edit.setText(prefill_app_token)
+        layout.addWidget(self.app_token_edit)
 
         acquire_row = QHBoxLayout()
         self.web_login_btn = Button('网页登录获取', icon='bolt')
@@ -1191,9 +1201,9 @@ class _KuroImportDialog(QDialog):
         layout.addLayout(buttons)
 
     def _toggle_echo(self, checked):
-        self.token_edit.setEchoMode(
-            QLineEdit.EchoMode.Normal if checked else QLineEdit.EchoMode.Password
-        )
+        echo = QLineEdit.EchoMode.Normal if checked else QLineEdit.EchoMode.Password
+        self.token_edit.setEchoMode(echo)
+        self.app_token_edit.setEchoMode(echo)
 
     def _acquire_token(self, mode):
         from src.gui.KuroTokenDialog import KuroSmsLoginDialog, KuroWebCaptureDialog
@@ -1204,7 +1214,12 @@ class _KuroImportDialog(QDialog):
         dlg.deleteLater()
         if not accepted or res is None:
             return
-        self.token_edit.setText(res.token)
+        if res.source == 'h5':
+            self.token_edit.setText(res.token)
+            kind = '网页端 Token'
+        else:
+            self.app_token_edit.setText(res.token)
+            kind = 'App 端 Token'
         if res.role_id and not self.uid_edit.text().strip():
             self.uid_edit.setText(res.role_id)
         if res.user_id:
@@ -1212,11 +1227,12 @@ class _KuroImportDialog(QDialog):
         if res.dev_code:
             self._prefill_dev_code = res.dev_code
         self._save_config(quiet=True)
-        self.status_label.setText('已获取并保存库街区 Token')
+        self.status_label.setText(f'已获取并保存{kind}')
 
     def _save_config(self, quiet=False):
         save_kurobbs_config({
             'token': self.token_edit.text().strip(),
+            'app_token': self.app_token_edit.text().strip(),
             'role_id': self.uid_edit.text().strip(),
             'auto_checkin': self.auto_checkin_check.isChecked(),
             'user_id': self._prefill_user_id,
@@ -1230,9 +1246,10 @@ class _KuroImportDialog(QDialog):
             btn.setEnabled(not busy)
 
     def _start_checkin(self):
-        token = self.token_edit.text().strip()
-        if not token:
-            self.status_label.setText('请先填写库街区 Token')
+        web_token = self.token_edit.text().strip()
+        app_token = self.app_token_edit.text().strip()
+        if not web_token and not app_token:
+            self.status_label.setText('请先填写网页端或 App 端库街区 Token')
             return
         self._save_config(quiet=True)
         self._set_busy(True)
@@ -1248,9 +1265,10 @@ class _KuroImportDialog(QDialog):
         threading.Thread(target=work, daemon=True).start()
 
     def _start_import(self):
-        token = self.token_edit.text().strip()
-        if not token:
-            self.status_label.setText('请先填写库街区 Token')
+        web_token = self.token_edit.text().strip()
+        app_token = self.app_token_edit.text().strip()
+        if not web_token and not app_token:
+            self.status_label.setText('请先填写网页端或 App 端库街区 Token')
             return
         self._save_config(quiet=True)
         uid = self.uid_edit.text().strip()
@@ -1261,7 +1279,8 @@ class _KuroImportDialog(QDialog):
         def work():
             try:
                 new_book, result = import_kurobbs_roster(
-                    token=token,
+                    token=web_token,
+                    app_token=app_token,
                     role_id=uid,
                     user_id=self._prefill_user_id,
                     dev_code=self._prefill_dev_code,
@@ -1580,7 +1599,13 @@ class EndgameTab(CustomTab):
             self._refresh_roster_view()
             self._replan()
             count = len(dialog.result_summary.roles) if dialog.result_summary else 0
-            show_toast(self.window(), f'已导入 {count} 名角色并更新推荐配队', title='导入成功', tone='success')
+            if getattr(dialog.result_summary, 'fallback_used', False):
+                note = '（App 端 Token 已失效，已自动回退网页端导入并保留原链数）'
+            elif not getattr(dialog.result_summary, 'chains_included', True):
+                note = '（网页版接口不含共鸣链，已保留原链数）'
+            else:
+                note = ''
+            show_toast(self.window(), f'已导入 {count} 名角色并更新推荐配队{note}', title='导入成功', tone='success')
 
     # ---------------- 配队 ----------------
 

@@ -941,7 +941,10 @@ class DailyReportTab(CustomTab):
         code_edit.setPlaceholderText(self.tr('特征码 / UID（如 111233573 / 802059643）'))
         token_edit = QLineEdit(card_data.get('kuro_token', ''), dlg.panel)
         token_edit.setEchoMode(QLineEdit.EchoMode.PasswordEchoOnEdit)
-        token_edit.setPlaceholderText(self.tr('选填：网页端库街区 F12 请求头 token（仅国服库街区接口）'))
+        token_edit.setPlaceholderText(self.tr('选填：网页端库街区 token（推荐，不顶手机 App）'))
+        app_token_edit = QLineEdit(card_data.get('kuro_app_token', ''), dlg.panel)
+        app_token_edit.setEchoMode(QLineEdit.EchoMode.PasswordEchoOnEdit)
+        app_token_edit.setPlaceholderText(self.tr('选填：App 端库街区 token（用于同步共鸣链，与网页端独立保存）'))
         kuro_meta = {
             'user_id': card_data.get('kuro_user_id', ''),
             'dev_code': card_data.get('dev_code', ''),
@@ -950,7 +953,8 @@ class DailyReportTab(CustomTab):
         for lbl_txt, widget in (
                 (self.tr('游戏内昵称'), nick_edit),
                 (self.tr('特征码 (UID)'), code_edit),
-                (self.tr('库街区 Token（可选，仅国服）'), token_edit)):
+                (self.tr('库街区网页端 Token（可选，仅国服）'), token_edit),
+                (self.tr('库街区 App 端 Token（可选，同步共鸣链）'), app_token_edit)):
             dlg.body.addWidget(Label(lbl_txt, 'strong', dlg.panel))
             dlg.body.addWidget(widget)
 
@@ -969,7 +973,10 @@ class DailyReportTab(CustomTab):
             sub.deleteLater()
             if not ok or res is None:
                 return
-            token_edit.setText(res.token)
+            if res.source == 'h5':
+                token_edit.setText(res.token)
+            else:
+                app_token_edit.setText(res.token)
             if res.role_id and not code_edit.text().strip():
                 code_edit.setText(res.role_id)
             if res.user_id:
@@ -993,6 +1000,7 @@ class DailyReportTab(CustomTab):
         nick_val = nick_edit.text().strip()
         code_val = code_edit.text().strip()
         token_val = token_edit.text().strip()
+        app_token_val = app_token_edit.text().strip()
         dlg.deleteLater()
         if not accepted or self.executor is None:
             return
@@ -1004,13 +1012,15 @@ class DailyReportTab(CustomTab):
             feature_code=code_val,
             server=card_data.get('server') or None,
             kuro_token=token_val,
+            kuro_app_token=app_token_val,
             kuro_user_id=kuro_meta['user_id'] or None,
             dev_code=kuro_meta['dev_code'] or None,
         )
         if code_val.isdigit():
             FeatureCodeStore(folder).learn(key, code_val)
-        if token_val:
-            self._start_kuro_sync(key, token_val, code_val or card_data.get('kuro_role_id', ''),
+        sync_token = token_val or app_token_val
+        if sync_token:
+            self._start_kuro_sync(key, sync_token, code_val or card_data.get('kuro_role_id', ''),
                                   kuro_meta['user_id'], kuro_meta['dev_code'])
         else:
             self._refresh()
@@ -1023,10 +1033,11 @@ class DailyReportTab(CustomTab):
             (c for c in (self._dashboard.get('cards') or []) if c['account_key'] == account_key),
             None,
         )
-        if card_data and card_data.get('kuro_token'):
+        sync_tok = (card_data.get('kuro_token') or card_data.get('kuro_app_token') or '') if card_data else ''
+        if sync_tok:
             self._start_kuro_sync(
                 account_key,
-                card_data['kuro_token'],
+                sync_tok,
                 card_data.get('kuro_role_id') or card_data.get('feature_code', ''),
                 card_data.get('kuro_user_id', ''),
                 card_data.get('dev_code', ''),
@@ -1073,7 +1084,10 @@ class DailyReportTab(CustomTab):
     def _sync_all_kuro(self):
         if self.executor is None:
             return
-        cards = [c for c in (self._dashboard.get('cards') or []) if c.get('kuro_token')]
+        cards = [
+            c for c in (self._dashboard.get('cards') or [])
+            if (c.get('kuro_token') or c.get('kuro_app_token'))
+        ]
         if not cards:
             self._refresh()
             show_toast(
@@ -1085,7 +1099,7 @@ class DailyReportTab(CustomTab):
         for c in cards:
             self._start_kuro_sync(
                 c['account_key'],
-                c['kuro_token'],
+                c.get('kuro_token') or c.get('kuro_app_token'),
                 c.get('kuro_role_id') or c.get('feature_code', ''),
                 c.get('kuro_user_id', ''),
                 c.get('dev_code', ''),

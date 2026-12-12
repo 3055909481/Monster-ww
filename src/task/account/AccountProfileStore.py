@@ -196,7 +196,8 @@ class AccountProfileStore:
 
     def update_identity(self, account_key, *, nickname=None, union_level=None,
                         feature_code=None, server=None, kuro_token=None,
-                        kuro_user_id=None, kuro_role_id=None, dev_code=None):
+                        kuro_app_token=None, kuro_user_id=None,
+                        kuro_role_id=None, dev_code=None):
         def apply(entry):
             if nickname is not None:
                 text = str(nickname).strip()
@@ -225,6 +226,12 @@ class AccountProfileStore:
                     entry['kuro_token'] = tok
                 else:
                     entry.pop('kuro_token', None)
+            if kuro_app_token is not None:
+                app_tok = str(kuro_app_token).strip()
+                if app_tok:
+                    entry['kuro_app_token'] = app_tok
+                else:
+                    entry.pop('kuro_app_token', None)
             if kuro_user_id is not None:
                 uid = str(kuro_user_id).strip()
                 if uid:
@@ -781,8 +788,9 @@ def build_account_cards_data(folder='configs', day=None, now=None):
             'battle_pass': profile.get('battle_pass') if isinstance(profile.get('battle_pass'), dict) else None,
             'dungeon_records': dungeon_records,
             'history': history,
-            'has_kuro_token': bool(profile.get('kuro_token')),
+            'has_kuro_token': bool(profile.get('kuro_token') or profile.get('kuro_app_token')),
             'kuro_token': str(profile.get('kuro_token') or ''),
+            'kuro_app_token': str(profile.get('kuro_app_token') or ''),
             'kuro_user_id': str(profile.get('kuro_user_id') or ''),
             'kuro_role_id': str(profile.get('kuro_role_id') or ''),
             'dev_code': str(profile.get('dev_code') or ''),

@@ -1,5 +1,6 @@
 """KuroBBS (库街区) optional resonator roster importer (CN official server only)."""
 
+import base64
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 import hashlib
@@ -30,6 +31,9 @@ ROLE_LIST_URL = 'https://api.kurobbs.com/user/role/findRoleList'
 REQUEST_TOKEN_URL = 'https://api.kurobbs.com/aki/roleBox/requestToken'
 REFRESH_URL = 'https://api.kurobbs.com/aki/roleBox/akiBox/refreshData'
 ROLE_DATA_URL = 'https://api.kurobbs.com/aki/roleBox/akiBox/roleData'
+CALC_REFRESH_URL = 'https://api.kurobbs.com/aki/calculator/refreshData'
+CALC_OWNED_ROLE_URL = 'https://api.kurobbs.com/aki/calculator/ownedRole/roleInfo'
+CALC_LIST_ROLE_URL = 'https://api.kurobbs.com/aki/calculator/listRole'
 USER_MINE_URL = 'https://api.kurobbs.com/user/mineV2'
 DEFAULT_ROLE_URL = 'https://api.kurobbs.com/gamer/role/default'
 GAME_SIGN_URL = 'https://api.kurobbs.com/encourage/signIn/v2'
@@ -42,7 +46,7 @@ DEFAULT_SERVER_ID = '76402e5b20be2c39f095a152090afddc'
 DEFAULT_TIMEOUT = 15
 _BEIJING_TZ = timezone(timedelta(hours=8))
 _DEFAULT_DEVCODE = '2fba3859fe9bfe9099f2696b8648c2c6'
-_CONFIG_DEFAULT = {'token': '', 'role_id': '', 'auto_checkin': True}
+_CONFIG_DEFAULT = {'token': '', 'app_token': '', 'role_id': '', 'auto_checkin': True}
 
 _ROVER_ATTR_HINTS = {
     '衍射': Elements.SPECTRO,
@@ -76,6 +80,14 @@ class KuroImportResult:
     unmatched: tuple = ()
     role_id: str = ''
     role_name: str = ''
+    chains_included: bool = True
+    fallback_used: bool = False
+
+
+_IOS_UA = (
+    'Mozilla/5.0 (iPhone; CPU iPhone OS 18_6 like Mac OS X) '
+    'AppleWebKit/605.1.15 (KHTML, like Gecko)  KuroGameBox/3.5.0'
+)
 
 
 def _headers(token, source='h5', dev_code=None, bat=None):
@@ -88,6 +100,7 @@ def _headers(token, source='h5', dev_code=None, bat=None):
             'osversion': 'Android',
             'devcode': dev,
             'devCode': dev,
+            'did': dev,
             'countrycode': 'CN',
             'ip': '10.0.2.233',
             'model': '2211133C',
@@ -100,17 +113,27 @@ def _headers(token, source='h5', dev_code=None, bat=None):
             'accept-encoding': 'gzip',
             'user-agent': 'okhttp/3.10.0',
         }
+    elif source == 'ios':
+        headers = {
+            'token': token_str,
+            'source': 'ios',
+            'did': dev,
+            'devCode': dev,
+            'Content-Type': 'application/x-www-form-urlencoded; charset=utf-8',
+            'User-Agent': _IOS_UA,
+        }
     else:
         headers = {
             'token': token_str,
             'source': 'h5',
+            'did': dev,
             'devCode': dev,
             'Content-Type': 'application/x-www-form-urlencoded; charset=utf-8',
             'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
             'Referer': 'https://www.kurobbs.com/',
             'Origin': 'https://www.kurobbs.com',
         }
-    if bat:
+    if bat is not None:
         headers['b-at'] = str(bat).strip()
     return headers
 
@@ -120,8 +143,8 @@ def _is_auth_or_source_error(payload):
         return False
     code = payload.get('code')
     msg = str(payload.get('msg') or payload.get('message') or '')
-    return code in (220, '220', 401, '401', 403, '403') or any(
-        hint in msg for hint in ('登录已过期', '重新登录', '禁止访问')
+    return code in (220, '220', 401, '401', 403, '403', 1090, '1090', 10901, '10901') or any(
+        hint in msg for hint in ('登录已过期', '重新登录', '禁止访问', '数据令牌已失效')
     )
 
 
@@ -194,7 +217,7 @@ def fetch_default_roles(token, dev_code=None, session=None, timeout=DEFAULT_TIME
 def request_role_box_token(
     token,
     role_id,
-    user_id,
+    user_id='',
     server_id=DEFAULT_SERVER_ID,
     source='h5',
     dev_code=None,
@@ -203,20 +226,27 @@ def request_role_box_token(
 ):
     """Exchange a KuroBBS token for the roleBox b-at accessToken."""
     uid = str(role_id or '').strip()
-    user_str = str(user_id or '').strip()
-    if not uid or not user_str:
+    if not uid:
         return ''
     srv = str(server_id or DEFAULT_SERVER_ID).strip() or DEFAULT_SERVER_ID
     client = session or requests
+    body = {'serverId': srv, 'roleId': uid}
+    if str(user_id or '').strip():
+        body['userId'] = str(user_id).strip()
     try:
         payload = _post_json(
             client,
             REQUEST_TOKEN_URL,
-            _headers(token, source=source, dev_code=dev_code),
-            {'serverId': srv, 'roleId': uid, 'userId': user_str},
+            _headers(token, source=source, dev_code=dev_code, bat=''),
+            body,
             timeout,
         )
         data = payload.get('data') if isinstance(payload, dict) else None
+        if isinstance(data, str):
+            try:
+                data = json.loads(data)
+            except ValueError:
+                data = None
         if isinstance(data, dict):
             return str(data.get('accessToken') or '').strip()
     except Exception as e:  # noqa: BLE001
@@ -290,40 +320,190 @@ def fetch_role_box(
         except Exception as e:  # noqa: BLE001
             logger.debug(f'kurobbs: defaultRole lookup skipped ({e})')
 
-    bat = request_role_box_token(
-        token, uid, user_str, server_id=srv, source=used_source, dev_code=dev_code, session=client, timeout=timeout,
-    )
-    body = {'gameId': GAME_ID_WW, 'roleId': uid, 'serverId': srv}
-    if user_str:
-        body['userId'] = user_str
-    headers = _headers(token, source=used_source, dev_code=dev_code, bat=bat)
-
+def _decode_jwt_claims(token):
+    """Best-effort decode of JWT payload claims (e.g., userId, source) without verification."""
+    parts = str(token or '').strip().split('.')
+    if len(parts) != 3:
+        return {}
+    payload_b64 = parts[1]
+    padding = '=' * (-len(payload_b64) % 4)
     try:
-        client.post(REFRESH_URL, headers=headers, data=body, timeout=timeout)
-    except requests.RequestException as e:
-        logger.debug(f'kurobbs: refreshData skipped ({e})')
+        raw = base64.urlsafe_b64decode(payload_b64 + padding)
+        parsed = json.loads(raw.decode('utf-8'))
+        return parsed if isinstance(parsed, dict) else {}
+    except Exception:  # noqa: BLE001
+        return {}
 
-    payload = _post_json(client, ROLE_DATA_URL, headers, body, timeout)
-    if used_source == 'h5' and _is_auth_or_source_error(payload):
-        used_source = 'android'
+
+def fetch_calculator_roles(
+    token,
+    role_id,
+    user_id='',
+    server_id=DEFAULT_SERVER_ID,
+    dev_code=None,
+    session=None,
+    timeout=DEFAULT_TIMEOUT,
+):
+    """Fetch owned resonators via H5 calculator endpoints (no chain counts available)."""
+    uid = str(role_id or '').strip()
+    if not uid:
+        raise ValueError('缺少游戏 UID (roleId)')
+    srv = str(server_id or DEFAULT_SERVER_ID).strip() or DEFAULT_SERVER_ID
+    claims = _decode_jwt_claims(token)
+    user_str = str(user_id or '').strip() or str(claims.get('userId') or '').strip()
+    if not user_str:
+        raise ValueError('缺少库街区 userId，无法通过网页版角色接口读取')
+
+    client = session or requests
+    headers = _headers(token, source='h5', dev_code=dev_code)
+    try:
+        client.post(CALC_REFRESH_URL, headers=headers, data={'serverId': srv, 'roleId': uid}, timeout=timeout)
+    except requests.RequestException as e:
+        logger.debug(f'kurobbs: calculator refresh skipped ({e})')
+
+    owned_payload = _post_json(
+        client,
+        CALC_OWNED_ROLE_URL,
+        headers,
+        {'serverId': srv, 'roleId': uid, 'userId': user_str},
+        timeout,
+    )
+    owned_data = _check_api_payload(owned_payload, '读取已拥有角色')
+    role_info_list = (owned_data.get('roleInfoList') if isinstance(owned_data, dict) else None) or []
+
+    list_payload = _post_json(
+        client,
+        CALC_LIST_ROLE_URL,
+        headers,
+        {'serverId': srv, 'roleId': uid, 'userId': user_str},
+        timeout,
+    )
+    list_data = _check_api_payload(list_payload, '读取角色目录')
+    id_to_meta = {}
+    for entry in (list_data if isinstance(list_data, list) else ()):
+        if not isinstance(entry, dict):
+            continue
+        rid = str(entry.get('roleId') or '').strip()
+        if rid:
+            id_to_meta[rid] = entry
+
+    mapped = []
+    for owned in role_info_list:
+        if not isinstance(owned, dict):
+            continue
+        rid = str(owned.get('roleId') or '').strip()
+        meta = id_to_meta.get(rid)
+        if not meta:
+            continue
+        mapped.append({
+            'roleName': meta.get('roleName') or '',
+            'attributeId': meta.get('attributeId'),
+            'level': owned.get('level'),
+            'chainUnlockNum': None,
+        })
+    return {'roleList': mapped, '_chains_included': False}
+
+
+def fetch_role_box(
+    token,
+    role_id,
+    server_id=DEFAULT_SERVER_ID,
+    user_id='',
+    dev_code=None,
+    source='h5',
+    session=None,
+    timeout=DEFAULT_TIMEOUT,
+):
+    """Refresh (best-effort) and fetch the resonator box payload for a UID."""
+    uid = str(role_id or '').strip()
+    if not uid:
+        raise ValueError('缺少游戏 UID (roleId)')
+    srv = str(server_id or DEFAULT_SERVER_ID).strip() or DEFAULT_SERVER_ID
+    claims = _decode_jwt_claims(token)
+    user_str = str(user_id or '').strip() or str(claims.get('userId') or '').strip()
+    token_source = str(claims.get('source') or '').strip().lower()
+    used_source = source or token_source or 'h5'
+    client = session or requests
+
+    if not user_str:
+        try:
+            roles, used_source = fetch_default_roles(token, dev_code=dev_code, session=client, timeout=timeout)
+            matched = next((r for r in roles if str(r.get('roleId') or '') == uid), None)
+            if matched is None:
+                matched = next((r for r in roles if str(r.get('gameId') or '') == GAME_ID_WW), None)
+            if matched:
+                user_str = str(matched.get('userId') or '').strip()
+                srv = str(matched.get('serverId') or srv).strip() or srv
+        except Exception as e:  # noqa: BLE001
+            logger.debug(f'kurobbs: defaultRole lookup skipped ({e})')
+
+    body = {'gameId': GAME_ID_WW, 'serverId': srv, 'roleId': uid}
+    if token_source == 'h5':
+        candidates = ['h5']
+    else:
+        candidates = []
+        for cand in ('ios', used_source, 'android'):
+            if cand and cand not in candidates:
+                candidates.append(cand)
+
+    payload = None
+    for idx, cand_source in enumerate(candidates):
         bat = request_role_box_token(
-            token, uid, user_str, server_id=srv, source=used_source, dev_code=dev_code, session=client, timeout=timeout,
+            token,
+            uid,
+            user_id=user_str,
+            server_id=srv,
+            source=cand_source,
+            dev_code=dev_code,
+            session=client,
+            timeout=timeout,
         )
-        headers = _headers(token, source=used_source, dev_code=dev_code, bat=bat)
-        payload = _post_json(client, ROLE_DATA_URL, headers, body, timeout)
+        role_headers = _headers(token, source=cand_source, dev_code=dev_code, bat=bat or '')
+        if bat:
+            role_headers.pop('token', None)
+        if idx == 0:
+            try:
+                client.post(REFRESH_URL, headers=role_headers, data=body, timeout=timeout)
+            except requests.RequestException as e:
+                logger.debug(f'kurobbs: refreshData skipped ({e})')
+        payload = _post_json(client, ROLE_DATA_URL, role_headers, body, timeout)
+        if isinstance(payload, dict) and payload.get('code') in (200, '200', 0, '0') and payload.get('success') is not False:
+            break
+
+    if _is_auth_or_source_error(payload) and user_str:
+        try:
+            return fetch_calculator_roles(
+                token,
+                uid,
+                user_id=user_str,
+                server_id=srv,
+                dev_code=dev_code,
+                session=client,
+                timeout=timeout,
+            )
+        except Exception as calc_err:  # noqa: BLE001
+            logger.debug(f'kurobbs: calculator fallback failed ({calc_err})')
 
     data = _check_api_payload(payload, '读取角色数据')
+    if isinstance(data, str):
+        try:
+            data = json.loads(data)
+        except ValueError:
+            data = {}
     return data if isinstance(data, dict) else {}
 
 
 def _extract_chain(item):
     for key in ('chainUnlockNum', 'chainNum', 'chain', 'resonanceChain'):
-        val = item.get(key)
-        if val is not None and not isinstance(val, bool):
-            try:
-                return max(0, min(MAX_CHAIN, int(val)))
-            except (TypeError, ValueError):
-                pass
+        if key in item:
+            val = item.get(key)
+            if val is None:
+                return None
+            if not isinstance(val, bool):
+                try:
+                    return max(0, min(MAX_CHAIN, int(val)))
+                except (TypeError, ValueError):
+                    pass
     return 0
 
 
@@ -344,6 +524,7 @@ def _rover_form_from_item(item, raw_name):
 
 def parse_kurobbs_roles(payload, role_id='', role_name=''):
     """Parse KuroBBS roleData payload into ``KuroImportResult``."""
+    chains_included = bool(payload.get('_chains_included', True)) if isinstance(payload, dict) else True
     data = payload.get('data') if isinstance(payload, dict) and 'data' in payload else payload
     raw_list = None
     if isinstance(data, dict):
@@ -361,7 +542,7 @@ def parse_kurobbs_roles(payload, role_id='', role_name=''):
         raw_name = str(item.get('roleName') or item.get('name') or '').strip()
         if not raw_name:
             continue
-        chain = _extract_chain(item)
+        chain = _extract_chain(item) if chains_included else None
         matched = match_member(raw_name, known)
         if matched is None and '漂泊者' in raw_name:
             matched = ROVER
@@ -372,11 +553,17 @@ def parse_kurobbs_roles(payload, role_id='', role_name=''):
             form = _rover_form_from_item(item, raw_name)
             targets = (form,) if form in ROVER_FORMS else ROVER_FORMS
             for target_form in targets:
-                prev = rover_forms.get(target_form)
-                rover_forms[target_form] = chain if prev is None else max(prev, chain)
+                if chain is None:
+                    rover_forms.setdefault(target_form, None)
+                else:
+                    prev = rover_forms.get(target_form)
+                    rover_forms[target_form] = chain if prev is None else max(prev, chain)
         else:
-            prev = roles.get(matched)
-            roles[matched] = chain if prev is None else max(prev, chain)
+            if chain is None:
+                roles.setdefault(matched, None)
+            else:
+                prev = roles.get(matched)
+                roles[matched] = chain if prev is None else max(prev, chain)
 
     return KuroImportResult(
         roles=roles,
@@ -384,6 +571,7 @@ def parse_kurobbs_roles(payload, role_id='', role_name=''):
         unmatched=tuple(unmatched),
         role_id=str(role_id or ''),
         role_name=str(role_name or ''),
+        chains_included=chains_included,
     )
 
 
@@ -396,10 +584,12 @@ def apply_imported_roster(existing_book, result, replace_owned=True):
     rover_forms = set(ROVER_FORMS) if not base.rover_forms else set(base.rover_forms)
 
     for class_name, chain in result.roles.items():
-        chains[class_name] = max(0, min(MAX_CHAIN, int(chain)))
+        if chain is not None:
+            chains[class_name] = max(0, min(MAX_CHAIN, int(chain)))
         members.add(class_name)
     for form, chain in result.rover_forms.items():
-        rover_chains[form] = max(0, min(MAX_CHAIN, int(chain)))
+        if chain is not None:
+            rover_chains[form] = max(0, min(MAX_CHAIN, int(chain)))
         rover_forms.add(form)
 
     return RosterBook(
@@ -410,7 +600,7 @@ def apply_imported_roster(existing_book, result, replace_owned=True):
     )
 
 
-def import_kurobbs_roster(
+def _import_single_token(
     token,
     role_id='',
     server_id='',
@@ -420,7 +610,6 @@ def import_kurobbs_roster(
     existing_book=None,
     session=None,
 ):
-    """Fetch roles from KuroBBS and return ``(new_book, KuroImportResult)``."""
     uid = str(role_id or '').strip()
     srv = str(server_id or '').strip()
     user_str = str(user_id or '').strip()
@@ -470,6 +659,68 @@ def import_kurobbs_roster(
     return new_book, result
 
 
+def import_kurobbs_roster(
+    token='',
+    role_id='',
+    server_id='',
+    user_id='',
+    dev_code=None,
+    replace_owned=True,
+    existing_book=None,
+    session=None,
+    app_token='',
+):
+    """Fetch roles from KuroBBS; prefer app_token (with chains) and fall back to web token on expiry."""
+    web_tok = str(token or '').strip()
+    app_tok = str(app_token or '').strip()
+    if app_tok:
+        try:
+            return _import_single_token(
+                app_tok,
+                role_id=role_id,
+                server_id=server_id,
+                user_id=user_id,
+                dev_code=dev_code,
+                replace_owned=replace_owned,
+                existing_book=existing_book,
+                session=session,
+            )
+        except Exception as app_err:  # noqa: BLE001
+            if not web_tok or web_tok == app_tok:
+                raise
+            logger.warning(f'kurobbs: app token import failed, falling back to web token: {app_err}')
+            new_book, res = _import_single_token(
+                web_tok,
+                role_id=role_id,
+                server_id=server_id,
+                user_id=user_id,
+                dev_code=dev_code,
+                replace_owned=replace_owned,
+                existing_book=existing_book,
+                session=session,
+            )
+            return new_book, KuroImportResult(
+                roles=res.roles,
+                rover_forms=res.rover_forms,
+                unmatched=res.unmatched,
+                role_id=res.role_id,
+                role_name=res.role_name,
+                chains_included=res.chains_included,
+                fallback_used=True,
+            )
+
+    return _import_single_token(
+        web_tok,
+        role_id=role_id,
+        server_id=server_id,
+        user_id=user_id,
+        dev_code=dev_code,
+        replace_owned=replace_owned,
+        existing_book=existing_book,
+        session=session,
+    )
+
+
 # ---------------- 配置持久化与每日自动签到 ----------------
 
 @dataclass(frozen=True)
@@ -485,18 +736,19 @@ class KuroCheckinResult:
 def _read_profile_kuro(account):
     key = str(account or '').strip()
     if not key:
-        return '', '', '', ''
+        return '', '', '', '', ''
     try:
         from src.task.account.AccountProfileStore import AccountProfileStore
         entry = AccountProfileStore(config_dir()).get(key)
         tok = str(entry.get('kuro_token') or '').strip()
+        app_tok = str(entry.get('kuro_app_token') or '').strip()
         uid = str(entry.get('kuro_role_id') or entry.get('feature_code') or '').strip()
         user_id = str(entry.get('kuro_user_id') or '').strip()
         dev_code = str(entry.get('dev_code') or '').strip()
-        return tok, uid, user_id, dev_code
+        return tok, app_tok, uid, user_id, dev_code
     except Exception as e:  # noqa: BLE001
         logger.debug(f'kurobbs: read profile failed for {key}: {e}')
-        return '', '', '', ''
+        return '', '', '', '', ''
 
 
 def _list_profile_kuro_accounts():
@@ -506,7 +758,9 @@ def _list_profile_kuro_accounts():
         return [
             str(k).strip()
             for k, v in profiles.items()
-            if str(k or '').strip() and isinstance(v, dict) and str(v.get('kuro_token') or '').strip()
+            if str(k or '').strip()
+            and isinstance(v, dict)
+            and (str(v.get('kuro_token') or '').strip() or str(v.get('kuro_app_token') or '').strip())
         ]
     except Exception as e:  # noqa: BLE001
         logger.debug(f'kurobbs: list profile accounts failed: {e}')
@@ -525,13 +779,16 @@ def load_kurobbs_config(account=None, path=None):
         stored = None
     if isinstance(stored, dict):
         cfg['token'] = str(stored.get('token') or '').strip()
+        cfg['app_token'] = str(stored.get('app_token') or '').strip()
         cfg['role_id'] = str(stored.get('role_id') or '').strip()
         cfg['auto_checkin'] = bool(stored.get('auto_checkin', True))
 
     if path is None and str(account or '').strip():
-        prof_token, prof_uid, prof_user_id, prof_dev_code = _read_profile_kuro(account)
+        prof_token, prof_app_token, prof_uid, prof_user_id, prof_dev_code = _read_profile_kuro(account)
         if prof_token:
             cfg['token'] = prof_token
+        if prof_app_token:
+            cfg['app_token'] = prof_app_token
         if not cfg['role_id'] and prof_uid:
             cfg['role_id'] = prof_uid
         if prof_user_id:
@@ -543,10 +800,19 @@ def load_kurobbs_config(account=None, path=None):
 
 def save_kurobbs_config(data, account=None, path=None):
     target = Path(path) if path else kurobbs_config_path(account)
+    raw = data or {}
+    existing = {}
+    if target.is_file():
+        try:
+            existing = json.loads(target.read_text(encoding='utf-8'))
+        except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+            existing = {}
+    app_tok_val = str(raw['app_token'] if 'app_token' in raw else existing.get('app_token') or '').strip()
     payload = {
-        'token': str((data or {}).get('token') or '').strip(),
-        'role_id': str((data or {}).get('role_id') or '').strip(),
-        'auto_checkin': bool((data or {}).get('auto_checkin', True)),
+        'token': str(raw.get('token') or '').strip(),
+        'app_token': app_tok_val,
+        'role_id': str(raw.get('role_id') or '').strip(),
+        'auto_checkin': bool(raw.get('auto_checkin', True)),
     }
     target.parent.mkdir(parents=True, exist_ok=True)
     temp = target.with_name(target.name + '.tmp')
@@ -558,10 +824,12 @@ def save_kurobbs_config(data, account=None, path=None):
         try:
             from src.task.account.AccountProfileStore import AccountProfileStore
             kwargs = {'kuro_token': payload['token']}
+            if 'app_token' in raw:
+                kwargs['kuro_app_token'] = payload['app_token']
             if payload['role_id']:
                 kwargs['kuro_role_id'] = payload['role_id']
-            user_id = str((data or {}).get('user_id') or '').strip()
-            dev_code = str((data or {}).get('dev_code') or '').strip()
+            user_id = str(raw.get('user_id') or '').strip()
+            dev_code = str(raw.get('dev_code') or '').strip()
             if user_id:
                 kwargs['kuro_user_id'] = user_id
             if dev_code:
@@ -743,8 +1011,12 @@ def maybe_daily_kurobbs_checkin(
 ):
     """Run KuroBBS check-in once per Beijing day for the account if token & auto_checkin are set."""
     cfg = load_kurobbs_config(account=account, path=config_path)
-    token = cfg.get('token', '').strip()
-    if not token:
+    candidates = []
+    for raw_tok in (cfg.get('token', ''), cfg.get('app_token', '')):
+        tok = str(raw_tok or '').strip()
+        if tok and tok not in candidates:
+            candidates.append(tok)
+    if not candidates:
         return None
     if not force and not cfg.get('auto_checkin', True):
         return None
@@ -755,19 +1027,23 @@ def maybe_daily_kurobbs_checkin(
     if not force and isinstance(state.get(state_key), dict) and state[state_key].get('last_date') == today:
         return None
 
-    result = checkin_kurobbs(
-        token,
-        role_id=cfg.get('role_id', ''),
-        user_id=cfg.get('user_id', ''),
-        dev_code=cfg.get('dev_code', ''),
-        session=session,
-        now=now,
-    )
-    if result.game_ok or result.community_ok:
+    result = None
+    for tok in candidates:
+        result = checkin_kurobbs(
+            tok,
+            role_id=cfg.get('role_id', ''),
+            user_id=cfg.get('user_id', ''),
+            dev_code=cfg.get('dev_code', ''),
+            session=session,
+            now=now,
+        )
+        if result.game_ok or result.community_ok:
+            break
+    if result is not None and (result.game_ok or result.community_ok):
         state[state_key] = {'last_date': today, 'summary': result.summary}
         save_checkin_state(state, path=state_path)
         logger.info(f'库街区每日签到 ({account or "默认"}): {result.summary}')
-    else:
+    elif result is not None:
         logger.warning(f'库街区每日签到失败 ({account or "默认"}): {result.summary}')
     return result
 
@@ -788,10 +1064,10 @@ def run_all_due_kurobbs_checkins(accounts=None, session=None, now=None, state_pa
     results = {}
     for key in keys:
         cfg = load_kurobbs_config(account=key)
-        token = cfg.get('token', '').strip()
-        if not token:
+        active_tok = (cfg.get('token', '') or cfg.get('app_token', '')).strip()
+        if not active_tok:
             continue
-        token_hash = hashlib.sha256(token.encode('utf-8')).hexdigest()
+        token_hash = hashlib.sha256(active_tok.encode('utf-8')).hexdigest()
         if token_hash in seen_tokens:
             continue
         seen_tokens.add(token_hash)

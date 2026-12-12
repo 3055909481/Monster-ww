@@ -11,6 +11,9 @@ from src.char.BaseChar import Elements
 import src.endgame.kurobbs as kurobbs_mod
 from src.endgame.kurobbs import (
     COMMUNITY_SIGN_URL,
+    CALC_LIST_ROLE_URL,
+    CALC_OWNED_ROLE_URL,
+    CALC_REFRESH_URL,
     DEFAULT_ROLE_URL,
     GAME_SIGN_URL,
     REQUEST_TOKEN_URL,
@@ -99,11 +102,15 @@ class KuroBBSImportTest(unittest.TestCase):
 
         req_tok_call = session.post.call_args_list[1]
         self.assertEqual(req_tok_call.args[0], REQUEST_TOKEN_URL)
-        self.assertEqual(req_tok_call.kwargs['headers']['source'], 'h5')
+        self.assertEqual(req_tok_call.kwargs['headers']['source'], 'ios')
+        self.assertTrue(req_tok_call.kwargs['headers']['did'])
+        self.assertEqual(req_tok_call.kwargs['headers']['b-at'], '')
         role_data_call = session.post.call_args_list[3]
         self.assertEqual(role_data_call.args[0], ROLE_DATA_URL)
         self.assertEqual(role_data_call.kwargs['headers']['b-at'], 'bat_xyz')
-        self.assertEqual(role_data_call.kwargs['headers']['source'], 'h5')
+        self.assertNotIn('token', role_data_call.kwargs['headers'])
+        self.assertTrue(role_data_call.kwargs['headers']['did'])
+        self.assertEqual(role_data_call.kwargs['headers']['source'], 'ios')
 
         session.post.side_effect = [
             _FakeResp({'code': 200, 'data': {'defaultRoleList': [
@@ -394,6 +401,143 @@ class KuroBBSCheckinTest(unittest.TestCase):
         with mock.patch.dict('sys.modules', {'playwright.sync_api': None}):
             with self.assertRaises(ValueError):
                 capture_kurobbs_web_token()
+
+    def test_fetch_role_box_falls_back_to_android_and_parses_json_string_data(self):
+        from src.endgame.kurobbs import fetch_role_box
+
+        session = mock.Mock()
+        session.post.side_effect = [
+            _FakeResp({'code': 200, 'data': '{"accessToken": "bat_ios"}'}),  # requestToken ios
+            _FakeResp({'code': 200, 'data': {}}),  # refreshData
+            _FakeResp({'code': 403, 'msg': '禁止访问'}),  # roleData ios blocked
+            _FakeResp({'code': 200, 'data': '{"accessToken": "bat_android"}'}),  # requestToken android
+            _FakeResp({'code': 200, 'data': '{"roleList": [{"roleName": "今汐", "chainUnlockNum": 2}]}'}),
+        ]
+        data = fetch_role_box('tok', '107525324', user_id='999', dev_code='DEV1', source='android', session=session)
+        self.assertEqual(data['roleList'][0]['roleName'], '今汐')
+        self.assertEqual(session.post.call_args_list[3].kwargs['headers']['source'], 'android')
+        self.assertEqual(session.post.call_args_list[3].kwargs['headers']['did'], 'DEV1')
+        self.assertEqual(session.post.call_args_list[4].kwargs['headers']['source'], 'android')
+        self.assertEqual(session.post.call_args_list[4].kwargs['headers']['b-at'], 'bat_android')
+        self.assertNotIn('token', session.post.call_args_list[4].kwargs['headers'])
+
+    def test_h5_role_box_falls_back_to_calculator_and_preserves_existing_chains(self):
+        session = mock.Mock()
+        session.post.side_effect = [
+            _FakeResp({'code': 200, 'data': {'defaultRoleList': [
+                {'gameId': 3, 'roleId': '107525324', 'roleName': '漂泊者', 'serverId': 's1', 'userId': '17201439'},
+            ]}}),
+            _FakeResp({'code': 10901, 'msg': '禁止访问'}),  # requestToken h5
+            _FakeResp({'code': 200, 'data': {}}),  # refreshData
+            _FakeResp({'code': 10901, 'msg': '禁止访问'}),  # roleData h5 blocked
+            _FakeResp({'code': 200, 'data': True}),  # calculator/refreshData
+            _FakeResp({'code': 200, 'data': {'roleInfoList': [
+                {'roleId': 1102, 'level': 90},
+                {'roleId': 1501, 'level': 80},
+            ]}}),  # calculator/ownedRole/roleInfo
+            _FakeResp({'code': 200, 'data': [
+                {'roleId': 1102, 'roleName': '散华', 'attributeId': 1},
+                {'roleId': 1501, 'roleName': '漂泊者·衍射', 'attributeId': 5},
+            ]}),  # calculator/listRole
+        ]
+        existing = RosterBook(
+            chains={'Sanhua': 6, 'Jinhsi': 3},
+            rover_chains={Elements.SPECTRO: 5},
+            members={'Jinhsi'},
+        )
+        new_book, result = import_kurobbs_roster(
+            'eyJhbGciOiJIUzI1NiJ9.eyJzb3VyY2UiOiJoNSIsInVzZXJJZCI6MTcyMDE0Mzl9.sig',
+            replace_owned=True,
+            existing_book=existing,
+            session=session,
+        )
+        self.assertFalse(result.chains_included)
+        self.assertEqual(new_book.members, {'Sanhua'})
+        self.assertEqual(new_book.chains['Sanhua'], 6)  # preserved existing chain instead of 0
+        self.assertEqual(new_book.rover_chains[Elements.SPECTRO], 5)
+        self.assertEqual(session.post.call_args_list[4].args[0], CALC_REFRESH_URL)
+        self.assertEqual(session.post.call_args_list[5].args[0], CALC_OWNED_ROLE_URL)
+        self.assertEqual(session.post.call_args_list[6].args[0], CALC_LIST_ROLE_URL)
+
+    def test_dual_tokens_stored_and_synced_independently(self):
+        from src.task.account.AccountProfileStore import AccountProfileStore
+
+        save_kurobbs_config(
+            {'token': 'web_tok_1', 'app_token': 'app_tok_1', 'role_id': '107525324', 'auto_checkin': True},
+            account='acc_dual',
+        )
+        cfg = load_kurobbs_config(account='acc_dual')
+        self.assertEqual(cfg['token'], 'web_tok_1')
+        self.assertEqual(cfg['app_token'], 'app_tok_1')
+
+        profile = AccountProfileStore(self.cfg_dir).get('acc_dual')
+        self.assertEqual(profile.get('kuro_token'), 'web_tok_1')
+        self.assertEqual(profile.get('kuro_app_token'), 'app_tok_1')
+
+        # Legacy save without 'app_token' key preserves existing app_token
+        save_kurobbs_config({'token': 'web_tok_2', 'role_id': '107525324'}, account='acc_dual')
+        cfg2 = load_kurobbs_config(account='acc_dual')
+        self.assertEqual(cfg2['token'], 'web_tok_2')
+        self.assertEqual(cfg2['app_token'], 'app_tok_1')
+
+    def test_import_kurobbs_roster_app_token_falls_back_to_web_token(self):
+        session = mock.Mock()
+        session.post.side_effect = [
+            # app_token attempts: defaultRole -> expired, boundRoles -> expired
+            _FakeResp({'code': 220, 'msg': '登录已过期'}),
+            _FakeResp({'code': 220, 'msg': '登录已过期'}),
+            _FakeResp({'code': 220, 'msg': '登录已过期'}),
+            _FakeResp({'code': 220, 'msg': '登录已过期'}),
+            # web_token fallback succeeds via H5 calculator
+            _FakeResp({'code': 200, 'data': {'defaultRoleList': [
+                {'gameId': 3, 'roleId': '107525324', 'roleName': '漂泊者', 'serverId': 's1', 'userId': '17201439'},
+            ]}}),
+            _FakeResp({'code': 10901, 'msg': '禁止访问'}),
+            _FakeResp({'code': 200, 'data': {}}),
+            _FakeResp({'code': 10901, 'msg': '禁止访问'}),
+            _FakeResp({'code': 200, 'data': True}),
+            _FakeResp({'code': 200, 'data': {'roleInfoList': [{'roleId': 1102, 'level': 90}]}}),
+            _FakeResp({'code': 200, 'data': [{'roleId': 1102, 'roleName': '散华', 'attributeId': 1}]}),
+        ]
+        existing = RosterBook(chains={'Sanhua': 6}, members=set())
+        new_book, result = import_kurobbs_roster(
+            token='eyJhbGciOiJIUzI1NiJ9.eyJzb3VyY2UiOiJoNSIsInVzZXJJZCI6MTcyMDE0Mzl9.sig',
+            app_token='expired_app_tok',
+            replace_owned=True,
+            existing_book=existing,
+            session=session,
+        )
+        self.assertTrue(result.fallback_used)
+        self.assertFalse(result.chains_included)
+        self.assertEqual(new_book.members, {'Sanhua'})
+        self.assertEqual(new_book.chains['Sanhua'], 6)
+
+    def test_maybe_daily_checkin_falls_back_to_secondary_token(self):
+        save_kurobbs_config(
+            {'token': 'expired_web', 'app_token': 'good_app', 'role_id': '107525324', 'auto_checkin': True},
+            account='acc_fb',
+        )
+        session = mock.Mock()
+        session.post.side_effect = [
+            # web token fails (defaultRole h5/android + mineV2 h5/android + community h5/android = 6 calls)
+            _FakeResp({'code': 220, 'msg': '登录已过期'}),
+            _FakeResp({'code': 220, 'msg': '登录已过期'}),
+            _FakeResp({'code': 220, 'msg': '登录已过期'}),
+            _FakeResp({'code': 220, 'msg': '登录已过期'}),
+            _FakeResp({'code': 220, 'msg': '登录已过期'}),
+            _FakeResp({'code': 220, 'msg': '登录已过期'}),
+            # app token succeeds
+            _FakeResp({'code': 200, 'data': {'defaultRoleList': [
+                {'gameId': 3, 'serverId': 's1', 'roleId': '107525324', 'userId': '999'},
+            ]}}),
+            _FakeResp({'code': 200, 'success': True, 'msg': '请求成功'}),
+            _FakeResp({'code': 200, 'success': True, 'msg': '签到成功'}),
+        ]
+        day1 = datetime.datetime(2026, 12, 12, 12, 0, tzinfo=datetime.timezone(datetime.timedelta(hours=8)))
+        res = maybe_daily_kurobbs_checkin(account='acc_fb', session=session, now=day1)
+        self.assertIsNotNone(res)
+        self.assertTrue(res.game_ok)
+        self.assertTrue(res.community_ok)
 
 
 if __name__ == '__main__':
