@@ -194,7 +194,7 @@ class FarmMapTask(BigMap):
                     self.combat_once()
                     duration = time.time() - start
 
-                    while True:
+                    for _ in range(10):
                         dropped, has_more = self.yolo_find_echo(use_color=False,
                                                                 turn=duration > 15 or self._has_health_bar)
                         self.incr_drop(dropped)
@@ -225,7 +225,12 @@ class FarmMapTask(BigMap):
                     self.send_key(self.stuck_keys[self.stuck_index % 4][0],
                                   down_time=self.stuck_keys[self.stuck_index % 4][1], after_sleep=0.5)
                     self.stuck_index += 1
+                    if self.stuck_index >= 10:
+                        self.log_warning(self.tr('Stuck navigating to star repeatedly; skipping star.'))
+                        self.remove_star(star)
+                        self.stuck_index = 0
                     continue
+                self.stuck_index = 0
 
                 self.last_distance = distance
 

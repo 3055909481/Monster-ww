@@ -13,6 +13,8 @@ user binds a KuroBBS ``token`` for CN accounts.
 import json
 import os
 import tempfile
+import threading
+import time
 import uuid
 from copy import deepcopy
 from datetime import datetime
@@ -20,6 +22,8 @@ from pathlib import Path
 from urllib import error as urlerror
 from urllib import parse as urlparse
 from urllib import request as urlrequest
+
+_PROFILE_LOCK = threading.RLock()
 
 from src.daily_report import DailyReportStore, game_day, mask_account, step_run_count
 from src.task.account.FeatureCodeStore import FeatureCodeStore
@@ -187,12 +191,13 @@ class AccountProfileStore:
         key = str(account_key or '').strip()
         if not key:
             return None
-        doc = self.load()
-        entry = doc['profiles'].setdefault(key, {})
-        updater(entry)
-        doc['profiles'][key] = entry
-        self._save(doc)
-        return entry
+        with _PROFILE_LOCK:
+            doc = self.load()
+            entry = doc['profiles'].setdefault(key, {})
+            updater(entry)
+            doc['profiles'][key] = entry
+            self._save(doc)
+            return entry
 
     def update_identity(self, account_key, *, nickname=None, union_level=None,
                         feature_code=None, server=None, kuro_token=None,
@@ -347,6 +352,8 @@ class AccountProfileStore:
                 'boss_used': used,
                 'boss_remaining': max(0, cap_val - used),
                 'garden_done': bool(done),
+                'updated_at': _now_iso(now),
+                'source': prev.get('source') or 'game',
             }
             entry['weekly'] = weekly
 
@@ -385,14 +392,34 @@ class AccountProfileStore:
                     backup_cur = max(0, int(store_energy.get('cur') or 0))
                     backup_max = max(1, int(store_energy.get('total') or BACKUP_STAMINA_CAP))
                 prev_stamina = entry.get('stamina') if isinstance(entry.get('stamina'), dict) else {}
-                entry['stamina'] = {
-                    'current': cur,
-                    'max': total,
-                    'backup': backup_cur if backup_cur is not None else prev_stamina.get('backup'),
-                    'backup_max': backup_max,
-                    'updated_at': _now_iso(now),
-                    'source': 'kuro',
-                }
+                skip_overwrite = False
+                if prev_stamina.get('source') == 'game' and prev_stamina.get('updated_at'):
+                    try:
+                        prev_dt = datetime.fromisoformat(str(prev_stamina['updated_at']))
+                        cur_dt = _now_naive(now)
+                        prev_naive = prev_dt.replace(tzinfo=None)
+                        cur_naive = cur_dt.replace(tzinfo=None)
+                        refresh_ts = payload.get('refreshTimeStamp')
+                        if refresh_ts:
+                            try:
+                                kuro_dt = datetime.fromtimestamp(float(refresh_ts) / (1000.0 if float(refresh_ts) > 1e12 else 1.0))
+                                if kuro_dt < prev_naive:
+                                    skip_overwrite = True
+                            except (TypeError, ValueError, OSError):
+                                pass
+                        elif (cur_naive - prev_naive).total_seconds() < 900:
+                            skip_overwrite = True
+                    except (TypeError, ValueError):
+                        pass
+                if not skip_overwrite:
+                    entry['stamina'] = {
+                        'current': cur,
+                        'max': total,
+                        'backup': backup_cur if backup_cur is not None else prev_stamina.get('backup'),
+                        'backup_max': backup_max,
+                        'updated_at': _now_iso(now),
+                        'source': 'kuro',
+                    }
 
             liveness = payload.get('livenessData')
             if isinstance(liveness, dict) and liveness.get('cur') is not None:
@@ -432,6 +459,8 @@ class AccountProfileStore:
                             'boss_used': used,
                             'boss_remaining': max(0, cap_val - used),
                             'garden_done': True,
+                            'updated_at': prev_w.get('updated_at') or _now_iso(now),
+                            'source': prev_w.get('source') or 'kuro',
                         }
                 except (TypeError, ValueError):
                     pass
@@ -450,7 +479,14 @@ class AccountProfileStore:
                 stream.write(content + '\n')
                 stream.flush()
                 os.fsync(stream.fileno())
-            os.replace(temporary, self.path)
+            for attempt in range(5):
+                try:
+                    os.replace(temporary, self.path)
+                    break
+                except PermissionError:
+                    if attempt == 4:
+                        raise
+                    time.sleep(0.02)
         finally:
             if temporary is not None and temporary.exists():
                 temporary.unlink()
@@ -530,13 +566,35 @@ def _match_account_key(report_key, report_row, known_keys):
     """Resolve the canonical account_key corresponding to a DailyReport entry."""
     if report_key in known_keys:
         return report_key
-    masked_map = {mask_account(k): k for k in known_keys}
-    if report_key in masked_map:
+    masked_counts = {}
+    masked_map = {}
+    for k in known_keys:
+        mk = mask_account(k)
+        masked_counts[mk] = masked_counts.get(mk, 0) + 1
+        masked_map[mk] = k
+    if report_key in masked_map and masked_counts.get(report_key, 0) == 1:
         return masked_map[report_key]
     display = str(report_row.get('account') or '')
-    if display in masked_map:
+    if display in masked_map and masked_counts.get(display, 0) == 1:
         return masked_map[display]
     return report_key
+
+
+def _merge_report_rows(existing, incoming):
+    """Merge two DailyReport account entries mapped onto the same canonical key."""
+    if not isinstance(existing, dict):
+        return incoming
+    if not isinstance(incoming, dict):
+        return existing
+    merged = deepcopy(existing)
+    merged['groups'] = list(existing.get('groups') or []) + list(incoming.get('groups') or [])
+    if incoming.get('status') == 'failed' or existing.get('status') not in ('failed', 'success'):
+        merged['status'] = incoming.get('status') or merged.get('status')
+    if (incoming.get('finished_at') or '') > (existing.get('finished_at') or ''):
+        merged['finished_at'] = incoming.get('finished_at')
+    if not merged.get('server') and incoming.get('server'):
+        merged['server'] = incoming.get('server')
+    return merged
 
 
 def _step_succeeded(step, keyword):
@@ -630,7 +688,10 @@ def build_account_cards_data(folder='configs', day=None, now=None):
                 continue
             canonical = _match_account_key(r_key, r_val, seen)
             register(canonical)
-            mapped[canonical] = r_val
+            if canonical in mapped:
+                mapped[canonical] = _merge_report_rows(mapped[canonical], r_val)
+            else:
+                mapped[canonical] = r_val
         per_day_account[d] = mapped
 
     today_mapped = per_day_account.get(selected_day, {})

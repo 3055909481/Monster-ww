@@ -616,7 +616,6 @@ class DailyTask(EchoBoxMixin, WWOneTimeTask, BaseCombatTask):
         self.click(0.64, 0.95, after_sleep=1)
         self.click(0.14, 0.9, after_sleep=1)
         self.ensure_main(time_out=10)
-        self.report_reward('claim_daily')
 
     def redeem_codes(self, raw_codes, skip_recorded=True, claim_mail=True):
         """Redeem one or more gift codes via ESC -> Settings -> Other Settings."""

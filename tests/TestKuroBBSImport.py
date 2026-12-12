@@ -347,43 +347,22 @@ class KuroBBSCheckinTest(unittest.TestCase):
         self.assertEqual(session.post.call_args_list[2].args[0], SDK_LOGIN_APP_URL)
         self.assertEqual(session.post.call_args_list[2].kwargs['headers']['source'], 'android')
 
-    def test_capture_kurobbs_web_token_with_mock_playwright_and_import_error(self):
-        class _FakePage:
-            def __init__(self):
-                self._handlers = {}
-
-            def on(self, event, cb):
-                self._handlers.setdefault(event, []).append(cb)
-
-            def goto(self, url, wait_until=None):
-                req = mock.Mock(
-                    url='https://api.kurobbs.com/gamer/role/default',
-                    headers={'token': 'web_captured_token_123456', 'devCode': 'WEB_DEV_01'},
-                )
-                for cb in self._handlers.get('request', []):
-                    cb(req)
-
-            def wait_for_timeout(self, ms):
-                pass
-
-        class _FakeContext:
-            def new_page(self):
-                return _FakePage()
-
-            def cookies(self):
-                return []
-
-        class _FakeBrowser:
-            def new_context(self):
-                return _FakeContext()
-
-            def close(self):
-                pass
-
-        class _FakePW:
-            def __init__(self):
-                self.chromium = mock.Mock()
-                self.chromium.launch.return_value = _FakeBrowser()
+    def test_capture_kurobbs_web_token_over_cdp_and_missing_browser(self):
+        class _FakeCdpSession:
+            def __init__(self, url):
+                self.url = url
+                self.sent = []
+                self._events = iter([
+                    {
+                        'method': 'Network.requestWillBeSent',
+                        'params': {
+                            'request': {
+                                'url': 'https://api.kurobbs.com/gamer/role/default',
+                                'headers': {'token': 'web_captured_token_123456', 'devCode': 'WEB_DEV_01'},
+                            },
+                        },
+                    },
+                ])
 
             def __enter__(self):
                 return self
@@ -391,14 +370,20 @@ class KuroBBSCheckinTest(unittest.TestCase):
             def __exit__(self, *args):
                 pass
 
+            def send(self, method, params=None):
+                self.sent.append((method, params))
+
+            def recv(self, timeout=0.3):
+                return next(self._events, None)
+
         with mock.patch('src.endgame.kurobbs.fetch_default_roles', return_value=([{'gameId': 3, 'roleId': '107525324', 'userId': '555'}], 'h5')):
-            res = capture_kurobbs_web_token(timeout_seconds=10, playwright_factory=_FakePW)
+            res = capture_kurobbs_web_token(timeout_seconds=10, cdp_session_factory=_FakeCdpSession)
         self.assertEqual(res.token, 'web_captured_token_123456')
         self.assertEqual(res.dev_code, 'WEB_DEV_01')
         self.assertEqual(res.role_id, '107525324')
         self.assertEqual(res.user_id, '555')
 
-        with mock.patch.dict('sys.modules', {'playwright.sync_api': None}):
+        with mock.patch('src.endgame.kurobbs._find_kuro_browser_executable', return_value=None):
             with self.assertRaises(ValueError):
                 capture_kurobbs_web_token()
 

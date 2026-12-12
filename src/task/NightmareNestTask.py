@@ -101,7 +101,9 @@ class NightmareNestTask(WWOneTimeTask, BaseCombatTask):
             if not self._travel_to_nest_or_skip(nest):
                 return
             self.sleep(1)
-            while self.find_f_with_text():
+            for _ in range(5):
+                if not self.find_f_with_text():
+                    break
                 self.send_key('f', after_sleep=1)
                 self.wait_in_team_and_world(time_out=40, raise_if_not_found=False)
             self.sleep(2)

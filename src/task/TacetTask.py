@@ -243,6 +243,7 @@ class TacetTask(WWOneTimeTask, BaseCombatTask):
                         gap = getattr(self, '_routine_stamina_gap', 10)
                         known_rem = getattr(self, '_last_stamina_remaining', None)
                         if (open_entry is None and known_rem is not None
+                                and not getattr(self, '_routine_use_backup_crystal', False)
                                 and (self.stamina_once - known_rem) > gap + 1):
                             self.log_info(self.tr(
                                 'Stamina short by {gap}, above the {limit} limit; skip waiting.'

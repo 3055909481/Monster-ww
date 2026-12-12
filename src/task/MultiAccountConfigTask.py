@@ -127,7 +127,7 @@ class MultiAccountConfigTask(MultiAccountDailyTask):
                         self.info_set('执行任务', self.tr(task.name) if task else '无')
                         self._login_target_account(account['account_key'])
                         set_current_account(account['account_key'])
-                        if not isinstance(task, DailyTask):
+                        if task is not None and not isinstance(task, DailyTask):
                             # The Daily Task does this itself; other tasks skip it, so do it once here.
                             self.redeem_codes_once(claim_mail=True)
                         if task is None:

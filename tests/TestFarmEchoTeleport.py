@@ -133,7 +133,7 @@ class TestFarmEchoTeleport(unittest.TestCase):
 
         task.teleport_to_nearest_boss.assert_called_once_with()
         task.execute_treasure_hunt.assert_called_once_with()
-        task.wait_until.assert_called_once_with(task.in_combat, raise_if_not_found=False, time_out=300)
+        task.wait_until.assert_called_once_with(task.in_combat, raise_if_not_found=False, time_out=60)
 
     def test_click_configured_boss_level_falls_back_to_wider_panel_and_closest_or_solo(self):
         from Mon import Box

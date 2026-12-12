@@ -38,8 +38,6 @@ dulwich==1.2.21
     # via
     #   Monster-ww (pyproject.toml)
     #   pyappify
-greenlet==3.5.6
-    # via playwright
 h11==0.16.0
     # via
     #   httpcore2
@@ -67,35 +65,33 @@ mouse==0.7.1
     # via Mon-script
 numpy==2.5.2
     # via
-    #   opencv-python
-    #   openvino
+    #   ok-opencv-minimal
+    #   openvino-minimal
     #   shapely
+ok-opencv-minimal==5.1.0.95
+    # via Monster-ww (pyproject.toml)
 ok-pyside-minimal==6.12.0.post2
     # via
     #   Mon-script
     #   Monster-ww (pyproject.toml)
-Mon-script[ocr,qt] @ https://github.com/3055909481/Mon-script/archive/refs/tags/v3.0.19-mon1.tar.gz
+Mon-script[ocr,qt] @ https://github.com/3055909481/Mon-script/archive/refs/tags/v3.0.27-mon1.tar.gz
     # via Monster-ww (pyproject.toml)
 onnxocr-ppocrv6==0.0.1
     # via
     #   Mon-script
     #   Monster-ww (pyproject.toml)
-opencv-python==5.0.0.93
-    # via Monster-ww (pyproject.toml)
 opentelemetry-api==1.45.2
     # via mcp
-openvino==2026.3.0
+openvino-minimal==2026.5.1
     # via Monster-ww (pyproject.toml)
 openvino-telemetry==2025.2.0
-    # via openvino
+    # via openvino-minimal
 packaging==26.3
     # via deprecation
 pillow==12.3.0
     # via
     #   adbutils
     #   onnxocr-ppocrv6
-playwright==1.65.2
-    # via Monster-ww (pyproject.toml)
 psutil==7.2.2
     # via
     #   Mon-script
@@ -181,3 +177,5 @@ urllib3==2.7.0
     #   requests
 uvicorn==0.54.0
     # via mcp
+websockets==17.4
+    # via Mon-script

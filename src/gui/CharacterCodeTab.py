@@ -1,6 +1,7 @@
 import difflib
 import json
 import re
+import threading
 from datetime import datetime
 from pathlib import Path
 
@@ -1058,6 +1059,8 @@ class VariantDeleteDialog(TranslatedDialog):
 class CharacterCodeTab(CustomTab):
     icon = 'code'
     current_team_loaded = Signal(object)
+    _workshop_refresh_done = Signal(object, object, str)
+    _workshop_download_done = Signal(object, object, str)
 
     def tr(self, message):
         return translate_ui(message)
@@ -1065,6 +1068,9 @@ class CharacterCodeTab(CustomTab):
     def __init__(self):
         super().__init__()
         self.current_team_loaded.connect(self._on_current_team_loaded)
+        self._workshop_refresh_done.connect(self._on_workshop_refresh_done)
+        self._workshop_download_done.connect(self._on_workshop_download_done)
+        self._workshop_busy = False
         self.characters = self._unique_characters()
         self.char_by_name = {char_cls.__name__: char_cls for char_cls in self.characters}
         self.current_team = None
@@ -1929,18 +1935,32 @@ class CharacterCodeTab(CustomTab):
             return None
 
     def _refresh_workshop(self, dialog):
+        if self._workshop_busy:
+            return
+        self._workshop_busy = True
         app = QApplication.instance()
         if app is not None:
             app.setOverrideCursor(Qt.WaitCursor)
-        try:
-            codes, payload, _source = WorkshopSource.fetch_latest_codes()
-        except Exception as e:
-            show_info_bar(dialog, self.tr("Workshop refresh failed: {error}").format(error=e),
+
+        def worker():
+            try:
+                codes, payload, _source = WorkshopSource.fetch_latest_codes()
+                self._workshop_refresh_done.emit(dialog, (codes, payload), '')
+            except Exception as e:
+                self._workshop_refresh_done.emit(dialog, None, str(e))
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _on_workshop_refresh_done(self, dialog, result, err):
+        self._workshop_busy = False
+        app = QApplication.instance()
+        if app is not None:
+            app.restoreOverrideCursor()
+        if err or result is None:
+            show_info_bar(dialog, self.tr("Workshop refresh failed: {error}").format(error=err),
                           title=self.tr("Workshop Error"), error=True)
             return
-        finally:
-            if app is not None:
-                app.restoreOverrideCursor()
+        codes, payload = result
         # Merge with the bundled snapshot so an older upstream index can never
         # drop locally available codes; cache the merged result for next launch.
         try:
@@ -1960,15 +1980,35 @@ class CharacterCodeTab(CustomTab):
     def _import_workshop_code(self, code, parent):
         archive = _workshop_archive_for(code)
         if archive is None and (code.get("rawUrl") or code.get("downloadUrl")):
-            # Not bundled: try to fetch the shared code on demand.
+            if self._workshop_busy:
+                return
+            self._workshop_busy = True
             app = QApplication.instance()
             if app is not None:
                 app.setOverrideCursor(Qt.WaitCursor)
-            try:
-                archive = WorkshopSource.download_archive(code, WORKSHOP_CACHE_DIR)
-            finally:
-                if app is not None:
-                    app.restoreOverrideCursor()
+
+            def worker():
+                try:
+                    downloaded = WorkshopSource.download_archive(code, WORKSHOP_CACHE_DIR)
+                    self._workshop_download_done.emit(parent, downloaded, '')
+                except Exception as e:
+                    self._workshop_download_done.emit(parent, None, str(e))
+
+            threading.Thread(target=worker, daemon=True).start()
+            return
+        self._finish_import_workshop_archive(archive, parent)
+
+    def _on_workshop_download_done(self, parent, archive, err):
+        self._workshop_busy = False
+        app = QApplication.instance()
+        if app is not None:
+            app.restoreOverrideCursor()
+        if err:
+            show_info_bar(parent, str(err), title=self.tr("Workshop Error"), error=True)
+            return
+        self._finish_import_workshop_archive(archive, parent)
+
+    def _finish_import_workshop_archive(self, archive, parent):
         if archive is None:
             show_info_bar(parent, translate_ui("The workshop archive is missing from this build."),
                           title=self.tr("Error"), error=True)

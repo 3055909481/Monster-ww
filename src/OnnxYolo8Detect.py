@@ -9,6 +9,7 @@ import cv2
 import numpy as np
 
 from Mon import Logger, Box, sort_boxes, og  # Assuming these are available
+from src.nms import nms_boxes
 
 logger = Logger.get_logger(__name__)
 
@@ -161,24 +162,15 @@ class OnnxYolo8Detect:  # Renamed class
         scores = max_scores[mask].tolist()
         class_ids = det_class_ids[mask].tolist()
 
-        indices = cv2.dnn.NMSBoxes(boxes, scores, confidence_threshold, self.iou_threshold)
+        indices = nms_boxes(boxes, scores, confidence_threshold, self.iou_threshold)
 
         results = []
-        # Check if indices is not an empty tuple, which can happen if NMSBoxes returns nothing.
-        if len(indices) > 0:
-            # In OpenCV 4.x NMSBoxes returns a 2D array if more than one box, 1D if one.
-            # Flatten in case it's [[0], [1]] etc.
-            if isinstance(indices, tuple):  # Should not happen with current cv2 versions but defensive
-                indices_flat = np.array(indices).flatten()
-            else:  # numpy array
-                indices_flat = indices.flatten()
-
-            for i in indices_flat:
-                box = boxes[i]
-                box_obj = Box(box[0], box[1], box[2], box[3])
-                box_obj.name = self.dic_labels.get(int(class_ids[i]), 'unknown')
-                box_obj.confidence = scores[i]
-                results.append(box_obj)
+        for i in indices:
+            box = boxes[i]
+            box_obj = Box(box[0], box[1], box[2], box[3])
+            box_obj.name = self.dic_labels.get(int(class_ids[i]), 'unknown')
+            box_obj.confidence = scores[i]
+            results.append(box_obj)
         return results
 
     def detect(self, image, threshold=0.5, label=-1):

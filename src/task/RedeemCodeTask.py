@@ -37,8 +37,15 @@ class RedeemCodeTask(WWOneTimeTask, BaseWWTask):
         if not codes_active():
             return False
         uid = self.read_uid()
-        if uid and is_recorded(uid):
-            self.log_info(f'redeem codes already run for UID {uid}')
+        record_key = uid
+        if not record_key:
+            try:
+                from src.daily_report import get_current_account
+                record_key = str(get_current_account() or '').strip()
+            except Exception:
+                record_key = ''
+        if record_key and is_recorded(record_key):
+            self.log_info(f'redeem codes already run for account {record_key}')
             return False
         try:
             self.redeem_all(claim_mail=claim_mail)
@@ -49,10 +56,10 @@ class RedeemCodeTask(WWOneTimeTask, BaseWWTask):
             self.screenshot('redeem_code_failed')
             self.ensure_main(time_out=60)
             return False
-        if uid:
-            save_record(uid)
+        if record_key:
+            save_record(record_key)
         else:
-            self.log_info('UID not readable, redemption not recorded')
+            self.log_info('UID and account not readable, redemption not recorded')
         return True
 
     def read_uid(self):

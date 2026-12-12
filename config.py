@@ -524,9 +524,9 @@ config = {
     'browser': {
         'url': 'https://mc.kurogames.com/cloud/#/',
         'resolution': (1920, 1080),
-        # Chrome first: Edge ships with every Windows install, so listing it first would never pick
-        # the Chrome a user installed on purpose. Edge stays as the fallback.
-        'channels': ['chrome', 'msedge', 'chromium'],
+        # Edge first: existing Monster-ww cloud-game users have Edge profiles in cache/playwright
+        # (Chrome cannot decrypt Edge App-Bound cookies). Chrome stays as the fallback.
+        'channels': ['msedge', 'chrome', 'chromium'],
         'args': ['--webrtc-ip-handling-policy=default', '--force-color-profile=srgb'],
         'nick': '云游戏(需要Win11并安装Chrome或Edge)',
     },

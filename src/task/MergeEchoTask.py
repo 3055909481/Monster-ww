@@ -59,10 +59,11 @@ class MergeEchoTask(BaseWWTask):
             Labels.cancel_button_highlight_hcenter_vcenter,
         ]))
 
-    def merge_echoes(self):
+    def merge_echoes(self, max_batches=50):
         self.open_merge_page()
-        while self.merge_full_batch():
-            pass
+        for _ in range(max_batches):
+            if not self.merge_full_batch():
+                break
 
         self.ensure_main()
 

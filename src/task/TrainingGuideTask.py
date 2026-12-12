@@ -180,6 +180,12 @@ class TrainingGuideTask(DomainTask):
                     handled += 1
                     processed += 1
                     spent += cost
+                    try:
+                        from src.daily_report import probe_stamina
+                        probe_stamina(cost)
+                    except Exception:
+                        pass
+                    self.report_stamina_used(cost)
                     if budget and spent >= budget:
                         break
 

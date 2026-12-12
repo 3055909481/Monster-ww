@@ -14,7 +14,10 @@ class Xiangliyao(BaseChar):
         if self.click_liberation():
             self.liberation_time = time.time()
         if self.still_in_liberation():
-            while not self.click_resonance(send_click=True)[0]:
+            res_start = time.time()
+            while self.still_in_liberation() and time.time() - res_start < 5:
+                if self.click_resonance(send_click=True)[0]:
+                    break
                 self.continues_normal_attack(1)
         elif self.echo_available():
             self.logger.debug('click_echo')

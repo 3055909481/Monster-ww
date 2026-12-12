@@ -94,8 +94,14 @@ BOOK_SCROLL_BOTTOM = 0.8806
 BOOK_VISIBLE_ROWS = 4
 _CHALLENGE_FAILED_RE = re.compile(r'挑[战戰]失[败敗]|Challenge\s*Failed', re.IGNORECASE)
 _EXIT_DOMAIN_BTN_RE = re.compile(r'^\s*(?:退[出齣]\s*副[本本]|Leave\s*Domain|Quit|Exit)\s*$', re.IGNORECASE)
-_COMPANION_GIFT_BTN_RE = re.compile(r'领\s*取\s*伴\s*行\s*赠\s*礼|領\s*取\s*伴\s*行\s*贈\s*禮')
-_COMPANION_HEADER_RE = re.compile(r'长\s*迹\s*伴\s*行|長\s*跡\s*伴\s*行')
+_COMPANION_GIFT_BTN_RE = re.compile(
+    r'领\s*取\s*伴\s*行\s*赠\s*礼|領\s*取\s*伴\s*行\s*贈\s*禮|Claim\s*(?:Companion\s*)?Gift',
+    re.IGNORECASE,
+)
+_COMPANION_HEADER_RE = re.compile(
+    r'长\s*迹\s*伴\s*行|長\s*跡\s*伴\s*行|Long\s*Journey|Companion\s*Milestone',
+    re.IGNORECASE,
+)
 _MAP_TRAVEL_BTN_RE = re.compile(r'传\s*送|傳\s*送|快速旅行|Fast\s*Travel', re.IGNORECASE)
 _SOLO_OR_TEAM_BTN_RE = re.compile(
     r'单人挑[战戰]|單人挑[戰]|开始挑[战戰]|開始挑[戰]|开启挑[战戰]|開啟挑[戰]|Solo|Start\s*Challenge',
@@ -613,9 +619,14 @@ class BaseWWTask(BaseTask):
                 logger.info(f'check_for_monthly_card in combat return')
                 return time.time() - start
             if self.in_team_and_world():
-                logger.info(f'check_for_monthly_card in team send sleep until monthly card popup')
-                monthly_card = self.wait_until(self.handle_monthly_card, time_out=120, raise_if_not_found=False)
-                logger.info(f'wait monthly card end {monthly_card}')
+                prev_in_sleep = getattr(self, 'in_sleep_check', False)
+                self.in_sleep_check = True
+                try:
+                    logger.info(f'check_for_monthly_card in team send sleep until monthly card popup')
+                    monthly_card = self.wait_until(self.handle_monthly_card, time_out=120, raise_if_not_found=False)
+                    logger.info(f'wait monthly card end {monthly_card}')
+                finally:
+                    self.in_sleep_check = prev_in_sleep
                 cost = time.time() - start
                 return cost
         return 0
@@ -906,14 +917,19 @@ class BaseWWTask(BaseTask):
             logger.warning(f'Refusing backup crystal dialog 2: left={left_text!r}, full={full_text!r}')
             return _cancel_dialog()
 
-        # Lock 3: 数量上限校验（如配置最大使用 5 点则绝不兑换超过 5 点）
-        if max_amount is not None and max_amount > 0:
+        # Lock 3: 数量上限校验（如配置最大使用 5 点则绝不兑换超过 5 点；0 表示禁用兑换）
+        if max_amount is not None:
+            if max_amount <= 0:
+                logger.warning(f'Refusing backup crystal exchange: disabled (max_amount={max_amount})')
+                return _cancel_dialog()
             amt_match = _BACKUP_CRYSTAL_AMOUNT_RE.search(left_text) or _BACKUP_CRYSTAL_AMOUNT_RE.search(full_text)
-            if amt_match:
-                amt = int(amt_match.group(1) or amt_match.group(2))
-                if amt > max_amount:
-                    logger.warning(f'Refusing backup crystal exchange: amount {amt} exceeds max {max_amount}')
-                    return _cancel_dialog()
+            if not amt_match:
+                logger.warning(f'Refusing backup crystal exchange: amount unreadable in {left_text!r} / {full_text!r}')
+                return _cancel_dialog()
+            amt = int(amt_match.group(1) or amt_match.group(2))
+            if amt > max_amount:
+                logger.warning(f'Refusing backup crystal exchange: amount {amt} exceeds max {max_amount}')
+                return _cancel_dialog()
 
         logger.info('Backup crystal verified (结晶单质); exchanging and re-claiming reward.')
         self.click_relative(0.70, 0.71, hcenter=True, after_sleep=1)
@@ -938,23 +954,21 @@ class BaseWWTask(BaseTask):
             return False
         if current >= need:
             return True
-        gap = need - current
-        if gap > gap_limit:
-            self.log_info(self.tr('Stamina short by {gap}, above the {limit} limit; skip waiting.').format(
-                gap=gap, limit=gap_limit))
-            return False
-
         usable_backup = self._effective_backup_budget(back_up)
         target_natural = max(0, need - usable_backup)
+        wait_gap = max(0, target_natural - current)
+        if wait_gap > gap_limit:
+            self.log_info(self.tr('Stamina short by {gap}, above the {limit} limit; skip waiting.').format(
+                gap=wait_gap, limit=gap_limit))
+            return False
+
         if current >= target_natural:
             use_backup = need - current
             self.log_info(self.tr(
                 'Stamina short by {gap}, within backup crystal limit ({usable}); using {use_backup} backup crystal.'
-            ).format(gap=gap, usable=usable_backup, use_backup=use_backup))
+            ).format(gap=need - current, usable=usable_backup, use_backup=use_backup))
             self.set_flow_detail(f'体力 {current}/{need}，使用 {use_backup} 点备用结晶补齐')
             return True
-
-        wait_gap = target_natural - current
 
         # Same daily ledger as the custom-flow wait step: at most 240 natural
         # stamina per 04:00 game-day, isolated per account. Best-effort so
@@ -970,7 +984,9 @@ class BaseWWTask(BaseTask):
 
         # +300s 余量: wait_gap 点恢复恰好需要 wait_gap*360 秒, 不留余量会在差 1 点时
         # 因 OCR 轮询开销必然超时。记录等待开始时间，跨凌晨 4 点时不挤占次日额度。
+        from src.task.routine.StaminaBudget import reset_day
         start_now = datetime.now()
+        start_day = reset_day(start_now)
         time_out = min(max(wait_gap * self.STAMINA_RECOVER_SECONDS + 300, 60), self.STAMINA_WAIT_HARD_CAP)
         self.log_info(self.tr('Stamina short by {gap}; waiting up to {minutes:.0f} min for recovery.').format(
             gap=wait_gap, minutes=time_out / 60))
@@ -997,15 +1013,34 @@ class BaseWWTask(BaseTask):
             if callable(sleep_fn):
                 sleep_fn(15)
 
+        state = {'crossed_reset': False, 'aborted': False, 'consec_neg': 0, 'reopened': False}
+
         def _stamina_ready():
+            if reset_day() != start_day:
+                state['crossed_reset'] = True
+                return True
             val, poll_backup, _ = self._read_stamina_reliable()
+            if val < 0:
+                state['consec_neg'] += 1
+                if state['consec_neg'] >= 3 and not state['reopened']:
+                    state['reopened'] = True
+                    if hasattr(self, 'openF2Book'):
+                        try:
+                            self.openF2Book('gray_book_boss')
+                        except Exception:
+                            pass
+                    return False
+                if state['consec_neg'] >= 6:
+                    state['aborted'] = True
+                    return True
+                return False
+            state['consec_neg'] = 0
             poll_usable = self._effective_backup_budget(poll_backup)
             poll_target = max(0, need - poll_usable)
-            if val >= 0:
-                if poll_usable > 0:
-                    self.set_flow_detail(f'体力不足（{val}/{poll_target}），等待恢复后用备用结晶补齐...')
-                else:
-                    self.set_flow_detail(f'体力不足（{val}/{need}），等待自然恢复中...')
+            if poll_usable > 0:
+                self.set_flow_detail(f'体力不足（{val}/{poll_target}），等待恢复后用备用结晶补齐...')
+            else:
+                self.set_flow_detail(f'体力不足（{val}/{need}），等待自然恢复中...')
             if val < poll_target:
                 return False
             if val < need and poll_usable > 0:
@@ -1017,19 +1052,24 @@ class BaseWWTask(BaseTask):
             _stamina_ready,
             time_out=time_out, settle_time=0, raise_if_not_found=False,
             post_action=_poll_recover_if_needed)
-        if result:
+        if result and not state['crossed_reset'] and not state['aborted']:
             if ledger is not None:
                 ledger.add(wait_gap, now=start_now, account=account)
             self.log_info(self.tr('Stamina recovered; continue.'))
+            return True
+        # Credit only what actually recovered so a timeout/reset cannot burn the
+        # whole daily allowance.
+        after, _, _ = self._read_stamina_reliable()
+        actual = max(0, int(after - current)) if after > 0 else 0
+        if ledger is not None and actual:
+            ledger.add(actual, now=start_now, account=account)
+        if state['crossed_reset']:
+            self.log_info(self.tr('Stamina wait stopped at 04:00 daily reset; continue.'))
+        elif state['aborted']:
+            self.log_warning(self.tr('Stamina unreadable repeatedly during wait; aborting wait.'))
         else:
-            # Credit only what actually recovered so a timeout cannot burn the
-            # whole daily allowance.
-            after, _, _ = self._read_stamina_reliable()
-            actual = max(0, int(after - current)) if after > 0 else 0
-            if ledger is not None and actual:
-                ledger.add(actual, now=start_now, account=account)
             self.log_info(self.tr('Timed out waiting for stamina; continue with remaining steps.'))
-        return bool(result)
+        return False
 
     def _handle_disconnect_popup(self):
         """等待体力/长任务期间处理 PC 端网络断线/重连弹窗，防止长时间卡死。"""
@@ -1154,7 +1194,8 @@ class BaseWWTask(BaseTask):
         """
         self.sleep(1)
         current, back_up, total = self._read_stamina_reliable()
-        if current < 0:
+        ocr_ok = current >= 0
+        if not ocr_ok:
             current, back_up, total = 0, 0, 0
         if not force_single and current >= once * 2:
             used = once * 2
@@ -1172,10 +1213,14 @@ class BaseWWTask(BaseTask):
             btn = self.click_dialog_right_button()
         else:
             btn = self.click_dialog_left_button()
-        self._confirm_backup_crystal_dialog(
+        exchanged = self._confirm_backup_crystal_dialog(
             btn,
             max_amount=(self._effective_backup_budget(back_up) if must_use == 0 else None),
         )
+        if ocr_ok and current < used and not exchanged:
+            logger.warning(f'Backup crystal exchange refused/cancelled (current={current} < used={used}); skipping stamina accounting.')
+            self._last_stamina_remaining = current
+            return False, 0
 
         # 非日常/不限次数模式只看当前自然体力，不算备用结晶（便于外层触发小缺口等待恢复）；
         # 日常任务（must_use > 0）允许消耗备用结晶完成剩余额度。
@@ -1199,11 +1244,12 @@ class BaseWWTask(BaseTask):
             probe_stamina(used)
         except Exception:
             pass
-        if remaining >= 0:
-            self._record_profile_stamina(remaining, back_up if back_up >= 0 else None)
-        elif current >= 0 and back_up >= 0:
-            self._record_profile_stamina(0, max(0, back_up + remaining))
-        self._last_stamina_remaining = max(0, remaining) if current >= 0 else None
+        if ocr_ok:
+            if remaining >= 0:
+                self._record_profile_stamina(remaining, back_up if back_up >= 0 else None)
+            elif back_up >= 0:
+                self._record_profile_stamina(0, max(0, back_up + remaining))
+        self._last_stamina_remaining = max(0, remaining) if ocr_ok else None
         return can_continue, used
 
     @contextmanager
@@ -1746,7 +1792,10 @@ class BaseWWTask(BaseTask):
         if gift_btns:
             self.log_info(self.tr('Companion milestone popup detected; opening and dismissing'))
             self.click(gift_btns[0], after_sleep=1.5)
-            self._close_companion_page()
+            for _ in range(3):
+                if self._close_companion_page():
+                    break
+                self.sleep(0.5)
             return True
         return self._close_companion_page()
 
@@ -1899,11 +1948,14 @@ class BaseWWTask(BaseTask):
         self.log_info(self.tr('Game update completed; the game will restart'), notify=True)
         confirm = self.find_boxes(texts, match=["确认", "確認", "Confirm"])
         if confirm:
-            self.click(confirm, after_sleep=2)
+            self.click(confirm, after_sleep=0)
         else:
             # OCR may miss the button while the dialog is still rendering;
             # fall back to its center instead of clicking an empty list.
-            self.click(0.62, 0.62, after_sleep=2)
+            self.click(0.62, 0.62, after_sleep=0)
+        sleep_fn = getattr(self, 'sleep_unattended', None) or getattr(self, 'sleep', None)
+        if callable(sleep_fn):
+            sleep_fn(2)
         # 确认按钮会让游戏/启动器自行重启。先等窗口回来；只有确认没有游戏
         # 进程时才手动 start_device()，避免更新重启与手动启动叠成两份进程。
         if not self._wait_game_restart_after_update():
@@ -1994,7 +2046,9 @@ class BaseWWTask(BaseTask):
                 texts = []
             if self.check_update_restart_during_login(texts):
                 _base_diag('recovery-update-loop', target=masked_account)
-                self.sleep(2)
+                sleep_fn = getattr(self, 'sleep_unattended', None) or getattr(self, 'sleep', None)
+                if callable(sleep_fn):
+                    sleep_fn(2)
                 continue
             try:
                 if self.in_team_and_world():
@@ -2227,18 +2281,21 @@ class BaseWWTask(BaseTask):
                                        log=getattr(self, 'debug', False))
                     if confirm:
                         confirm_source = 'ocr'
-                        self.click(confirm, after_sleep=2)
+                        self.click(confirm, after_sleep=0)
                     else:
-                        self.click(0.64, 0.65, after_sleep=2)
+                        self.click(0.64, 0.65, after_sleep=0)
                 except Exception as error:
                     if type(error).__name__ in ('TaskDisabledException', 'FinishedException'):
                         raise
                     _base_diag('resource-verify-confirm-failed', level=logging.WARNING,
                                error='{}: {}'.format(type(error).__name__, error))
                     try:
-                        self.click(0.64, 0.65, after_sleep=2)
+                        self.click(0.64, 0.65, after_sleep=0)
                     except Exception:
                         pass
+                sleep_fn = getattr(self, 'sleep_unattended', None) or getattr(self, 'sleep', None)
+                if callable(sleep_fn):
+                    sleep_fn(2)
                 _base_diag('resource-verify-confirmed', source=confirm_source)
                 window_ready = self._wait_resource_verify_restart()
                 in_world_as_target = self.recover_login_after_update(account_key=account, time_out=300)
@@ -2526,6 +2583,7 @@ class BaseWWTask(BaseTask):
         # self.screenshot('monthly_card1')
         if monthly_card is not None:
             # self.screenshot('monthly_card1')
+            self.set_check_monthly_card(next_day=True)
             self.log_info(self.tr('monthly_card found click'))
             self.click_relative(0.50, 0.89)
             self.sleep(2)
@@ -2534,8 +2592,6 @@ class BaseWWTask(BaseTask):
             self.sleep(2)
             self.wait_until(self.in_team_and_world, time_out=10,
                             post_action=lambda: self.click_relative(0.50, 0.89, after_sleep=1))
-            # self.screenshot('monthly_card3')
-            self.set_check_monthly_card(next_day=True)
         # logger.debug(f'check_monthly_card {monthly_card}')
         return monthly_card is not None
 
@@ -2864,6 +2920,7 @@ class BaseWWTask(BaseTask):
         elif serial_number <= BOOK_VISIBLE_ROWS + 2 and not cross:
             target = self._first_scroll_target(serial_number, scroll_y, item_h)
             if target is None:
+                logger.warning(f'click_on_book_target failed first-scroll verification: serial={serial_number}, total={total_number}, structure={structure}')
                 raise Exception(self.tr("can't find boss_proceed after scroll"))
         if target is None:
             self.click(BOOK_SCROLL_X, scroll_y, after_sleep=1)

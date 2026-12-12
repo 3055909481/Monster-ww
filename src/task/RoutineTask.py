@@ -8,7 +8,7 @@ run. Multi-account users simply pick a different plan name per account.
 
 import logging
 from copy import deepcopy
-from datetime import date
+from datetime import date, datetime
 
 import win32api
 
@@ -586,6 +586,7 @@ class RoutineTask(WWOneTimeTask, BaseCombatTask):
         try:
             for index, item in enumerate(selected, 1):
                 entry_id = item['id']
+                step_start = datetime.now()
                 entry = status_list[index - 1] if status_list else None
                 step_label = entry['label'] if entry is not None else self._step_label(entry_id, item['params'])
                 today = reset_day()
@@ -673,7 +674,7 @@ class RoutineTask(WWOneTimeTask, BaseCombatTask):
                                 completed = False
                         if completed:
                             try:
-                                weekly_store.mark_done(entry_id, account=acct_for_week)
+                                weekly_store.mark_done(entry_id, account=acct_for_week, now=step_start)
                             except Exception:
                                 pass
                     self._record_daily_step(entry_id, item['params'], 'success')
@@ -711,6 +712,10 @@ class RoutineTask(WWOneTimeTask, BaseCombatTask):
         Returns a restore callback (or previous snapshot) so callers can revert
         temporary routine settings on shared singleton domain tasks in finally.
         """
+        return RoutineTask.apply_stamina_config(task, self.config, max_runs)
+
+    @staticmethod
+    def apply_stamina_config(task, cfg, max_runs):
         prev = (
             getattr(task, '_routine_wait_stamina', False),
             getattr(task, '_routine_stamina_gap', 0),
@@ -718,11 +723,11 @@ class RoutineTask(WWOneTimeTask, BaseCombatTask):
             getattr(task, '_routine_use_backup_crystal', False),
             getattr(task, '_routine_backup_crystal_max', 0),
         )
-        enabled = bool(self.config.get(WAIT_STAMINA_KEY, False))
-        backup_enabled = enabled and bool(self.config.get(USE_BACKUP_CRYSTAL_KEY, False))
-        backup_max = max(0, int(self.config.get(BACKUP_CRYSTAL_MAX_KEY, 5) or 0)) if backup_enabled else 0
+        enabled = bool(cfg.get(WAIT_STAMINA_KEY, False))
+        backup_enabled = enabled and bool(cfg.get(USE_BACKUP_CRYSTAL_KEY, False))
+        backup_max = max(0, int(cfg.get(BACKUP_CRYSTAL_MAX_KEY, 5) or 0)) if backup_enabled else 0
         task._routine_wait_stamina = enabled
-        task._routine_stamina_gap = int(self.config.get(STAMINA_GAP_KEY, 10) or 0)
+        task._routine_stamina_gap = int(cfg.get(STAMINA_GAP_KEY, 10) or 0)
         task._routine_stamina_single_run = enabled and max_runs <= 0
         task._routine_use_backup_crystal = backup_enabled
         task._routine_backup_crystal_max = backup_max

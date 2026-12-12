@@ -417,8 +417,8 @@ class TestFlowSteps(unittest.TestCase):
 
     def test_exit_app_step_quits_framework(self):
         self.assertIn('def _exit_app_step(self):', self.source)
-        self.assertIn('from Mon.core.events import communicate', self.source)
-        self.assertIn('communicate.quit.emit()', self.source)
+        self.assertIn('self.exit_after_task = True', self.source)
+        self.assertIn('self._early_exit = True', self.source)
 
     def test_game_state_detection_for_login(self):
         self.assertIn('def _game_state(self):', self.source)

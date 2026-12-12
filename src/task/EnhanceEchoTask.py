@@ -120,15 +120,18 @@ class EnhanceEchoTask(BaseWWTask, FindFeature):
                         raise Exception(self.tr('Enable simultaneous tuning in enhancement settings!'))
                     else:
                         raise Exception(self.tr('Cannot find Enhance and Tune!'))
-                while handle := self.wait_ocr(0.24, 0.18, 0.75, 0.98,
-                                              match=[re.compile('不再提示'), '调谐成功', re.compile('点击任')],
-                                              time_out=2):
+                for _ in range(10):
+                    handle = self.wait_ocr(0.24, 0.18, 0.75, 0.98,
+                                           match=[re.compile('不再提示'), '调谐成功', re.compile('点击任')],
+                                           time_out=2)
+                    if not handle:
+                        break
                     if handle[0].name in ['本次登录不再提示', '本次登入不再提示']:
                         self.click_skip_dialog_confirm()
                     elif handle[0].name in ['点击任意位置返回', '调谐成功']:
                         self.click(handle, after_sleep=1)
                     else:
-                        self.sleep(0.5)
+                        self.click(handle, after_sleep=1)
                 self.sleep(0.1)
                 texts = self.ocr(0.09, 0.3, 0.40, 0.53)
                 self.log_info(self.tr('ocr values: {texts}').format(texts=texts))

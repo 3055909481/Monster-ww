@@ -596,9 +596,11 @@ class FarmEchoTask(WWOneTimeTask, BaseCombatTask):
                     self.send_key('w', after_sleep=0.5)
                 if self.walk_until_f(time_out=20, check_combat=True, running=True):
                     self.scroll_and_click_buttons()
-                self.wait_until(self.in_combat, raise_if_not_found=False, time_out=300)
+                self.wait_until(self.in_combat, raise_if_not_found=False, time_out=60)
             if boss in ('Fenrico') and not self._in_realm:
-                while self.find_f_with_text():
+                for _ in range(5):
+                    if not self.find_f_with_text():
+                        break
                     self.sleep(1)
                     self.incr_drop(self.pick_echo())
                 try:
@@ -610,7 +612,7 @@ class FarmEchoTask(WWOneTimeTask, BaseCombatTask):
                 self.run_until(lambda: self.find_treasure_icon() or self.in_combat() or self.find_f_with_text(), 'w',
                                time_out=5, target=True)
                 self.execute_treasure_hunt()
-                self.wait_until(self.in_combat, raise_if_not_found=False, time_out=300)
+                self.wait_until(self.in_combat, raise_if_not_found=False, time_out=60)
             if boss in ('Lady of the Sea'):
                 self.log_debug('manage_boss_interactions Lady of the Sea')
                 self._in_realm = True
@@ -1303,7 +1305,11 @@ class FarmEchoTask(WWOneTimeTask, BaseCombatTask):
                         used, remaining_stamina = self._confirm_boss_claim_dialog(
                             force_single=force_single, weekly=weekly)
                         if used <= 0:
+                            recovery_retries += 1
                             self._make_sure_in_world()
+                            if recovery_retries >= max_recovery_retries:
+                                self.log_warning(self.tr('Boss claim returned 0 stamina repeatedly; stopping.'))
+                                return stamina_spent
                             break
                         stamina_spent += used
                         runs += max(1, used // _BOSS_CLAIM_COST)

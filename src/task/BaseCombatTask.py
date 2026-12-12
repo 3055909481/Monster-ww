@@ -735,12 +735,13 @@ class BaseCombatTask(CombatCheck):
             current = 0
         return current
 
-    def combat_once(self, wait_combat_time=200, raise_if_not_found=True, target=False):
+    def combat_once(self, wait_combat_time=200, raise_if_not_found=True, target=False, combat_time_out=480):
         """执行一次完整的战斗流程。
 
         Args:
             wait_combat_time (int, optional): 等待进入战斗状态的超时时间 (秒)。默认为 200。
             raise_if_not_found (bool, optional): 如果未找到战斗状态是否抛出异常。默认为 True。
+            combat_time_out (int, optional): 单次战斗循环最大超时时间 (秒)。默认为 480。
         """
         result = None
         if wait_combat_time > 0:
@@ -753,7 +754,11 @@ class BaseCombatTask(CombatCheck):
         parent_task = getattr(executor, 'current_task', None) if executor is not None else None
         try:
             with delegate_sleep_check(parent_task, self):
+                combat_start = time.monotonic()
                 while self.in_combat():
+                    if combat_time_out and time.monotonic() - combat_start > combat_time_out:
+                        logger.warning(f'combat_once exceeded timeout {combat_time_out}s; aborting combat loop')
+                        self.raise_not_in_combat('combat_once timed out')
                     logger.debug(f'combat_once loop {self.chars}')
                     try:
                         self.get_current_char().perform()

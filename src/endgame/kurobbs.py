@@ -1176,89 +1176,186 @@ def login_kurobbs_sms(mobile, code, source='h5', dev_code=None, session=None, ti
     return KuroLoginResult(token=token, dev_code=dev, user_id=user_id, role_id=role_id, source=src)
 
 
-def _launch_kuro_browser(pw):
-    last_err = None
-    for channel in ('msedge', 'chrome', None):
+def _find_kuro_browser_executable():
+    try:
+        from Mon.device.browser_cdp import find_executable
+    except Exception:
+        find_executable = None
+    if find_executable is not None:
+        for channel in ('msedge', 'chrome', 'chromium'):
+            exe = find_executable(channel)
+            if exe:
+                return exe
+    return None
+
+
+def _read_devtools_port(user_data_dir, proc, deadline):
+    port_file = Path(user_data_dir) / 'DevToolsActivePort'
+    while time.monotonic() < deadline:
+        if proc.poll() is not None:
+            return None
+        if port_file.is_file():
+            try:
+                lines = port_file.read_text(encoding='utf-8', errors='ignore').splitlines()
+                if lines and lines[0].strip().isdigit():
+                    return int(lines[0].strip())
+            except OSError:
+                pass
+        time.sleep(0.1)
+    return None
+
+
+def _first_page_ws_url(port, deadline):
+    import urllib.request
+    url = f'http://127.0.0.1:{port}/json/list'
+    while time.monotonic() < deadline:
         try:
-            kwargs = {'headless': False}
-            if channel:
-                kwargs['channel'] = channel
-            return pw.chromium.launch(**kwargs)
-        except Exception as exc:  # noqa: BLE001
-            last_err = exc
-    raise ValueError('未检测到可用的 Edge/Chrome 浏览器，请改用「短信验证码获取」或手动粘贴 Token') from last_err
+            with urllib.request.urlopen(url, timeout=1.5) as resp:
+                targets = json.loads(resp.read().decode('utf-8'))
+            for target in targets:
+                if isinstance(target, dict) and target.get('type') == 'page' and target.get('webSocketDebuggerUrl'):
+                    return target['webSocketDebuggerUrl']
+        except Exception:
+            pass
+        time.sleep(0.15)
+    return None
 
 
 def capture_kurobbs_web_token(
     timeout_seconds=180,
     cancel_event=None,
     url=KURO_WEB_URL,
-    playwright_factory=None,
+    cdp_session_factory=None,
 ):
-    """Open www.kurobbs.com in a visible browser and capture token/devCode after user login."""
-    if playwright_factory is None:
-        try:
-            from playwright.sync_api import sync_playwright
-        except ImportError as exc:
-            raise ValueError('当前环境未安装 Playwright，请改用「短信验证码获取」或手动粘贴 Token') from exc
-        playwright_factory = sync_playwright
+    """Open www.kurobbs.com in a visible Edge/Chrome window over CDP and capture token/devCode."""
+    import shutil
+    import subprocess
+    import tempfile
 
     captured = {'token': '', 'dev_code': ''}
-    closed = {'flag': False}
 
-    def _on_request(request):
-        try:
-            req_url = str(getattr(request, 'url', '') or '')
-            if 'api.kurobbs.com' not in req_url:
-                return
-            hdrs = getattr(request, 'headers', None) or {}
-            lowered = {str(k).lower(): str(v).strip() for k, v in hdrs.items() if v is not None}
-            tok = lowered.get('token', '')
-            if tok and len(tok) >= 16:
-                captured['token'] = tok
-                dev = lowered.get('devcode', '')
-                if dev:
-                    captured['dev_code'] = dev
-        except Exception:  # noqa: BLE001
-            pass
+    def _inspect_headers(req_url, hdrs):
+        if 'api.kurobbs.com' not in str(req_url or ''):
+            return
+        lowered = {str(k).lower(): str(v).strip() for k, v in (hdrs or {}).items() if v is not None}
+        tok = lowered.get('token', '')
+        if tok and len(tok) >= 16:
+            captured['token'] = tok
+            dev = lowered.get('devcode', '')
+            if dev:
+                captured['dev_code'] = dev
 
-    def _on_close(*_):
-        closed['flag'] = True
+    deadline = time.monotonic() + max(5.0, float(timeout_seconds or 180))
 
-    with playwright_factory() as pw:
-        browser = _launch_kuro_browser(pw)
-        try:
-            context = browser.new_context()
-            page = context.new_page()
-            page.on('request', _on_request)
-            page.on('close', _on_close)
-            page.goto(url, wait_until='domcontentloaded')
-
-            deadline = time.monotonic() + max(5.0, float(timeout_seconds or 180))
+    if cdp_session_factory is not None:
+        with cdp_session_factory(url) as session:
+            session.send('Network.enable')
             while not captured['token']:
                 if cancel_event is not None and cancel_event.is_set():
                     raise ValueError('已取消网页登录获取')
-                if closed['flag']:
-                    raise ValueError('已取消网页登录获取')
                 if time.monotonic() >= deadline:
                     raise ValueError('等待网页登录超时，请重试或改用短信验证码获取')
-                try:
-                    for cookie in context.cookies():
-                        if str(cookie.get('name') or '').lower() == 'token':
-                            val = str(cookie.get('value') or '').strip()
-                            if len(val) >= 16:
-                                captured['token'] = val
-                                break
-                except Exception:  # noqa: BLE001
-                    pass
-                if captured['token']:
-                    break
-                page.wait_for_timeout(300)
+                msg = session.recv(timeout=0.3)
+                if isinstance(msg, dict):
+                    method = msg.get('method')
+                    params = msg.get('params') or {}
+                    if method == 'Network.requestWillBeSent':
+                        req = params.get('request') or {}
+                        _inspect_headers(req.get('url'), req.get('headers'))
+                    elif isinstance(msg.get('result'), dict) and 'cookies' in msg['result']:
+                        for cookie in msg['result'].get('cookies') or []:
+                            if str(cookie.get('name') or '').lower() == 'token':
+                                val = str(cookie.get('value') or '').strip()
+                                if len(val) >= 16:
+                                    captured['token'] = val
+                                    break
+    else:
+        try:
+            from websockets.sync.client import connect as ws_connect
+        except ImportError as exc:
+            raise ValueError('当前环境缺少 websockets 依赖，请改用「短信验证码获取」或手动粘贴 Token') from exc
+
+        exe = _find_kuro_browser_executable()
+        if not exe:
+            raise ValueError('未检测到可用的 Edge/Chrome 浏览器，请改用「短信验证码获取」或手动粘贴 Token')
+
+        user_data_dir = tempfile.mkdtemp(prefix='kurobbs-cdp-')
+        proc = None
+        try:
+            args = [
+                exe,
+                '--remote-debugging-port=0',
+                f'--user-data-dir={user_data_dir}',
+                '--no-first-run',
+                '--no-default-browser-check',
+                '--edge-skip-compat-layer-relaunch',
+                url,
+            ]
+            proc = subprocess.Popen(args, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            port = _read_devtools_port(user_data_dir, proc, min(deadline, time.monotonic() + 15.0))
+            if port is None:
+                if proc.poll() is not None:
+                    raise ValueError('已取消网页登录获取')
+                raise ValueError('浏览器调试端口启动超时，请重试或改用短信验证码获取')
+            page_ws_url = _first_page_ws_url(port, min(deadline, time.monotonic() + 10.0))
+            if not page_ws_url:
+                raise ValueError('无法连接到库街区登录页面，请重试或改用短信验证码获取')
+
+            with ws_connect(page_ws_url) as ws:
+                next_id = 1
+                ws.send(json.dumps({'id': next_id, 'method': 'Network.enable'}))
+                next_id += 1
+                last_cookie_poll = 0.0
+                cookie_req_id = None
+                while not captured['token']:
+                    if cancel_event is not None and cancel_event.is_set():
+                        raise ValueError('已取消网页登录获取')
+                    if proc.poll() is not None:
+                        raise ValueError('已取消网页登录获取')
+                    if time.monotonic() >= deadline:
+                        raise ValueError('等待网页登录超时，请重试或改用短信验证码获取')
+                    now_mono = time.monotonic()
+                    if now_mono - last_cookie_poll >= 1.0:
+                        last_cookie_poll = now_mono
+                        cookie_req_id = next_id
+                        ws.send(json.dumps({'id': cookie_req_id, 'method': 'Network.getAllCookies'}))
+                        next_id += 1
+                    try:
+                        raw = ws.recv(timeout=0.3)
+                    except TimeoutError:
+                        continue
+                    except Exception:
+                        if proc.poll() is not None:
+                            raise ValueError('已取消网页登录获取')
+                        break
+                    try:
+                        msg = json.loads(raw)
+                    except (TypeError, ValueError):
+                        continue
+                    if not isinstance(msg, dict):
+                        continue
+                    if msg.get('method') == 'Network.requestWillBeSent':
+                        req = (msg.get('params') or {}).get('request') or {}
+                        _inspect_headers(req.get('url'), req.get('headers'))
+                    elif cookie_req_id is not None and msg.get('id') == cookie_req_id:
+                        cookies = (msg.get('result') or {}).get('cookies') or []
+                        for cookie in cookies:
+                            if str(cookie.get('name') or '').lower() == 'token':
+                                val = str(cookie.get('value') or '').strip()
+                                if len(val) >= 16:
+                                    captured['token'] = val
+                                    break
         finally:
-            try:
-                browser.close()
-            except Exception:  # noqa: BLE001
-                pass
+            if proc is not None and proc.poll() is None:
+                try:
+                    proc.terminate()
+                    proc.wait(timeout=3)
+                except Exception:
+                    try:
+                        proc.kill()
+                    except Exception:
+                        pass
+            shutil.rmtree(user_data_dir, ignore_errors=True)
 
     token = captured['token']
     dev_code = captured['dev_code']

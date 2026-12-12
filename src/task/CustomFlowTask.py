@@ -141,6 +141,7 @@ class CustomFlowTask(WWOneTimeTask, BaseCombatTask):
         self.add_exit_after_config()
         self.flow_name = DEFAULT_FLOW_NAME
         self.results = []
+        self._early_exit = False
         self.current_server = None
 
     # ------------------------------------------------------------------ GUI
@@ -643,6 +644,7 @@ class CustomFlowTask(WWOneTimeTask, BaseCombatTask):
 
         self.info_set('任务流', self.flow_name)
         self.results = []
+        self._early_exit = False
         total = len(selected)
         # 结构化步骤状态，供任务监控页实时展示每步 成功/失败/执行中/待执行。
         # 每个字典都放进同一个列表对象：UI 拿到的是引用，原地改 status 即可
@@ -745,6 +747,8 @@ class CustomFlowTask(WWOneTimeTask, BaseCombatTask):
                     entry['detail'] = ''
                     entry['substep'] = ''
                     self.results.append((label, 'success', ''))
+                    if getattr(self, '_early_exit', False):
+                        break
 
             self.info_set('任务流结果', self.results)
             succeeded = sum(status == 'success' for _, status, _ in self.results)
@@ -886,15 +890,29 @@ class CustomFlowTask(WWOneTimeTask, BaseCombatTask):
         ).format(current=current, target=effective_target, left=remaining))
         max_cap = DAILY_STAMINA_CAP * self.STAMINA_RECOVER_SECONDS + 300
         time_out = min(max(gained * self.STAMINA_RECOVER_SECONDS + 300, 60), max_cap)
-        crossed_reset = {'flag': False}
+        crossed_reset = {'flag': False, 'aborted': False, 'consec_neg': 0, 'reopened': False}
 
         def reached():
             if reset_day() != start_day:
                 crossed_reset['flag'] = True
                 return True
             value, _, _ = self._read_stamina_reliable()
-            if value >= 0:
-                self.set_flow_detail(f'等待体力恢复：{value}/{effective_target}')
+            if value < 0:
+                crossed_reset['consec_neg'] += 1
+                if crossed_reset['consec_neg'] >= 3 and not crossed_reset['reopened']:
+                    crossed_reset['reopened'] = True
+                    if hasattr(self, 'openF2Book'):
+                        try:
+                            self.openF2Book('gray_book_boss')
+                        except Exception:
+                            pass
+                    return False
+                if crossed_reset['consec_neg'] >= 6:
+                    crossed_reset['aborted'] = True
+                    return True
+                return False
+            crossed_reset['consec_neg'] = 0
+            self.set_flow_detail(f'等待体力恢复：{value}/{effective_target}')
             return value >= effective_target
 
         def poll_recover():
@@ -912,7 +930,7 @@ class CustomFlowTask(WWOneTimeTask, BaseCombatTask):
 
         recovered = self.wait_until(reached, time_out=time_out, settle_time=0,
                                     raise_if_not_found=False, post_action=poll_recover)
-        if recovered and not crossed_reset['flag']:
+        if recovered and not crossed_reset['flag'] and not crossed_reset['aborted']:
             ledger.add(gained, now=start_now, account=account)
             self.log_info(self.tr('Stamina wait finished at {target}.').format(
                 target=effective_target))
@@ -923,6 +941,8 @@ class CustomFlowTask(WWOneTimeTask, BaseCombatTask):
                 ledger.add(actual, now=start_now, account=account)
             if crossed_reset['flag']:
                 self.log_info(self.tr('Stamina wait stopped at 04:00 daily reset; continue.'))
+            elif crossed_reset['aborted']:
+                self.log_warning(self.tr('Stamina unreadable repeatedly during wait; aborting wait.'))
             else:
                 self.log_warning(self.tr('Stamina wait timed out; continue with remaining steps.'))
         return
@@ -943,16 +963,11 @@ class CustomFlowTask(WWOneTimeTask, BaseCombatTask):
             return ''
 
     def _exit_app_step(self):
-        """Close the game and quit the app without waiting for flow completion.
-
-        This is an explicit step, so the user can place it exactly where the
-        flow should end instead of relying on the global Exit After Task flag.
-        """
-        from Mon.core.events import communicate
-
+        """Close the game and mark the flow to exit cleanly after recording summary/history."""
         self._stop_client()
         self.log_info(self.tr('Exiting Monster-ww'))
-        communicate.quit.emit()
+        self.exit_after_task = True
+        self._early_exit = True
 
     def _game_state(self):
         """Detect whether the client sits on the login screen or in the world.
@@ -1205,6 +1220,31 @@ class CustomFlowTask(WWOneTimeTask, BaseCombatTask):
         finally:
             task.info = old_info
 
+    @contextmanager
+    def _with_stamina_overrides(self, target_task, step_params, max_runs):
+        from src.schedule_runtime import scheduled_stamina_overrides
+        overrides = resolve_routine_stamina_overrides(
+            step_params=step_params,
+            flow_settings=getattr(self, '_active_flow_settings', None),
+            schedule_overrides=scheduled_stamina_overrides(),
+        )
+        routine_cfg = {}
+        ex = getattr(self, 'executor', None)
+        if ex is not None and hasattr(ex, 'get_task_by_class'):
+            rt = ex.get_task_by_class(RoutineTask)
+            if rt is not None and isinstance(getattr(rt, 'config', None), dict):
+                routine_cfg = rt.config
+        if not overrides and not routine_cfg:
+            yield
+            return
+        merged = dict(routine_cfg)
+        merged.update(overrides)
+        prev = RoutineTask.apply_stamina_config(target_task, merged, max_runs)
+        try:
+            yield
+        finally:
+            RoutineTask._restore_stamina_wait(target_task, prev)
+
     def _run_task_step(self, params):
         target = getattr(self, '_flow_account_key', None)
         if target:
@@ -1265,7 +1305,7 @@ class CustomFlowTask(WWOneTimeTask, BaseCombatTask):
                     params.get(TACET_ZONE_KEY),
                     auto_latest=bool(params.get(AUTO_LATEST_STEP_KEY, False)),
                 )
-                with account_task_config(task, cfg):
+                with account_task_config(task, cfg), self._with_stamina_overrides(task, params, max_runs):
                     self._run_with_shared_info(task, lambda: (
                         task.ensure_main(time_out=180),
                         task.wait_in_team_and_world(esc=True),
@@ -1279,7 +1319,7 @@ class CustomFlowTask(WWOneTimeTask, BaseCombatTask):
                     params.get(FORGERY_WEAPON_KEY),
                     auto_latest=bool(params.get(AUTO_LATEST_STEP_KEY, False)),
                 )
-                with account_task_config(task, cfg):
+                with account_task_config(task, cfg), self._with_stamina_overrides(task, params, max_runs):
                     self._run_with_shared_info(task, lambda: (
                         task.make_sure_in_world(),
                         task.farm_forgery(max_runs=max_runs),
@@ -1292,7 +1332,7 @@ class CustomFlowTask(WWOneTimeTask, BaseCombatTask):
                     params.get(SIMULATION_MATERIAL_KEY),
                     auto_latest=bool(params.get(AUTO_LATEST_STEP_KEY, False)),
                 )
-                with account_task_config(task, cfg):
+                with account_task_config(task, cfg), self._with_stamina_overrides(task, params, max_runs):
                     self._run_with_shared_info(task, lambda: (
                         task.make_sure_in_world(),
                         task.farm_simulation(max_runs=max_runs),
@@ -1327,7 +1367,7 @@ class CustomFlowTask(WWOneTimeTask, BaseCombatTask):
                     'Teleport to Boss': 'Boss Challenge',
                     'Which Boss Challenge to Teleport': catalog.boss_challenge_serial(boss),
                     'Boss': catalog.boss_challenge_profile(boss),
-                }):
+                }), self._with_stamina_overrides(task, params, max_runs):
                     self._run_with_shared_info(task, lambda: task.farm_and_claim(max_runs=max_runs, weekly=False))
             elif task_name == WEEKLY_BOSS_TASK_NAME and class_name == 'FarmEchoTask':
                 from src.task.routine import RoutineCatalog as catalog
@@ -1337,7 +1377,7 @@ class CustomFlowTask(WWOneTimeTask, BaseCombatTask):
                     params.get(WEEKLY_BOSS_NAME_KEY),
                     auto_latest=bool(params.get(AUTO_LATEST_STEP_KEY, False)),
                 )
-                with account_task_config(task, cfg):
+                with account_task_config(task, cfg), self._with_stamina_overrides(task, params, max_runs):
                     self._run_with_shared_info(task, lambda: task.farm_and_claim(max_runs=max_runs, weekly=True))
             elif task_name == FARM_ECHO_TASK_NAME and class_name == 'FarmEchoTask':
                 teleport_map = {
@@ -1367,7 +1407,7 @@ class CustomFlowTask(WWOneTimeTask, BaseCombatTask):
                     self.run_task_by_class(task_class)
             elif task_name == '周度游历奖励' and class_name == 'DailyTask':
                 task.ensure_main(time_out=180)
-                task.check_weekly_garden()
+                task.check_weekly_garden(raise_on_error=True)
             elif task_name == REDEEM_TASK_NAME and class_name == 'DailyTask':
                 task.redeem_codes(
                     params.get(REDEEM_CODES_KEY, ''),
