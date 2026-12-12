@@ -34,9 +34,13 @@ into today's view; ``load_date()`` explicitly fetches an archived day.
 import json
 import os
 import tempfile
+import threading
+import time
 from copy import deepcopy
 from datetime import datetime, timedelta
 from pathlib import Path
+
+_STORE_LOCK = threading.RLock()
 
 REPORT_NAME = 'DailyReport.json'
 RESET_HOUR = 4
@@ -55,7 +59,7 @@ ENTRY_META = {
     'farm_4c_echo': ('刷4C声骸', 0, ('声骸',)),
     'boss_challenge': ('讨伐强敌', 60, ('贝币', '声骸')),
     'weekly_boss': ('战歌重奏', 60, ('星声', '技能材料')),
-    'training_guide': ('培养目标自动补齐', 0, ()),
+    'training_guide': ('培养目标自动补齐', 40, ('技能材料', '贝币')),
     'ak_start': ('启动 AK 加速器', 0, ()),
     'ak_stop': ('停止 AK 加速器', 0, ()),
 }
@@ -93,7 +97,7 @@ def step_run_count(step):
     ``体力`` disagree (e.g. 模拟领域×6 + 无音清剿×1 showing only 240 点).
     Free reward claims (cost 0) still count as one completed action.
     """
-    if not isinstance(step, dict) or step.get('status') == 'failed':
+    if not isinstance(step, dict):
         return 0
     name = str(step.get('name', ''))
     per_run = STAMINA_COSTS.get(name, 0)
@@ -102,6 +106,8 @@ def step_run_count(step):
             return max(0, int(step.get('stamina') or 0) // per_run)
         except (TypeError, ValueError):
             return 0
+    if step.get('status') == 'failed':
+        return 0
     try:
         return max(1, int(step.get('count') or 1))
     except (TypeError, ValueError):
@@ -218,6 +224,16 @@ class DailyReportStore:
         spent 0 (already done today) records 0 runs; only free reward claims
         record one completed action.
         """
+        with _STORE_LOCK:
+            return self._record_step_unlocked(
+                entry_id, params, used_stamina, account=account, server=server,
+                status=status, plan=plan, name=name, reward=reward,
+                finished_at=finished_at, now=now,
+            )
+
+    def _record_step_unlocked(self, entry_id, params, used_stamina, account='', server='',
+                              status='success', plan='', name=None, reward=None,
+                              finished_at=None, now=None):
         data = self.load(now)
         display = mask_account(account)
         key = account or display or '本地账号'
@@ -236,7 +252,7 @@ class DailyReportStore:
             count = 1 if status == 'success' else 0
         rewards = list(reward) if reward else (
             list(meta[2])
-            if meta and (status == 'success' or (status == 'partial' and int(used_stamina or 0) > 0))
+            if meta and (status == 'success' or int(used_stamina or 0) > 0)
             else []
         )
         step = {
@@ -282,6 +298,16 @@ class DailyReportStore:
                     count=1, stamina=0, sub='', reward=None, plan='',
                     finished_at=None, now=None):
         """Record a standalone task (e.g. Garden / Rahai) as its own group."""
+        with _STORE_LOCK:
+            return self._record_task_unlocked(
+                group_name, account=account, server=server, status=status,
+                count=count, stamina=stamina, sub=sub, reward=reward,
+                plan=plan, finished_at=finished_at, now=now,
+            )
+
+    def _record_task_unlocked(self, group_name, account='', server='', status='success',
+                              count=1, stamina=0, sub='', reward=None, plan='',
+                              finished_at=None, now=None):
         data = self.load(now)
         display = mask_account(account)
         key = account or display or '本地账号'
@@ -334,6 +360,14 @@ class DailyReportStore:
         used = int(used or 0)
         if used <= 0 and not allow_free:
             return None
+        with _STORE_LOCK:
+            return self._record_spend_unlocked(
+                label, used, account=account, server=server, reward=reward,
+                count=count, now=now, allow_free=allow_free,
+            )
+
+    def _record_spend_unlocked(self, label, used, account='', server='', reward=None,
+                               count=None, now=None, allow_free=False):
         data = self.load(now)
         display = mask_account(account)
         key = account or display or '本地账号'
@@ -406,7 +440,14 @@ class DailyReportStore:
                 stream.write(content + '\n')
                 stream.flush()
                 os.fsync(stream.fileno())
-            os.replace(temporary, self.path)
+            for attempt in range(5):
+                try:
+                    os.replace(temporary, self.path)
+                    break
+                except PermissionError:
+                    if attempt == 4:
+                        raise
+                    time.sleep(0.02)
         finally:
             if temporary is not None and temporary.exists():
                 temporary.unlink()

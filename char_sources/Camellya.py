@@ -32,6 +32,7 @@ class Camellya(BaseChar):
             self.sleep(0.1)
             if time.time() - start > timeout:
                 self.logger.error('wait wait_resonance_not_gray timed out')
+                break
 
     def on_combat_end(self, chars):
         self.switch_other_char()
@@ -56,7 +57,8 @@ class Camellya(BaseChar):
         freeze_forte_check = False
         freeze_forte_time = 0
         self.last_forte = 0
-        while time.time() - budding_start_time < loop_time or self.task.find_one('camellya_budding', threshold=0.7):
+        while (time.time() - budding_start_time < loop_time
+               or (time.time() - budding_start_time < 15 and self.task.find_one('camellya_budding', threshold=0.7))):
             if not budding:
                 if self.ephemeral_ready() and self.is_con_full():
                     self.ephemeral_cast()

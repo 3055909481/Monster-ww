@@ -89,19 +89,12 @@ for package in ('Mon', 'onnxocr', 'adbutils', 'pynput'):
                       if not (package == 'Mon' and name.startswith('Mon.gui.'))]
 
 # PySide6 plugins (platforms/styles/imageformats) are found by PyInstaller's hook.
-# OpenCV and Playwright need their runtime data.
+# OpenCV needs its runtime data.
 try:
     cv_data, cv_bin, cv_imports = collect_all('cv2')
     datas += cv_data
     binaries += cv_bin
     hiddenimports += list(cv_imports)
-except Exception:
-    pass
-try:
-    pw_data, pw_bin, pw_imports = collect_all('playwright')
-    datas += pw_data
-    binaries += pw_bin
-    hiddenimports += list(pw_imports)
 except Exception:
     pass
 # 日志加密用 cryptography 的 Fernet；50.x 带 Rust 扩展二进制，显式收集避免
