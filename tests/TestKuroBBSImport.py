@@ -11,7 +11,10 @@ from src.char.BaseChar import Elements
 import src.endgame.kurobbs as kurobbs_mod
 from src.endgame.kurobbs import (
     COMMUNITY_SIGN_URL,
+    DEFAULT_ROLE_URL,
     GAME_SIGN_URL,
+    REQUEST_TOKEN_URL,
+    ROLE_DATA_URL,
     beijing_today,
     checkin_kurobbs,
     fetch_bound_roles,
@@ -73,7 +76,10 @@ class KuroBBSImportTest(unittest.TestCase):
     def test_import_kurobbs_roster_replace_and_merge_modes(self):
         session = mock.Mock()
         session.post.side_effect = [
-            _FakeResp({'code': 200, 'data': [{'roleId': '1001', 'roleName': 'A', 'serverId': 's1'}]}),
+            _FakeResp({'code': 200, 'data': {'defaultRoleList': [
+                {'gameId': 3, 'roleId': '1001', 'roleName': 'A', 'serverId': 's1', 'userId': '9001'},
+            ]}}),
+            _FakeResp({'code': 200, 'data': {'accessToken': 'bat_xyz'}}),  # requestToken
             _FakeResp({'code': 200, 'data': {}}),  # refreshData
             _FakeResp({'code': 200, 'data': {'roleList': [
                 {'roleName': '心', 'chainUnlockNum': 3},
@@ -87,7 +93,19 @@ class KuroBBSImportTest(unittest.TestCase):
         self.assertEqual(new_book.chains['Hsin'], 3)
         self.assertEqual(new_book.chains['Jinhsi'], 2)  # chain preserved even when unchecked
 
+        req_tok_call = session.post.call_args_list[1]
+        self.assertEqual(req_tok_call.args[0], REQUEST_TOKEN_URL)
+        self.assertEqual(req_tok_call.kwargs['headers']['source'], 'h5')
+        role_data_call = session.post.call_args_list[3]
+        self.assertEqual(role_data_call.args[0], ROLE_DATA_URL)
+        self.assertEqual(role_data_call.kwargs['headers']['b-at'], 'bat_xyz')
+        self.assertEqual(role_data_call.kwargs['headers']['source'], 'h5')
+
         session.post.side_effect = [
+            _FakeResp({'code': 200, 'data': {'defaultRoleList': [
+                {'gameId': 3, 'roleId': '1001', 'roleName': 'A', 'serverId': 's1', 'userId': '9001'},
+            ]}}),
+            _FakeResp({'code': 200, 'data': {'accessToken': 'bat_2'}}),  # requestToken
             _FakeResp({'code': 200, 'data': {}}),  # refreshData
             _FakeResp({'code': 200, 'data': {'roleList': [{'roleName': '心', 'chainUnlockNum': 4}]}}),
         ]
@@ -100,7 +118,8 @@ class KuroBBSCheckinTest(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.saved_folder = Config.config_folder
-        Config.config_folder = self.temp.name
+        self.cfg_dir = f'{self.temp.name}\\configs'
+        Config.config_folder = self.cfg_dir
 
     def tearDown(self):
         Config.config_folder = self.saved_folder
@@ -118,7 +137,6 @@ class KuroBBSCheckinTest(unittest.TestCase):
     def test_checkin_kurobbs_prefers_ww_role_and_signs_game_and_community(self):
         session = mock.Mock()
         session.post.side_effect = [
-            _FakeResp({'code': 200, 'data': {'mine': {'userId': 999}}}),
             _FakeResp({'code': 200, 'data': {'defaultRoleList': [
                 {'gameId': 2, 'serverId': 'pgr', 'roleId': '111', 'userId': 999},
                 {'gameId': 3, 'serverId': 'ww_srv', 'roleId': '222', 'userId': 999},
@@ -127,21 +145,41 @@ class KuroBBSCheckinTest(unittest.TestCase):
             _FakeResp({'code': 200, 'success': True, 'msg': '签到成功'}),
         ]
         now = datetime.datetime(2026, 12, 5, 1, 0, tzinfo=datetime.timezone(datetime.timedelta(hours=8)))
-        res = checkin_kurobbs('tok_1', session=session, now=now)
+        res = checkin_kurobbs('tok_1', dev_code='DEV123', session=session, now=now)
         self.assertTrue(res.game_ok)
         self.assertTrue(res.community_ok)
         self.assertFalse(res.already_done)
-        game_call = session.post.call_args_list[2]
+        role_call = session.post.call_args_list[0]
+        self.assertEqual(role_call.args[0], DEFAULT_ROLE_URL)
+        self.assertEqual(role_call.kwargs['headers']['source'], 'h5')
+        self.assertEqual(role_call.kwargs['headers']['devCode'], 'DEV123')
+        game_call = session.post.call_args_list[1]
         self.assertEqual(game_call.args[0], GAME_SIGN_URL)
         self.assertEqual(game_call.kwargs['data']['roleId'], '222')
         self.assertEqual(game_call.kwargs['data']['reqMonth'], '12')
-        comm_call = session.post.call_args_list[3]
+        comm_call = session.post.call_args_list[2]
         self.assertEqual(comm_call.args[0], COMMUNITY_SIGN_URL)
+
+    def test_checkin_kurobbs_falls_back_to_android_when_h5_expired(self):
+        session = mock.Mock()
+        session.post.side_effect = [
+            _FakeResp({'code': 220, 'msg': '登录已过期，请重新登录'}),  # defaultRole h5
+            _FakeResp({'code': 200, 'data': {'defaultRoleList': [
+                {'gameId': 3, 'serverId': 'ww_srv', 'roleId': '222', 'userId': 999},
+            ]}}),  # defaultRole android
+            _FakeResp({'code': 200, 'success': True, 'msg': '请求成功'}),
+            _FakeResp({'code': 200, 'success': True, 'msg': '签到成功'}),
+        ]
+        res = checkin_kurobbs('tok_1', session=session)
+        self.assertTrue(res.game_ok)
+        self.assertTrue(res.community_ok)
+        self.assertEqual(session.post.call_args_list[0].kwargs['headers']['source'], 'h5')
+        self.assertEqual(session.post.call_args_list[1].kwargs['headers']['source'], 'android')
+        self.assertEqual(session.post.call_args_list[2].kwargs['headers']['source'], 'android')
 
     def test_already_signed_treated_as_ok(self):
         session = mock.Mock()
         session.post.side_effect = [
-            _FakeResp({'code': 200, 'data': {'mine': {'userId': 999}}}),
             _FakeResp({'code': 200, 'data': {'defaultRoleList': [
                 {'gameId': 3, 'serverId': 'ww_srv', 'roleId': '222', 'userId': 999},
             ]}}),
@@ -172,16 +210,16 @@ class KuroBBSCheckinTest(unittest.TestCase):
         # run_all_due deduplicates acc_1 and acc_2 sharing same_tok
         res1 = run_all_due_kurobbs_checkins(['acc_1', 'acc_2', 'acc_off'], session=session, now=day1)
         self.assertEqual(list(res1.keys()), ['acc_1'])
-        self.assertEqual(session.post.call_count, 4)
+        self.assertEqual(session.post.call_count, 3)
 
         # Calling again on same Beijing day is skipped
         self.assertIsNone(maybe_daily_kurobbs_checkin(account='acc_1', session=session, now=day1))
-        self.assertEqual(session.post.call_count, 4)
+        self.assertEqual(session.post.call_count, 3)
 
         # force=True still runs
         forced = maybe_daily_kurobbs_checkin(account='acc_1', force=True, session=session, now=day1)
         self.assertIsNotNone(forced)
-        self.assertEqual(session.post.call_count, 8)
+        self.assertEqual(session.post.call_count, 6)
 
         # Next Beijing day runs automatically again
         self.assertEqual(beijing_today(day2), ('2026-12-13', '12'))
@@ -217,7 +255,7 @@ class KuroBBSCheckinTest(unittest.TestCase):
     def test_reuses_token_and_uid_from_account_profile_store(self):
         from src.task.account.AccountProfileStore import AccountProfileStore
 
-        store = AccountProfileStore(self.temp.name)
+        store = AccountProfileStore(self.cfg_dir)
         store.update_identity('acc_card', kuro_token='card_tok_1', feature_code='111233573')
 
         cfg = load_kurobbs_config(account='acc_card')
@@ -236,14 +274,14 @@ class KuroBBSCheckinTest(unittest.TestCase):
         from src.task.account.AccountProfileStore import AccountProfileStore
 
         save_kurobbs_config({'token': 'sync_tok', 'role_id': '123456', 'auto_checkin': True}, account='acc_sync')
-        profile = AccountProfileStore(self.temp.name).get('acc_sync')
+        profile = AccountProfileStore(self.cfg_dir).get('acc_sync')
         self.assertEqual(profile.get('kuro_token'), 'sync_tok')
         self.assertEqual(profile.get('kuro_role_id'), '123456')
 
     def test_run_all_due_discovers_accounts_from_account_profile_store(self):
         from src.task.account.AccountProfileStore import AccountProfileStore
 
-        AccountProfileStore(self.temp.name).update_identity('acc_only_card', kuro_token='tok_only_card')
+        AccountProfileStore(self.cfg_dir).update_identity('acc_only_card', kuro_token='tok_only_card')
         session = mock.Mock()
         session.post.return_value = _FakeResp({'code': 200, 'success': True, 'data': {
             'mine': {'userId': 1},

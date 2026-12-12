@@ -1106,6 +1106,8 @@ class _KuroImportDialog(QDialog):
         saved = load_kurobbs_config(account=account)
         prefill_token = saved.get('token', '')
         prefill_uid = saved.get('role_id', '')
+        self._prefill_user_id = saved.get('user_id', '')
+        self._prefill_dev_code = saved.get('dev_code', '')
         if account == DEFAULT_ACCOUNT and not prefill_token:
             try:
                 from src.endgame.paths import config_dir
@@ -1119,6 +1121,10 @@ class _KuroImportDialog(QDialog):
                     prefill_token = str(with_tok[0].get('kuro_token') or '').strip()
                     if not prefill_uid:
                         prefill_uid = str(with_tok[0].get('kuro_role_id') or with_tok[0].get('feature_code') or '').strip()
+                    if not self._prefill_user_id:
+                        self._prefill_user_id = str(with_tok[0].get('kuro_user_id') or '').strip()
+                    if not self._prefill_dev_code:
+                        self._prefill_dev_code = str(with_tok[0].get('dev_code') or '').strip()
             except Exception:
                 pass
 
@@ -1226,6 +1232,8 @@ class _KuroImportDialog(QDialog):
                 new_book, result = import_kurobbs_roster(
                     token=token,
                     role_id=uid,
+                    user_id=self._prefill_user_id,
+                    dev_code=self._prefill_dev_code,
                     replace_owned=replace_owned,
                     existing_book=self._current_book,
                 )

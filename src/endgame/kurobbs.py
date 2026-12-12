@@ -27,6 +27,7 @@ from src.endgame.roster import MAX_CHAIN, RosterBook
 logger = Logger.get_logger(__name__)
 
 ROLE_LIST_URL = 'https://api.kurobbs.com/user/role/findRoleList'
+REQUEST_TOKEN_URL = 'https://api.kurobbs.com/aki/roleBox/requestToken'
 REFRESH_URL = 'https://api.kurobbs.com/aki/roleBox/akiBox/refreshData'
 ROLE_DATA_URL = 'https://api.kurobbs.com/aki/roleBox/akiBox/roleData'
 USER_MINE_URL = 'https://api.kurobbs.com/user/mineV2'
@@ -74,27 +75,83 @@ class KuroImportResult:
     role_name: str = ''
 
 
-def _headers(token, dev_code=None):
+def _headers(token, source='h5', dev_code=None, bat=None):
     token_str = str(token or '').strip()
     if not token_str:
         raise ValueError('请先填写库街区 token')
-    dev = dev_code or _DEFAULT_DEVCODE or str(uuid.uuid4())
-    return {
-        'osversion': 'Android',
-        'devcode': dev,
-        'devCode': dev,
-        'countrycode': 'CN',
-        'ip': '10.0.2.233',
-        'model': '2211133C',
-        'source': 'android',
-        'lang': 'zh-Hans',
-        'version': '1.0.9',
-        'versioncode': '1090',
-        'token': token_str,
-        'content-type': 'application/x-www-form-urlencoded; charset=utf-8',
-        'accept-encoding': 'gzip',
-        'user-agent': 'okhttp/3.10.0',
-    }
+    dev = str(dev_code or '').strip() or _DEFAULT_DEVCODE or str(uuid.uuid4())
+    if source == 'android':
+        headers = {
+            'osversion': 'Android',
+            'devcode': dev,
+            'devCode': dev,
+            'countrycode': 'CN',
+            'ip': '10.0.2.233',
+            'model': '2211133C',
+            'source': 'android',
+            'lang': 'zh-Hans',
+            'version': '1.0.9',
+            'versioncode': '1090',
+            'token': token_str,
+            'content-type': 'application/x-www-form-urlencoded; charset=utf-8',
+            'accept-encoding': 'gzip',
+            'user-agent': 'okhttp/3.10.0',
+        }
+    else:
+        headers = {
+            'token': token_str,
+            'source': 'h5',
+            'devCode': dev,
+            'Content-Type': 'application/x-www-form-urlencoded; charset=utf-8',
+            'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
+            'Referer': 'https://www.kurobbs.com/',
+            'Origin': 'https://www.kurobbs.com',
+        }
+    if bat:
+        headers['b-at'] = str(bat).strip()
+    return headers
+
+
+def _is_auth_or_source_error(payload):
+    if not isinstance(payload, dict):
+        return False
+    code = payload.get('code')
+    msg = str(payload.get('msg') or payload.get('message') or '')
+    return code in (220, '220', 401, '401', 403, '403') or any(
+        hint in msg for hint in ('登录已过期', '重新登录', '禁止访问')
+    )
+
+
+def _post_kuro(
+    client,
+    url,
+    token,
+    data,
+    *,
+    source='h5',
+    dev_code=None,
+    bat=None,
+    timeout=DEFAULT_TIMEOUT,
+    allow_fallback=True,
+):
+    used_source = source or 'h5'
+    payload = _post_json(
+        client,
+        url,
+        _headers(token, source=used_source, dev_code=dev_code, bat=bat),
+        data,
+        timeout,
+    )
+    if allow_fallback and used_source == 'h5' and _is_auth_or_source_error(payload):
+        used_source = 'android'
+        payload = _post_json(
+            client,
+            url,
+            _headers(token, source=used_source, dev_code=dev_code, bat=bat),
+            data,
+            timeout,
+        )
+    return payload, used_source
 
 
 def _check_api_payload(payload, action):
@@ -107,22 +164,78 @@ def _check_api_payload(payload, action):
     return payload.get('data')
 
 
-def fetch_bound_roles(token, session=None, timeout=DEFAULT_TIMEOUT):
+def fetch_default_roles(token, dev_code=None, session=None, timeout=DEFAULT_TIMEOUT):
+    """Fetch default game roles via /gamer/role/default using h5 headers (fallback android)."""
+    client = session or requests
+    payload, used_source = _post_kuro(
+        client,
+        DEFAULT_ROLE_URL,
+        token,
+        {'gameId': GAME_ID_WW},
+        source='h5',
+        dev_code=dev_code,
+        timeout=timeout,
+    )
+    data = _check_api_payload(payload, '获取默认游戏角色')
+    items = []
+    if isinstance(data, dict):
+        items = data.get('defaultRoleList') or data.get('roleList') or []
+        if not items and data.get('roleId'):
+            items = [data]
+    elif isinstance(data, list):
+        items = data
+    roles = [item for item in items if isinstance(item, dict) and item.get('roleId')]
+    return roles, used_source
+
+
+def request_role_box_token(
+    token,
+    role_id,
+    user_id,
+    server_id=DEFAULT_SERVER_ID,
+    source='h5',
+    dev_code=None,
+    session=None,
+    timeout=DEFAULT_TIMEOUT,
+):
+    """Exchange a KuroBBS token for the roleBox b-at accessToken."""
+    uid = str(role_id or '').strip()
+    user_str = str(user_id or '').strip()
+    if not uid or not user_str:
+        return ''
+    srv = str(server_id or DEFAULT_SERVER_ID).strip() or DEFAULT_SERVER_ID
+    client = session or requests
+    try:
+        payload = _post_json(
+            client,
+            REQUEST_TOKEN_URL,
+            _headers(token, source=source, dev_code=dev_code),
+            {'serverId': srv, 'roleId': uid, 'userId': user_str},
+            timeout,
+        )
+        data = payload.get('data') if isinstance(payload, dict) else None
+        if isinstance(data, dict):
+            return str(data.get('accessToken') or '').strip()
+    except Exception as e:  # noqa: BLE001
+        logger.debug(f'kurobbs: requestToken skipped ({e})')
+    return ''
+
+
+def fetch_bound_roles(token, dev_code=None, session=None, timeout=DEFAULT_TIMEOUT):
     """Query Wuthering Waves roles bound to this KuroBBS token."""
     client = session or requests
     try:
-        resp = client.post(
+        payload, _ = _post_kuro(
+            client,
             ROLE_LIST_URL,
-            headers=_headers(token),
-            data={'gameId': GAME_ID_WW},
+            token,
+            {'gameId': GAME_ID_WW},
+            source='h5',
+            dev_code=dev_code,
             timeout=timeout,
         )
-        resp.raise_for_status()
-        payload = resp.json()
-    except requests.RequestException as e:
-        raise ValueError(f'连接库街区失败: {e}') from e
-    except ValueError as e:
-        raise ValueError(f'库街区响应解析失败: {e}') from e
+    except ValueError:
+        raise
 
     data = _check_api_payload(payload, '获取绑定角色')
     items = data if isinstance(data, list) else (data.get('list') if isinstance(data, dict) else None)
@@ -138,33 +251,63 @@ def fetch_bound_roles(token, session=None, timeout=DEFAULT_TIMEOUT):
             'roleName': str(item.get('roleName') or '').strip(),
             'serverId': str(item.get('serverId') or DEFAULT_SERVER_ID).strip(),
             'serverName': str(item.get('serverName') or '').strip(),
+            'userId': str(item.get('userId') or '').strip(),
         })
     return roles
 
 
-def fetch_role_box(token, role_id, server_id=DEFAULT_SERVER_ID, session=None, timeout=DEFAULT_TIMEOUT):
+def fetch_role_box(
+    token,
+    role_id,
+    server_id=DEFAULT_SERVER_ID,
+    user_id='',
+    dev_code=None,
+    source='h5',
+    session=None,
+    timeout=DEFAULT_TIMEOUT,
+):
     """Refresh (best-effort) and fetch the resonator box payload for a UID."""
     uid = str(role_id or '').strip()
     if not uid:
         raise ValueError('缺少游戏 UID (roleId)')
     srv = str(server_id or DEFAULT_SERVER_ID).strip() or DEFAULT_SERVER_ID
+    user_str = str(user_id or '').strip()
+    used_source = source or 'h5'
     client = session or requests
-    headers = _headers(token)
+
+    if not user_str:
+        try:
+            roles, used_source = fetch_default_roles(token, dev_code=dev_code, session=client, timeout=timeout)
+            matched = next((r for r in roles if str(r.get('roleId') or '') == uid), None)
+            if matched is None:
+                matched = next((r for r in roles if str(r.get('gameId') or '') == GAME_ID_WW), None)
+            if matched:
+                user_str = str(matched.get('userId') or '').strip()
+                srv = str(matched.get('serverId') or srv).strip() or srv
+        except Exception as e:  # noqa: BLE001
+            logger.debug(f'kurobbs: defaultRole lookup skipped ({e})')
+
+    bat = request_role_box_token(
+        token, uid, user_str, server_id=srv, source=used_source, dev_code=dev_code, session=client, timeout=timeout,
+    )
     body = {'gameId': GAME_ID_WW, 'roleId': uid, 'serverId': srv}
+    if user_str:
+        body['userId'] = user_str
+    headers = _headers(token, source=used_source, dev_code=dev_code, bat=bat)
 
     try:
         client.post(REFRESH_URL, headers=headers, data=body, timeout=timeout)
     except requests.RequestException as e:
         logger.debug(f'kurobbs: refreshData skipped ({e})')
 
-    try:
-        resp = client.post(ROLE_DATA_URL, headers=headers, data=body, timeout=timeout)
-        resp.raise_for_status()
-        payload = resp.json()
-    except requests.RequestException as e:
-        raise ValueError(f'读取库街区角色数据失败: {e}') from e
-    except ValueError as e:
-        raise ValueError(f'库街区角色数据解析失败: {e}') from e
+    payload = _post_json(client, ROLE_DATA_URL, headers, body, timeout)
+    if used_source == 'h5' and _is_auth_or_source_error(payload):
+        used_source = 'android'
+        bat = request_role_box_token(
+            token, uid, user_str, server_id=srv, source=used_source, dev_code=dev_code, session=client, timeout=timeout,
+        )
+        headers = _headers(token, source=used_source, dev_code=dev_code, bat=bat)
+        payload = _post_json(client, ROLE_DATA_URL, headers, body, timeout)
 
     data = _check_api_payload(payload, '读取角色数据')
     return data if isinstance(data, dict) else {}
@@ -268,6 +411,8 @@ def import_kurobbs_roster(
     token,
     role_id='',
     server_id='',
+    user_id='',
+    dev_code=None,
     replace_owned=True,
     existing_book=None,
     session=None,
@@ -275,15 +420,46 @@ def import_kurobbs_roster(
     """Fetch roles from KuroBBS and return ``(new_book, KuroImportResult)``."""
     uid = str(role_id or '').strip()
     srv = str(server_id or '').strip()
+    user_str = str(user_id or '').strip()
     role_name = ''
+    used_source = 'h5'
+
+    if not uid or not user_str:
+        try:
+            default_roles, used_source = fetch_default_roles(token, dev_code=dev_code, session=session)
+        except Exception:  # noqa: BLE001
+            default_roles = []
+        matched = None
+        if uid:
+            matched = next((r for r in default_roles if str(r.get('roleId') or '') == uid), None)
+        if matched is None:
+            matched = next((r for r in default_roles if str(r.get('gameId') or '') == GAME_ID_WW), None)
+        if matched is None and default_roles:
+            matched = default_roles[0]
+        if matched:
+            uid = uid or str(matched.get('roleId') or '').strip()
+            srv = srv or str(matched.get('serverId') or '').strip()
+            user_str = user_str or str(matched.get('userId') or '').strip()
+            role_name = role_name or str(matched.get('roleName') or '').strip()
+
     if not uid:
-        bound = fetch_bound_roles(token, session=session)
+        bound = fetch_bound_roles(token, dev_code=dev_code, session=session)
         if not bound:
             raise ValueError('该库街区账号下未找到绑定的鸣潮角色（仅支持国服官服）')
         uid = bound[0]['roleId']
         srv = srv or bound[0]['serverId']
+        user_str = user_str or bound[0].get('userId', '')
         role_name = bound[0]['roleName']
-    data = fetch_role_box(token, uid, server_id=srv or DEFAULT_SERVER_ID, session=session)
+
+    data = fetch_role_box(
+        token,
+        uid,
+        server_id=srv or DEFAULT_SERVER_ID,
+        user_id=user_str,
+        dev_code=dev_code,
+        source=used_source,
+        session=session,
+    )
     result = parse_kurobbs_roles(data, role_id=uid, role_name=role_name)
     if not result.roles and not result.rover_forms:
         raise ValueError('库街区返回的角色列表为空，请先在库街区 App 打开一次鸣潮战绩卡片刷新数据')
@@ -306,16 +482,18 @@ class KuroCheckinResult:
 def _read_profile_kuro(account):
     key = str(account or '').strip()
     if not key:
-        return '', ''
+        return '', '', '', ''
     try:
         from src.task.account.AccountProfileStore import AccountProfileStore
         entry = AccountProfileStore(config_dir()).get(key)
         tok = str(entry.get('kuro_token') or '').strip()
         uid = str(entry.get('kuro_role_id') or entry.get('feature_code') or '').strip()
-        return tok, uid
+        user_id = str(entry.get('kuro_user_id') or '').strip()
+        dev_code = str(entry.get('dev_code') or '').strip()
+        return tok, uid, user_id, dev_code
     except Exception as e:  # noqa: BLE001
         logger.debug(f'kurobbs: read profile failed for {key}: {e}')
-        return '', ''
+        return '', '', '', ''
 
 
 def _list_profile_kuro_accounts():
@@ -348,11 +526,15 @@ def load_kurobbs_config(account=None, path=None):
         cfg['auto_checkin'] = bool(stored.get('auto_checkin', True))
 
     if path is None and str(account or '').strip():
-        prof_token, prof_uid = _read_profile_kuro(account)
+        prof_token, prof_uid, prof_user_id, prof_dev_code = _read_profile_kuro(account)
         if prof_token:
             cfg['token'] = prof_token
         if not cfg['role_id'] and prof_uid:
             cfg['role_id'] = prof_uid
+        if prof_user_id:
+            cfg['user_id'] = prof_user_id
+        if prof_dev_code:
+            cfg['dev_code'] = prof_dev_code
     return cfg
 
 
@@ -425,23 +607,42 @@ def _post_json(client, url, headers, data, timeout):
     return payload
 
 
-def checkin_kurobbs(token, role_id='', session=None, timeout=DEFAULT_TIMEOUT, now=None):
+def checkin_kurobbs(token, role_id='', user_id='', dev_code=None, session=None, timeout=DEFAULT_TIMEOUT, now=None):
     """Perform KuroBBS game + community daily check-in (referencing leeezep/kurobbs_auto_checkin)."""
-    headers = _headers(token)
     client = session or requests
     _, month_str = beijing_today(now)
+    used_source = 'h5'
+    resolved_user_id = str(user_id or '').strip()
 
     game_ok = False
     game_msg = ''
     game_already = False
     try:
-        mine_payload = _post_json(client, USER_MINE_URL, headers, {'type': 1}, timeout)
-        mine_data = _check_api_payload(mine_payload, '获取库街区用户信息') or {}
-        user_id = (mine_data.get('mine') or {}).get('userId', 0)
+        role_list = []
+        try:
+            role_list, used_source = fetch_default_roles(token, dev_code=dev_code, session=client, timeout=timeout)
+        except Exception:  # noqa: BLE001
+            role_list = []
 
-        role_payload = _post_json(client, DEFAULT_ROLE_URL, headers, {'queryUserId': user_id}, timeout)
-        role_data = _check_api_payload(role_payload, '获取默认游戏角色') or {}
-        role_list = role_data.get('defaultRoleList') or []
+        if not role_list:
+            mine_payload, used_source = _post_kuro(
+                client, USER_MINE_URL, token, {'type': 1}, source=used_source, dev_code=dev_code, timeout=timeout,
+            )
+            mine_data = _check_api_payload(mine_payload, '获取库街区用户信息') or {}
+            resolved_user_id = resolved_user_id or str((mine_data.get('mine') or {}).get('userId') or '')
+
+            role_payload, used_source = _post_kuro(
+                client,
+                DEFAULT_ROLE_URL,
+                token,
+                {'queryUserId': resolved_user_id or 0},
+                source=used_source,
+                dev_code=dev_code,
+                timeout=timeout,
+            )
+            role_data = _check_api_payload(role_payload, '获取默认游戏角色') or {}
+            role_list = role_data.get('defaultRoleList') or []
+
         if not role_list:
             raise ValueError('未找到默认游戏角色')
 
@@ -458,10 +659,12 @@ def checkin_kurobbs(token, role_id='', session=None, timeout=DEFAULT_TIMEOUT, no
             'gameId': chosen.get('gameId', 3),
             'serverId': chosen.get('serverId', DEFAULT_SERVER_ID),
             'roleId': chosen.get('roleId', 0),
-            'userId': chosen.get('userId', user_id),
+            'userId': chosen.get('userId', resolved_user_id or 0),
             'reqMonth': month_str,
         }
-        sign_payload = _post_json(client, GAME_SIGN_URL, headers, sign_data, timeout)
+        sign_payload, used_source = _post_kuro(
+            client, GAME_SIGN_URL, token, sign_data, source=used_source, dev_code=dev_code, timeout=timeout,
+        )
         game_ok, game_msg, game_already = _is_sign_ok(sign_payload)
     except Exception as e:  # noqa: BLE001
         game_ok = False
@@ -471,7 +674,9 @@ def checkin_kurobbs(token, role_id='', session=None, timeout=DEFAULT_TIMEOUT, no
     comm_msg = ''
     comm_already = False
     try:
-        comm_payload = _post_json(client, COMMUNITY_SIGN_URL, headers, {'gameId': 2}, timeout)
+        comm_payload, _ = _post_kuro(
+            client, COMMUNITY_SIGN_URL, token, {'gameId': 2}, source=used_source, dev_code=dev_code, timeout=timeout,
+        )
         comm_ok, comm_msg, comm_already = _is_sign_ok(comm_payload)
     except Exception as e:  # noqa: BLE001
         comm_ok = False
@@ -541,7 +746,14 @@ def maybe_daily_kurobbs_checkin(
     if not force and isinstance(state.get(state_key), dict) and state[state_key].get('last_date') == today:
         return None
 
-    result = checkin_kurobbs(token, role_id=cfg.get('role_id', ''), session=session, now=now)
+    result = checkin_kurobbs(
+        token,
+        role_id=cfg.get('role_id', ''),
+        user_id=cfg.get('user_id', ''),
+        dev_code=cfg.get('dev_code', ''),
+        session=session,
+        now=now,
+    )
     if result.game_ok or result.community_ok:
         state[state_key] = {'last_date': today, 'summary': result.summary}
         save_checkin_state(state, path=state_path)
