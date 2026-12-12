@@ -1147,6 +1147,16 @@ class _KuroImportDialog(QDialog):
         token_row.addWidget(self.show_token_check)
         layout.addLayout(token_row)
 
+        acquire_row = QHBoxLayout()
+        self.web_login_btn = Button('网页登录获取', icon='bolt')
+        self.web_login_btn.clicked.connect(lambda *_: self._acquire_token('web'))
+        acquire_row.addWidget(self.web_login_btn)
+        self.sms_login_btn = Button('短信验证码获取')
+        self.sms_login_btn.clicked.connect(lambda *_: self._acquire_token('sms'))
+        acquire_row.addWidget(self.sms_login_btn)
+        acquire_row.addStretch(1)
+        layout.addLayout(acquire_row)
+
         layout.addWidget(QLabel('游戏 UID（可选）'))
         self.uid_edit = QLineEdit()
         self.uid_edit.setPlaceholderText('留空则自动获取该库街区账号绑定的首个鸣潮角色')
@@ -1185,11 +1195,32 @@ class _KuroImportDialog(QDialog):
             QLineEdit.EchoMode.Normal if checked else QLineEdit.EchoMode.Password
         )
 
+    def _acquire_token(self, mode):
+        from src.gui.KuroTokenDialog import KuroSmsLoginDialog, KuroWebCaptureDialog
+
+        dlg = KuroWebCaptureDialog(parent=self) if mode == 'web' else KuroSmsLoginDialog(parent=self)
+        accepted = dlg.exec()
+        res = dlg.login_result
+        dlg.deleteLater()
+        if not accepted or res is None:
+            return
+        self.token_edit.setText(res.token)
+        if res.role_id and not self.uid_edit.text().strip():
+            self.uid_edit.setText(res.role_id)
+        if res.user_id:
+            self._prefill_user_id = res.user_id
+        if res.dev_code:
+            self._prefill_dev_code = res.dev_code
+        self._save_config(quiet=True)
+        self.status_label.setText('已获取并保存库街区 Token')
+
     def _save_config(self, quiet=False):
         save_kurobbs_config({
             'token': self.token_edit.text().strip(),
             'role_id': self.uid_edit.text().strip(),
             'auto_checkin': self.auto_checkin_check.isChecked(),
+            'user_id': self._prefill_user_id,
+            'dev_code': self._prefill_dev_code,
         }, account=self._account)
         if not quiet:
             self.status_label.setText('已保存当前账号的库街区配置')

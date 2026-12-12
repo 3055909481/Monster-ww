@@ -15,11 +15,15 @@ from src.endgame.kurobbs import (
     GAME_SIGN_URL,
     REQUEST_TOKEN_URL,
     ROLE_DATA_URL,
+    SDK_LOGIN_APP_URL,
+    SDK_LOGIN_H5_URL,
     beijing_today,
+    capture_kurobbs_web_token,
     checkin_kurobbs,
     fetch_bound_roles,
     import_kurobbs_roster,
     load_kurobbs_config,
+    login_kurobbs_sms,
     maybe_daily_kurobbs_checkin,
     parse_kurobbs_roles,
     run_all_due_kurobbs_checkins,
@@ -273,10 +277,21 @@ class KuroBBSCheckinTest(unittest.TestCase):
     def test_save_kurobbs_config_syncs_back_to_account_profile_store(self):
         from src.task.account.AccountProfileStore import AccountProfileStore
 
-        save_kurobbs_config({'token': 'sync_tok', 'role_id': '123456', 'auto_checkin': True}, account='acc_sync')
+        save_kurobbs_config(
+            {
+                'token': 'sync_tok',
+                'role_id': '123456',
+                'auto_checkin': True,
+                'user_id': '9988',
+                'dev_code': 'DEV_SYNC',
+            },
+            account='acc_sync',
+        )
         profile = AccountProfileStore(self.cfg_dir).get('acc_sync')
         self.assertEqual(profile.get('kuro_token'), 'sync_tok')
         self.assertEqual(profile.get('kuro_role_id'), '123456')
+        self.assertEqual(profile.get('kuro_user_id'), '9988')
+        self.assertEqual(profile.get('dev_code'), 'DEV_SYNC')
 
     def test_run_all_due_discovers_accounts_from_account_profile_store(self):
         from src.task.account.AccountProfileStore import AccountProfileStore
@@ -291,6 +306,94 @@ class KuroBBSCheckinTest(unittest.TestCase):
         res = run_all_due_kurobbs_checkins(session=session, now=day1)
         self.assertIn('acc_only_card', res)
         self.assertTrue(res['acc_only_card'].game_ok)
+
+    def test_login_kurobbs_sms_h5_and_android_and_validation(self):
+        with self.assertRaises(ValueError):
+            login_kurobbs_sms('123', '123456')
+        with self.assertRaises(ValueError):
+            login_kurobbs_sms('13800138000', '')
+
+        session = mock.Mock()
+        session.post.side_effect = [
+            _FakeResp({'code': 200, 'data': {'token': 'h5_tok_1234567890', 'userId': '777'}}),
+            _FakeResp({'code': 200, 'data': {'defaultRoleList': [
+                {'gameId': 3, 'roleId': '107525324', 'userId': '777'},
+            ]}}),
+        ]
+        res_h5 = login_kurobbs_sms('+86 13800138000', '654321', source='h5', dev_code='DEV_H5', session=session)
+        self.assertEqual(res_h5.token, 'h5_tok_1234567890')
+        self.assertEqual(res_h5.dev_code, 'DEV_H5')
+        self.assertEqual(res_h5.user_id, '777')
+        self.assertEqual(res_h5.role_id, '107525324')
+        self.assertEqual(res_h5.source, 'h5')
+        login_call = session.post.call_args_list[0]
+        self.assertEqual(login_call.args[0], SDK_LOGIN_H5_URL)
+        self.assertEqual(login_call.kwargs['data']['mobile'], '13800138000')
+        self.assertNotIn('token', login_call.kwargs['headers'])
+
+        session.post.side_effect = [
+            _FakeResp({'code': 200, 'data': {'token': 'app_tok_1234567890', 'userId': '888'}}),
+            _FakeResp({'code': 200, 'data': {'defaultRoleList': []}}),
+        ]
+        res_app = login_kurobbs_sms('13800138000', '111222', source='android', dev_code='DEV_APP', session=session)
+        self.assertEqual(res_app.source, 'android')
+        self.assertEqual(session.post.call_args_list[2].args[0], SDK_LOGIN_APP_URL)
+        self.assertEqual(session.post.call_args_list[2].kwargs['headers']['source'], 'android')
+
+    def test_capture_kurobbs_web_token_with_mock_playwright_and_import_error(self):
+        class _FakePage:
+            def __init__(self):
+                self._handlers = {}
+
+            def on(self, event, cb):
+                self._handlers.setdefault(event, []).append(cb)
+
+            def goto(self, url, wait_until=None):
+                req = mock.Mock(
+                    url='https://api.kurobbs.com/gamer/role/default',
+                    headers={'token': 'web_captured_token_123456', 'devCode': 'WEB_DEV_01'},
+                )
+                for cb in self._handlers.get('request', []):
+                    cb(req)
+
+            def wait_for_timeout(self, ms):
+                pass
+
+        class _FakeContext:
+            def new_page(self):
+                return _FakePage()
+
+            def cookies(self):
+                return []
+
+        class _FakeBrowser:
+            def new_context(self):
+                return _FakeContext()
+
+            def close(self):
+                pass
+
+        class _FakePW:
+            def __init__(self):
+                self.chromium = mock.Mock()
+                self.chromium.launch.return_value = _FakeBrowser()
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                pass
+
+        with mock.patch('src.endgame.kurobbs.fetch_default_roles', return_value=([{'gameId': 3, 'roleId': '107525324', 'userId': '555'}], 'h5')):
+            res = capture_kurobbs_web_token(timeout_seconds=10, playwright_factory=_FakePW)
+        self.assertEqual(res.token, 'web_captured_token_123456')
+        self.assertEqual(res.dev_code, 'WEB_DEV_01')
+        self.assertEqual(res.role_id, '107525324')
+        self.assertEqual(res.user_id, '555')
+
+        with mock.patch.dict('sys.modules', {'playwright.sync_api': None}):
+            with self.assertRaises(ValueError):
+                capture_kurobbs_web_token()
 
 
 if __name__ == '__main__':

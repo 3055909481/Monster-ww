@@ -34,6 +34,9 @@ USER_MINE_URL = 'https://api.kurobbs.com/user/mineV2'
 DEFAULT_ROLE_URL = 'https://api.kurobbs.com/gamer/role/default'
 GAME_SIGN_URL = 'https://api.kurobbs.com/encourage/signIn/v2'
 COMMUNITY_SIGN_URL = 'https://api.kurobbs.com/user/signIn'
+SDK_LOGIN_H5_URL = 'https://api.kurobbs.com/user/sdkLoginForH5'
+SDK_LOGIN_APP_URL = 'https://api.kurobbs.com/user/sdkLogin'
+KURO_WEB_URL = 'https://www.kurobbs.com/'
 GAME_ID_WW = '3'
 DEFAULT_SERVER_ID = '76402e5b20be2c39f095a152090afddc'
 DEFAULT_TIMEOUT = 15
@@ -557,6 +560,12 @@ def save_kurobbs_config(data, account=None, path=None):
             kwargs = {'kuro_token': payload['token']}
             if payload['role_id']:
                 kwargs['kuro_role_id'] = payload['role_id']
+            user_id = str((data or {}).get('user_id') or '').strip()
+            dev_code = str((data or {}).get('dev_code') or '').strip()
+            if user_id:
+                kwargs['kuro_user_id'] = user_id
+            if dev_code:
+                kwargs['dev_code'] = dev_code
             AccountProfileStore(config_dir()).update_identity(acc_key, **kwargs)
         except Exception as e:  # noqa: BLE001
             logger.warning(f'kurobbs: sync token to profile failed ({acc_key}): {e}')
@@ -825,3 +834,167 @@ def start_background_checkin(delay_seconds=3.0, runner=None):
 def install():
     start_background_checkin(delay_seconds=3.0)
     return True
+
+
+@dataclass(frozen=True)
+class KuroLoginResult:
+    token: str
+    dev_code: str = ''
+    user_id: str = ''
+    role_id: str = ''
+    source: str = 'h5'
+
+
+def _normalize_mobile(mobile):
+    text = str(mobile or '').strip().replace(' ', '').replace('-', '')
+    if text.startswith('+86'):
+        text = text[3:]
+    elif text.startswith('86') and len(text) == 13:
+        text = text[2:]
+    return text
+
+
+def login_kurobbs_sms(mobile, code, source='h5', dev_code=None, session=None, timeout=DEFAULT_TIMEOUT):
+    """Exchange phone number + unconsumed SMS OTP for a KuroBBS token (H5 default or Android)."""
+    mobile_clean = _normalize_mobile(mobile)
+    if not mobile_clean.isdigit() or len(mobile_clean) < 7:
+        raise ValueError('请输入有效的手机号')
+    code_clean = str(code or '').strip()
+    if not code_clean:
+        raise ValueError('请输入短信验证码')
+
+    src = 'android' if str(source or '').strip().lower() == 'android' else 'h5'
+    dev = str(dev_code or '').strip() or uuid.uuid4().hex.upper()
+    url = SDK_LOGIN_APP_URL if src == 'android' else SDK_LOGIN_H5_URL
+    headers = _headers('__login__', source=src, dev_code=dev)
+    headers.pop('token', None)
+    if src == 'android':
+        headers['distinct_id'] = dev
+
+    client = session or requests
+    payload = _post_json(
+        client,
+        url,
+        headers,
+        {'mobile': mobile_clean, 'code': code_clean, 'devCode': dev},
+        timeout,
+    )
+    data = _check_api_payload(payload, '库街区验证码登录')
+    if not isinstance(data, dict):
+        raise ValueError('库街区登录返回格式异常')
+
+    token = str(data.get('token') or '').strip()
+    if not token:
+        raise ValueError('登录成功但未返回 token')
+    user_id = str(data.get('userId') or '').strip()
+    role_id = ''
+    try:
+        roles, _ = fetch_default_roles(token, dev_code=dev, session=client, timeout=timeout)
+        ww_role = next((r for r in roles if str(r.get('gameId') or '') == GAME_ID_WW), None)
+        chosen = ww_role or (roles[0] if roles else None)
+        if chosen:
+            role_id = str(chosen.get('roleId') or '').strip()
+            user_id = user_id or str(chosen.get('userId') or '').strip()
+    except Exception:  # noqa: BLE001
+        pass
+    return KuroLoginResult(token=token, dev_code=dev, user_id=user_id, role_id=role_id, source=src)
+
+
+def _launch_kuro_browser(pw):
+    last_err = None
+    for channel in ('msedge', 'chrome', None):
+        try:
+            kwargs = {'headless': False}
+            if channel:
+                kwargs['channel'] = channel
+            return pw.chromium.launch(**kwargs)
+        except Exception as exc:  # noqa: BLE001
+            last_err = exc
+    raise ValueError('未检测到可用的 Edge/Chrome 浏览器，请改用「短信验证码获取」或手动粘贴 Token') from last_err
+
+
+def capture_kurobbs_web_token(
+    timeout_seconds=180,
+    cancel_event=None,
+    url=KURO_WEB_URL,
+    playwright_factory=None,
+):
+    """Open www.kurobbs.com in a visible browser and capture token/devCode after user login."""
+    if playwright_factory is None:
+        try:
+            from playwright.sync_api import sync_playwright
+        except ImportError as exc:
+            raise ValueError('当前环境未安装 Playwright，请改用「短信验证码获取」或手动粘贴 Token') from exc
+        playwright_factory = sync_playwright
+
+    captured = {'token': '', 'dev_code': ''}
+    closed = {'flag': False}
+
+    def _on_request(request):
+        try:
+            req_url = str(getattr(request, 'url', '') or '')
+            if 'api.kurobbs.com' not in req_url:
+                return
+            hdrs = getattr(request, 'headers', None) or {}
+            lowered = {str(k).lower(): str(v).strip() for k, v in hdrs.items() if v is not None}
+            tok = lowered.get('token', '')
+            if tok and len(tok) >= 16:
+                captured['token'] = tok
+                dev = lowered.get('devcode', '')
+                if dev:
+                    captured['dev_code'] = dev
+        except Exception:  # noqa: BLE001
+            pass
+
+    def _on_close(*_):
+        closed['flag'] = True
+
+    with playwright_factory() as pw:
+        browser = _launch_kuro_browser(pw)
+        try:
+            context = browser.new_context()
+            page = context.new_page()
+            page.on('request', _on_request)
+            page.on('close', _on_close)
+            page.goto(url, wait_until='domcontentloaded')
+
+            deadline = time.monotonic() + max(5.0, float(timeout_seconds or 180))
+            while not captured['token']:
+                if cancel_event is not None and cancel_event.is_set():
+                    raise ValueError('已取消网页登录获取')
+                if closed['flag']:
+                    raise ValueError('已取消网页登录获取')
+                if time.monotonic() >= deadline:
+                    raise ValueError('等待网页登录超时，请重试或改用短信验证码获取')
+                try:
+                    for cookie in context.cookies():
+                        if str(cookie.get('name') or '').lower() == 'token':
+                            val = str(cookie.get('value') or '').strip()
+                            if len(val) >= 16:
+                                captured['token'] = val
+                                break
+                except Exception:  # noqa: BLE001
+                    pass
+                if captured['token']:
+                    break
+                page.wait_for_timeout(300)
+        finally:
+            try:
+                browser.close()
+            except Exception:  # noqa: BLE001
+                pass
+
+    token = captured['token']
+    dev_code = captured['dev_code']
+    role_id = ''
+    user_id = ''
+    try:
+        roles, _ = fetch_default_roles(token, dev_code=dev_code or None)
+        ww_role = next((r for r in roles if str(r.get('gameId') or '') == GAME_ID_WW), None)
+        chosen = ww_role or (roles[0] if roles else None)
+        if chosen:
+            role_id = str(chosen.get('roleId') or '').strip()
+            user_id = str(chosen.get('userId') or '').strip()
+    except Exception:  # noqa: BLE001
+        pass
+    return KuroLoginResult(token=token, dev_code=dev_code, user_id=user_id, role_id=role_id, source='h5')

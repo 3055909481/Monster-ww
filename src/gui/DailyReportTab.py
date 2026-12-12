@@ -942,6 +942,10 @@ class DailyReportTab(CustomTab):
         token_edit = QLineEdit(card_data.get('kuro_token', ''), dlg.panel)
         token_edit.setEchoMode(QLineEdit.EchoMode.PasswordEchoOnEdit)
         token_edit.setPlaceholderText(self.tr('选填：网页端库街区 F12 请求头 token（仅国服库街区接口）'))
+        kuro_meta = {
+            'user_id': card_data.get('kuro_user_id', ''),
+            'dev_code': card_data.get('dev_code', ''),
+        }
 
         for lbl_txt, widget in (
                 (self.tr('游戏内昵称'), nick_edit),
@@ -949,6 +953,37 @@ class DailyReportTab(CustomTab):
                 (self.tr('库街区 Token（可选，仅国服）'), token_edit)):
             dlg.body.addWidget(Label(lbl_txt, 'strong', dlg.panel))
             dlg.body.addWidget(widget)
+
+        acquire_row = QWidget(dlg.panel)
+        acquire_layout = QHBoxLayout(acquire_row)
+        acquire_layout.setContentsMargins(0, 0, 0, 0)
+        acquire_layout.setSpacing(8)
+        web_btn = Button(self.tr('网页登录获取'), icon='bolt', parent=acquire_row)
+        sms_btn = Button(self.tr('短信验证码获取'), parent=acquire_row)
+
+        def _apply_kuro_login(mode):
+            from src.gui.KuroTokenDialog import KuroSmsLoginDialog, KuroWebCaptureDialog
+            sub = KuroWebCaptureDialog(parent=dlg) if mode == 'web' else KuroSmsLoginDialog(parent=dlg)
+            ok = sub.exec()
+            res = sub.login_result
+            sub.deleteLater()
+            if not ok or res is None:
+                return
+            token_edit.setText(res.token)
+            if res.role_id and not code_edit.text().strip():
+                code_edit.setText(res.role_id)
+            if res.user_id:
+                kuro_meta['user_id'] = res.user_id
+            if res.dev_code:
+                kuro_meta['dev_code'] = res.dev_code
+            show_toast(dlg, self.tr('已获取库街区 Token，点击「保存并刷新」即可生效'), tone='success')
+
+        web_btn.clicked.connect(lambda *_: _apply_kuro_login('web'))
+        sms_btn.clicked.connect(lambda *_: _apply_kuro_login('sms'))
+        acquire_layout.addWidget(web_btn)
+        acquire_layout.addWidget(sms_btn)
+        acquire_layout.addStretch(1)
+        dlg.body.addWidget(acquire_row)
 
         dlg.body.addWidget(Label(
             self.tr('说明：国服 (G152) 与国际服 (G153) 官方启动器里的实时看板均通过内置 Edge WebView2 加密会话渲染，受系统 DPAPI / 应用绑定加密保护，无法直接读取多账号 Cookie；国际服暂未开放类似库街区的公开网页 Token 接口，但全区服都会在运行任务时自动采集并实时推算体力。'),
@@ -969,12 +1004,14 @@ class DailyReportTab(CustomTab):
             feature_code=code_val,
             server=card_data.get('server') or None,
             kuro_token=token_val,
+            kuro_user_id=kuro_meta['user_id'] or None,
+            dev_code=kuro_meta['dev_code'] or None,
         )
         if code_val.isdigit():
             FeatureCodeStore(folder).learn(key, code_val)
         if token_val:
             self._start_kuro_sync(key, token_val, code_val or card_data.get('kuro_role_id', ''),
-                                  card_data.get('kuro_user_id', ''), card_data.get('dev_code', ''))
+                                  kuro_meta['user_id'], kuro_meta['dev_code'])
         else:
             self._refresh()
             show_toast(self, self.tr('已保存账号看板配置'), tone='success')
