@@ -9,6 +9,7 @@ from Mon import Box, ConfigOption, Icon
 from Mon.util.GlobalConfig import create_basic_options
 from src.game_launcher import get_game_launch_arguments
 from src.task.process_feature import process_feature
+from src.task.redeem_codes import codes_active
 from src.task.task_icons import task_icon
 
 # The framework enables its update card when this launcher API is callable.
@@ -523,7 +524,9 @@ config = {
     'browser': {
         'url': 'https://mc.kurogames.com/cloud/#/',
         'resolution': (1920, 1080),
-        'channels': ['msedge', 'chrome', 'chromium'],
+        # Chrome first: Edge ships with every Windows install, so listing it first would never pick
+        # the Chrome a user installed on purpose. Edge stays as the fallback.
+        'channels': ['chrome', 'msedge', 'chromium'],
         'args': ['--webrtc-ip-handling-policy=default', '--force-color-profile=srgb'],
         'nick': '云游戏(需要Win11并安装Chrome或Edge)',
     },
@@ -570,6 +573,8 @@ config = {
     'version': version,
     'onetime_tasks': [  # tasks to execute
         ["src.task.DailyTask", "DailyTask"],
+        # Listed only until the hard-coded codes expire.
+        *([["src.task.RedeemCodeTask", "RedeemCodeTask"]] if codes_active() else []),
         ["src.task.FarmEchoTask", "FarmEchoTask"],
         ["src.task.NightmareNestTask", "NightmareNestTask"],
         ["src.task.TacetTask", "TacetTask"],

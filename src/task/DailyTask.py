@@ -3,6 +3,7 @@ import re
 
 
 from Mon import Logger, TaskDisabledException
+from src.Labels import Labels
 from src.task.BaseWWTask import number_re
 from src.task.CultivationTask import CultivationTask
 from src.task.FarmEchoTask import FarmEchoTask
@@ -176,6 +177,8 @@ class DailyTask(EchoBoxMixin, WWOneTimeTask, BaseCombatTask):
         WWOneTimeTask.run(self)
         self.logged_in = False
         self.ensure_main(time_out=180)
+        self.leave_realm_after_login()
+        self.redeem_codes_once()
 
         additional_tasks = self.config.get(ADDITIONAL_TASKS) or []
         condition1 = AUTO_FARM_NIGHTMARE_NEST in additional_tasks
@@ -276,6 +279,28 @@ class DailyTask(EchoBoxMixin, WWOneTimeTask, BaseCombatTask):
         if self.config.get(USE_ECHO_BOX_FOR_DAILY, False):
             self.complete_daily_with_echo_box()
         self.log_info(self.tr('Daily Task Completed'), notify=True)
+
+    def leave_realm_after_login(self, time_out=20):
+        """Leave a realm the game logged back into, so the daily starts in the open world.
+
+        ensure_main() sends Esc while the game loads. In a realm that opens the "Leave now?" dialog,
+        and right after a login the team HUD is still drawn behind it, so is_main() returns True
+        while in_realm() cannot see the realm. The guidebook does not open there (#1802).
+        """
+
+        def in_open_world():
+            if self.in_world():
+                return True
+            if self.in_realm():
+                self.log_info('Daily Task started inside a realm, leaving it first')
+                self.esc_world_confirm()
+            elif self.find_one([Labels.confirm_btn_hcenter_vcenter, Labels.confirm_btn_highlight_hcenter_vcenter]):
+                self.log_info('a dialog covers the HUD after login, closing it')
+                self.back(after_sleep=2)
+            return False
+
+        if not self.wait_until(in_open_world, time_out=time_out, raise_if_not_found=False) and not self.in_world():
+            self.log_info('world icon not found after login, continuing')
 
     def complete_daily_with_echo_box(self):
         """原日常领取完成后检查积分，仅在 180 活跃度任务已完成且仍不足 100 时使用声骸箱。
