@@ -1,5 +1,5 @@
 {
-  "commit": "be7c34315ad3660dcdecfeb17973fda9c69c2af9",
-  "synced_at": "2026-12-05T16:43:00",
-  "note": "全量对齐上游 ok-wuthering-waves (be7c3431) 与底层框架 ok-script (d78b67e -> Mon-script v3.0.19-mon1)"
+  "commit": "40c16c7",
+  "synced_at": "2026-12-12T16:05:00",
+  "note": "同步上游 ok-wuthering-waves (be7c3431 -> 40c16c7) 第一类修复与功能：战斗重锁/防月卡重入/CD降阈值与防串位/日志降级/图鉴首滚校验/日常出秘境/养成与刷声骸/拉海洛/第二索拉/4.0兑换码/YOLO回退/oneDNN；暂缓 2217c47(删Playwright)、e1e75d1/689e3bb(minimal缩包) 及 ok-script 升级"
 }

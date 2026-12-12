@@ -44,8 +44,9 @@ def _patch_mon_test_compat():
 
 def main():
     # Windows CI hosts can advertise AMX instructions that the VM cannot execute.
-    # Keep real OCR inference on a portable oneDNN path, before OpenVINO loads.
-    os.environ.setdefault('ONEDNN_MAX_CPU_ISA', 'AVX2')
+    # Cap oneDNN below AMX before OpenVINO loads. Do not cap at AVX2: OpenVINO
+    # 2026.5 then fails to compile the OCR MaxPool on AVX-512 hosts.
+    os.environ.setdefault('ONEDNN_MAX_CPU_ISA', 'AVX512_CORE_VNNI')
     faulthandler.enable()
     faulthandler.dump_traceback_later(120, repeat=True)
     _patch_mon_test_compat()
