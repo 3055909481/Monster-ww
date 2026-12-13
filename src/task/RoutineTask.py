@@ -48,7 +48,7 @@ from src.task.routine import RoutineCatalog as catalog
 from src.task.routine.AKStep import AK_START, AK_STOP, resolve_server, run_ak_step
 from src.task.routine.RoutinePlans import (
     AUTO_LATEST_STEP_KEY, DEFAULT_PLAN_NAME, EDIT_PLANS, ENTRIES_BY_ID,
-    NIGHTMARE_MODE_ALL, PLAN_SELECTOR,
+    NIGHTMARE_MODE_ALL, PLAN_EXIT_AFTER_KEY, PLAN_SELECTOR,
     USE_ECHO_BOX_KEY, RoutinePlanAccountStore, RoutinePlanStore, describe_params,
     is_scheduled_today, nightmare_nest_runtime_config, normalize_items,
 )
@@ -480,12 +480,22 @@ class RoutineTask(WWOneTimeTask, BaseCombatTask):
         except Exception:
             pass
         from src.schedule_runtime import scheduled_stamina_overrides
+        plan_settings = store.settings_for(self.plan_name, fallback=self.config)
+        cli_exit = bool(getattr(self, 'exit_after_task', False))
+        self.exit_after_task = cli_exit or bool(plan_settings.get(PLAN_EXIT_AFTER_KEY, False))
+        if store.settings_path.exists() and self.config.get('Exit After Task'):
+            self.config['Exit After Task'] = False
         sched_stamina = scheduled_stamina_overrides()
-        if sched_stamina:
-            with account_task_config(self, sched_stamina):
+        prev_overrides = getattr(self, '_stamina_overrides', None)
+        self._stamina_overrides = sched_stamina or None
+        try:
+            if sched_stamina:
+                with account_task_config(self, sched_stamina):
+                    self.run_selected_plan(self.plan_name, status_list=status_list)
+            else:
                 self.run_selected_plan(self.plan_name, status_list=status_list)
-        else:
-            self.run_selected_plan(self.plan_name, status_list=status_list)
+        finally:
+            self._stamina_overrides = prev_overrides
 
     def _report_identity(self, plan_name):
         """Best-effort (account key, server) for the daily report."""
@@ -545,7 +555,8 @@ class RoutineTask(WWOneTimeTask, BaseCombatTask):
         ``status_list`` is optional; when provided, each step's running/success/
         failed/skipped state is written back in place for the monitor page.
         """
-        plans = RoutinePlanStore(self.executor.config_folder).load()
+        plans_store = RoutinePlanStore(self.executor.config_folder)
+        plans = plans_store.load()
         items = normalize_items(plans.get(plan_name, plans[DEFAULT_PLAN_NAME]))
         selected = [item for item in items if item['enabled']]
         if not selected:
@@ -583,6 +594,13 @@ class RoutineTask(WWOneTimeTask, BaseCombatTask):
         from src.task.routine.StaminaBudget import WeeklyCompletionStore, reset_day
         weekly_store = WeeklyCompletionStore(self.executor.config_folder)
         weekly_entries = {'weekly_boss', 'weekly_garden'}
+        plan_settings = plans_store.settings_for(plan_name, fallback=self.config)
+        effective_stamina = dict(plan_settings)
+        overrides = getattr(self, '_stamina_overrides', None) or {}
+        if overrides:
+            effective_stamina.update(overrides)
+        prev_active_stamina = getattr(self, '_active_plan_stamina_config', None)
+        self._active_plan_stamina_config = effective_stamina
         try:
             for index, item in enumerate(selected, 1):
                 entry_id = item['id']
@@ -679,6 +697,7 @@ class RoutineTask(WWOneTimeTask, BaseCombatTask):
                                 pass
                     self._record_daily_step(entry_id, item['params'], 'success')
         finally:
+            self._active_plan_stamina_config = prev_active_stamina
             if status_list is None:
                 self.set_flow_detail(substep='')
         self.info_set('流水线结果', self.results)
@@ -712,7 +731,8 @@ class RoutineTask(WWOneTimeTask, BaseCombatTask):
         Returns a restore callback (or previous snapshot) so callers can revert
         temporary routine settings on shared singleton domain tasks in finally.
         """
-        return RoutineTask.apply_stamina_config(task, self.config, max_runs)
+        cfg = getattr(self, '_active_plan_stamina_config', None) or self.config
+        return RoutineTask.apply_stamina_config(task, cfg, max_runs)
 
     @staticmethod
     def apply_stamina_config(task, cfg, max_runs):

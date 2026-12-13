@@ -524,6 +524,36 @@ class KuroBBSCheckinTest(unittest.TestCase):
         self.assertTrue(res.game_ok)
         self.assertTrue(res.community_ok)
 
+    def test_kuro_dialogs_use_themed_kit_dialog(self):
+        from PySide6.QtWidgets import QApplication, QWidget
+        from Mon.ui.qt.kit.dialogs import Dialog, DialogPanel
+        from src.endgame.roster import RosterBook
+        from src.gui.EndgameTab import _KuroImportDialog
+        from src.gui.KuroTokenDialog import KuroSmsLoginDialog, KuroWebCaptureDialog
+
+        app = QApplication.instance() or QApplication([])
+        parent = QWidget()
+        parent.resize(800, 600)
+
+        sms_dlg = KuroSmsLoginDialog(parent=parent)
+        self.assertIsInstance(sms_dlg, Dialog)
+        self.assertIsInstance(sms_dlg.panel, DialogPanel)
+        self.assertTrue(bool(sms_dlg.styleSheet()))
+
+        with mock.patch('src.gui.KuroTokenDialog.capture_kurobbs_web_token', side_effect=ValueError('cancelled')):
+            web_dlg = KuroWebCaptureDialog(parent=parent)
+            self.assertIsInstance(web_dlg, Dialog)
+            self.assertIsInstance(web_dlg.panel, DialogPanel)
+            self.assertTrue(bool(web_dlg.styleSheet()))
+            web_dlg._cancel()
+
+        import_dlg = _KuroImportDialog(RosterBook(), parent=parent)
+        self.assertIsInstance(import_dlg, Dialog)
+        self.assertIsInstance(import_dlg.panel, DialogPanel)
+        self.assertTrue(bool(import_dlg.styleSheet()))
+        parent.deleteLater()
+        app.processEvents()
+
 
 if __name__ == '__main__':
     unittest.main()

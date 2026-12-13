@@ -43,6 +43,7 @@ EDIT_FLOWS = 'Configure Custom Flows'
 
 FLOW_WAIT_STAMINA_KEY = '等待体力恢复'
 FLOW_BACKUP_CRYSTAL_KEY = '自动使用备用结晶'
+FLOW_EXIT_AFTER_KEY = 'Exit After Task'
 STAMINA_POLICY_FOLLOW = '跟随全局'
 STAMINA_STEP_POLICY_FOLLOW = '跟随工作流'
 STAMINA_POLICY_ON = '开启'
@@ -221,8 +222,8 @@ ENTRIES = [
          REDEEM_CLAIM_MAIL_KEY: True},
         {'任务': '选择要执行的已有任务；不同任务会展开对应的配置选项。',
          ROUTINE_PLAN_KEY: '仅对「日常一条龙」有效；留空使用该任务当前设定的计划。',
-         FLOW_WAIT_STAMINA_KEY: '覆盖该工作流及全局「等待体力恢复」设置；默认「跟随工作流」。',
-         FLOW_BACKUP_CRYSTAL_KEY: '覆盖该工作流及全局「自动使用备用结晶」设置（需同时开启等待体力恢复才会生效）；默认「跟随工作流」。',
+         FLOW_WAIT_STAMINA_KEY: '当自定义任务流和计划任务未指定时，为当前步骤设置等待体力恢复策略（优先级：计划任务 > 自定义任务流 > 本步骤 > 日常一条龙）。',
+         FLOW_BACKUP_CRYSTAL_KEY: '当自定义任务流和计划任务未指定时，为当前步骤设置备用结晶策略（需同时开启等待体力恢复；优先级：计划任务 > 自定义任务流 > 本步骤 > 日常一条龙）。',
          USE_ECHO_BOX_KEY: '仅在「累计消耗180点结晶波片」任务已完成且活跃度仍不足 100 时，用一个声骸箱补齐活跃度后重新尝试领取。',
          NIGHTMARE_MODE_KEY: '全部刷取所有可用巢穴；仅补日常声骸则拿到 1 个声骸即停。',
          NIGHTMARE_TARGETS_KEY: '梦魇拔除 / 残象探寻；可多选，至少保留一项。',
@@ -581,14 +582,15 @@ def normalize_flows(flows):
     return normalized or {DEFAULT_FLOW_NAME: default_items()}
 
 
-def default_flow_settings():
+def default_flow_settings(fallback_exit_after=False):
     return {
         FLOW_WAIT_STAMINA_KEY: STAMINA_POLICY_FOLLOW,
         FLOW_BACKUP_CRYSTAL_KEY: STAMINA_POLICY_FOLLOW,
+        FLOW_EXIT_AFTER_KEY: bool(fallback_exit_after),
     }
 
 
-def normalize_flow_settings(raw, flow_names=None):
+def normalize_flow_settings(raw, flow_names=None, fallback_exit_after=False):
     allowed_names = {str(n).strip() for n in flow_names if isinstance(n, str) and n.strip()} if flow_names is not None else None
     result = {}
     if isinstance(raw, dict):
@@ -598,21 +600,25 @@ def normalize_flow_settings(raw, flow_names=None):
             key = name.strip()
             if allowed_names is not None and key not in allowed_names:
                 continue
-            item = default_flow_settings()
+            item = default_flow_settings(fallback_exit_after=fallback_exit_after)
             if isinstance(cfg, dict):
                 for field_key in (FLOW_WAIT_STAMINA_KEY, FLOW_BACKUP_CRYSTAL_KEY):
                     val = cfg.get(field_key)
                     if val in FLOW_STAMINA_POLICY_OPTIONS:
                         item[field_key] = val
+                if FLOW_EXIT_AFTER_KEY in cfg:
+                    item[FLOW_EXIT_AFTER_KEY] = bool(cfg.get(FLOW_EXIT_AFTER_KEY))
             result[key] = item
     if allowed_names is not None:
         for key in allowed_names:
-            result.setdefault(key, default_flow_settings())
+            result.setdefault(key, default_flow_settings(fallback_exit_after=fallback_exit_after))
     return result
 
 
 def resolve_routine_stamina_overrides(step_params=None, flow_settings=None, schedule_overrides=None):
-    """Resolve effective boolean overrides with precedence: schedule > step > flow > global (omit)."""
+    """Resolve effective boolean overrides with precedence:
+    计划任务 > 自定义任务流 > 当前步骤 > 日常一条龙对应计划 / 具体任务 (omit).
+    """
     step = step_params if isinstance(step_params, dict) else {}
     flow = flow_settings if isinstance(flow_settings, dict) else {}
     sched = schedule_overrides if isinstance(schedule_overrides, dict) else {}
@@ -621,13 +627,13 @@ def resolve_routine_stamina_overrides(step_params=None, flow_settings=None, sche
         if key in sched and sched[key] is not None:
             overrides[key] = bool(sched[key])
             continue
-        step_val = step.get(key)
-        if step_val in (STAMINA_POLICY_ON, STAMINA_POLICY_OFF):
-            overrides[key] = (step_val == STAMINA_POLICY_ON)
-            continue
         flow_val = flow.get(key)
         if flow_val in (STAMINA_POLICY_ON, STAMINA_POLICY_OFF):
             overrides[key] = (flow_val == STAMINA_POLICY_ON)
+            continue
+        step_val = step.get(key)
+        if step_val in (STAMINA_POLICY_ON, STAMINA_POLICY_OFF):
+            overrides[key] = (step_val == STAMINA_POLICY_ON)
     return overrides
 
 
@@ -638,19 +644,19 @@ class FlowStepStore:
         self.path = Path(folder) / 'CustomFlows.json'
         self.settings_path = Path(folder) / 'CustomFlowSettings.json'
 
-    def load_settings(self, flow_names=None):
+    def load_settings(self, flow_names=None, fallback_exit_after=False):
         if not self.settings_path.exists():
-            return normalize_flow_settings({}, flow_names=flow_names)
+            return normalize_flow_settings({}, flow_names=flow_names, fallback_exit_after=fallback_exit_after)
         try:
             with self.settings_path.open(encoding='utf-8') as stream:
                 raw = json.load(stream)
         except (OSError, ValueError):
-            return normalize_flow_settings({}, flow_names=flow_names)
-        return normalize_flow_settings(raw, flow_names=flow_names)
+            return normalize_flow_settings({}, flow_names=flow_names, fallback_exit_after=fallback_exit_after)
+        return normalize_flow_settings(raw, flow_names=flow_names, fallback_exit_after=fallback_exit_after)
 
-    def settings_for(self, flow_name):
-        settings = self.load_settings()
-        return settings.get(flow_name, default_flow_settings())
+    def settings_for(self, flow_name, fallback_exit_after=False):
+        settings = self.load_settings(fallback_exit_after=fallback_exit_after)
+        return settings.get(flow_name, default_flow_settings(fallback_exit_after=fallback_exit_after))
 
     def save_settings(self, settings, flow_names=None):
         normalized = normalize_flow_settings(settings, flow_names=flow_names)

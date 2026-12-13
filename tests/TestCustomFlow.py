@@ -13,13 +13,13 @@ from unittest.mock import patch
 
 from src.task.routine.FlowSteps import (
     ACCOUNT_SOURCE_MANUAL, ACCOUNT_SOURCE_SELECT, DEFAULT_FLOW_NAME, ENTRIES,
-    ENTRIES_BY_ID, FLOW_BACKUP_CRYSTAL_KEY, FLOW_SELECTOR, FLOW_WAIT_STAMINA_KEY,
-    ROUTINE_PLAN_KEY, ROUTINE_TASK_NAME, SERVER_CN, SERVER_FOLLOW, SERVER_GLOBAL,
-    STAMINA_POLICY_FOLLOW, STAMINA_POLICY_OFF, STAMINA_POLICY_ON,
-    STAMINA_STEP_POLICY_FOLLOW, FlowStepStore, default_flow_settings,
-    default_items, describe_params, entry_config_type, new_item, normalize_items,
-    normalize_flows, resolve_flow_account, resolve_routine_stamina_overrides,
-    task_reference,
+    ENTRIES_BY_ID, FLOW_BACKUP_CRYSTAL_KEY, FLOW_EXIT_AFTER_KEY, FLOW_SELECTOR,
+    FLOW_WAIT_STAMINA_KEY, ROUTINE_PLAN_KEY, ROUTINE_TASK_NAME, SERVER_CN,
+    SERVER_FOLLOW, SERVER_GLOBAL, STAMINA_POLICY_FOLLOW, STAMINA_POLICY_OFF,
+    STAMINA_POLICY_ON, STAMINA_STEP_POLICY_FOLLOW, FlowStepStore,
+    default_flow_settings, default_items, describe_params, entry_config_type,
+    new_item, normalize_items, normalize_flows, resolve_flow_account,
+    resolve_routine_stamina_overrides, task_reference,
 )
 
 
@@ -723,13 +723,13 @@ class TestFlowAndStepStaminaPolicy(unittest.TestCase):
             ),
             {FLOW_WAIT_STAMINA_KEY: True, FLOW_BACKUP_CRYSTAL_KEY: False},
         )
-        # 3. 步骤显式设置优先级高于工作流
+        # 3. 自定义任务流显式设置优先级高于工作流内具体步骤
         self.assertEqual(
             resolve_routine_stamina_overrides(
                 {FLOW_WAIT_STAMINA_KEY: STAMINA_POLICY_OFF, FLOW_BACKUP_CRYSTAL_KEY: STAMINA_STEP_POLICY_FOLLOW},
                 {FLOW_WAIT_STAMINA_KEY: STAMINA_POLICY_ON, FLOW_BACKUP_CRYSTAL_KEY: STAMINA_POLICY_ON},
             ),
-            {FLOW_WAIT_STAMINA_KEY: False, FLOW_BACKUP_CRYSTAL_KEY: True},
+            {FLOW_WAIT_STAMINA_KEY: True, FLOW_BACKUP_CRYSTAL_KEY: True},
         )
         # 4. 混合：工作流跟随全局，单步单独覆写
         self.assertEqual(
@@ -760,7 +760,11 @@ class TestFlowAndStepStaminaPolicy(unittest.TestCase):
             self.assertEqual(
                 saved,
                 {
-                    '流程A': {FLOW_WAIT_STAMINA_KEY: STAMINA_POLICY_OFF, FLOW_BACKUP_CRYSTAL_KEY: STAMINA_POLICY_FOLLOW},
+                    '流程A': {
+                        FLOW_WAIT_STAMINA_KEY: STAMINA_POLICY_OFF,
+                        FLOW_BACKUP_CRYSTAL_KEY: STAMINA_POLICY_FOLLOW,
+                        FLOW_EXIT_AFTER_KEY: False,
+                    },
                     '流程B': default_flow_settings(),
                 },
             )
@@ -826,6 +830,7 @@ class TestFlowAndStepStaminaPolicy(unittest.TestCase):
             runner.set_flow_detail = Mock()
             runner.log_info = Mock()
             runner.info_set = Mock()
+            runner.info = {}
             runner.ensure_main = Mock()
             runner.tr = lambda msg, **kw: msg
 
@@ -837,7 +842,7 @@ class TestFlowAndStepStaminaPolicy(unittest.TestCase):
                     FLOW_BACKUP_CRYSTAL_KEY: STAMINA_POLICY_OFF,
                 })
 
-            self.assertEqual(observed, {'plan': '默认', 'wait': True, 'backup': False})
+            self.assertEqual(observed, {'plan': '默认', 'wait': True, 'backup': True})
             # 执行完毕后必须恢复 RoutineTask 全局配置
             self.assertFalse(routine.config[FLOW_WAIT_STAMINA_KEY])
             self.assertFalse(routine.config[FLOW_BACKUP_CRYSTAL_KEY])
@@ -912,6 +917,7 @@ class TestFlowAndStepStaminaPolicy(unittest.TestCase):
             runner.set_flow_detail = Mock()
             runner.log_info = Mock()
             runner.info_set = Mock()
+            runner.info = {}
             runner.ensure_main = Mock()
             runner.tr = lambda msg, **kw: msg
 
@@ -953,18 +959,153 @@ class TestFlowAndStepStaminaPolicy(unittest.TestCase):
             self.assertFalse(dlg.delete_step_button.isEnabled())
 
             dlg._form.config[FLOW_WAIT_STAMINA_KEY] = STAMINA_POLICY_ON
-            dlg._form.config['Exit After Task'] = True
+            dlg._form.config[FLOW_EXIT_AFTER_KEY] = True
             self.assertTrue(dlg.validate())
             saved = FlowStepStore(folder).settings_for(DEFAULT_FLOW_NAME)
             self.assertEqual(saved[FLOW_WAIT_STAMINA_KEY], STAMINA_POLICY_ON)
-            self.assertTrue(task.config['Exit After Task'])
+            self.assertTrue(saved[FLOW_EXIT_AFTER_KEY])
+            # 整体设置按任务流隔离保存，不再写入共享 task.config
+            self.assertFalse(task.config[FLOW_EXIT_AFTER_KEY])
 
             dlg._reset_step()
             self.assertEqual(
                 dlg.flow_settings[DEFAULT_FLOW_NAME],
                 default_flow_settings(),
             )
-            self.assertFalse(dlg._exit_after_value)
+            self.assertFalse(dlg.flow_settings[DEFAULT_FLOW_NAME][FLOW_EXIT_AFTER_KEY])
+
+    def test_custom_flow_dialog_isolates_exit_after_per_flow_and_runtime_honors_it(self):
+        from types import SimpleNamespace
+        from unittest.mock import Mock
+        from PySide6.QtWidgets import QApplication, QWidget
+        from src.gui.CustomFlowDialog import CustomFlowDialog
+        from src.task.CustomFlowTask import CustomFlowTask
+
+        QApplication.instance() or QApplication([])
+        parent = QWidget()
+        with tempfile.TemporaryDirectory() as folder:
+            store = FlowStepStore(folder)
+            store.save({'流程A': default_items(), '流程B': default_items()})
+            task = SimpleNamespace(
+                executor=SimpleNamespace(config_folder=folder),
+                config={FLOW_SELECTOR: '流程A', FLOW_EXIT_AFTER_KEY: False},
+                default_config={FLOW_SELECTOR: DEFAULT_FLOW_NAME, FLOW_EXIT_AFTER_KEY: False},
+                config_description={FLOW_EXIT_AFTER_KEY: 'exit'},
+                config_type={FLOW_SELECTOR: {'type': 'drop_down', 'options': ['流程A', '流程B']}},
+                tr=lambda s: s,
+                config_type_for=lambda step_id: {},
+            )
+            dlg = CustomFlowDialog(parent, task)
+            dlg._select_global_settings()
+            dlg._form.config[FLOW_EXIT_AFTER_KEY] = True
+
+            dlg.flow_combo.setCurrentText('流程B')
+            dlg._flow_changed('流程B')
+            self.assertFalse(dlg._form.config[FLOW_EXIT_AFTER_KEY])
+            self.assertTrue(dlg.validate())
+
+            reloaded = FlowStepStore(folder)
+            self.assertTrue(reloaded.settings_for('流程A')[FLOW_EXIT_AFTER_KEY])
+            self.assertFalse(reloaded.settings_for('流程B')[FLOW_EXIT_AFTER_KEY])
+
+            # 运行流程B 不退出，运行流程A 才退出；且 CLI -e (exit_after_task=True) 仍优先
+            runner = CustomFlowTask.__new__(CustomFlowTask)
+            runner._executor = SimpleNamespace(config_folder=folder)
+            runner.config = {FLOW_SELECTOR: '流程B', FLOW_EXIT_AFTER_KEY: False}
+            runner.default_config = {FLOW_SELECTOR: DEFAULT_FLOW_NAME, FLOW_EXIT_AFTER_KEY: False}
+            runner.exit_after_task = False
+            runner.log_info = Mock()
+            runner.info_set = Mock()
+            runner.tr = lambda s: s
+            with patch('src.task.CustomFlowTask.WWOneTimeTask.run'), \
+                 patch('src.schedule_runtime.scheduled_plan_for', return_value=None), \
+                 patch.object(CustomFlowTask, '_run_step_with_restart_retry'):
+                runner.run()
+                self.assertFalse(runner.exit_after_task)
+
+                runner.config[FLOW_SELECTOR] = '流程A'
+                runner.exit_after_task = False
+                runner.run()
+                self.assertTrue(runner.exit_after_task)
+
+                runner.config[FLOW_SELECTOR] = '流程B'
+                runner.exit_after_task = True
+                runner.run()
+                self.assertTrue(runner.exit_after_task)
+
+    def test_four_level_stamina_priority_end_to_end(self):
+        """验证优先级: 计划任务 > 自定义任务流 > 日常一条龙 > 对应具体任务流。"""
+        from types import SimpleNamespace
+        from unittest.mock import Mock
+        from src.task.CustomFlowTask import CustomFlowTask
+        from src.task.RoutineTask import RoutineTask
+        from src.task.routine.RoutinePlans import RoutinePlanStore, default_items as default_plan_items
+
+        with tempfile.TemporaryDirectory() as folder:
+            RoutinePlanStore(folder).save({'默认': default_plan_items()})
+            RoutinePlanStore(folder).save_settings({
+                '默认': {
+                    FLOW_WAIT_STAMINA_KEY: False,
+                    FLOW_BACKUP_CRYSTAL_KEY: True,
+                }
+            }, plan_names=['默认'])
+
+            routine = RoutineTask.__new__(RoutineTask)
+            routine._executor = SimpleNamespace(config_folder=folder)
+            routine.config = {
+                'Routine Plan': '默认',
+                FLOW_WAIT_STAMINA_KEY: False,
+                FLOW_BACKUP_CRYSTAL_KEY: False,
+            }
+            routine.default_config = dict(routine.config)
+
+            tacet = SimpleNamespace(
+                _routine_wait_stamina=False,
+                _routine_use_backup_crystal=False,
+                _routine_stamina_gap=10,
+                _routine_stamina_single_run=False,
+                _routine_backup_crystal_max=5,
+                config={},
+                default_config={},
+                ensure_main=Mock(),
+                wait_in_team_and_world=Mock(),
+            )
+            observed_tacet = {}
+
+            def fake_farm_tacet(max_runs=0):
+                observed_tacet['wait'] = tacet._routine_wait_stamina
+                observed_tacet['backup'] = tacet._routine_use_backup_crystal
+
+            tacet.farm_tacet = Mock(side_effect=fake_farm_tacet)
+
+            runner = CustomFlowTask.__new__(CustomFlowTask)
+            runner._executor = SimpleNamespace(
+                config_folder=folder,
+                get_task_by_class=lambda cls: routine if cls is RoutineTask else tacet,
+                get_all_tasks=lambda: [routine, tacet],
+            )
+            runner._flow_account_key = None
+            runner._active_flow_settings = {
+                FLOW_WAIT_STAMINA_KEY: STAMINA_POLICY_ON,
+                FLOW_BACKUP_CRYSTAL_KEY: STAMINA_POLICY_FOLLOW,
+            }
+            runner.set_flow_detail = Mock()
+            runner.log_info = Mock()
+            runner.info_set = Mock()
+            runner.info = {}
+            runner.ensure_main = Mock()
+            runner.tr = lambda msg, **kw: msg
+
+            # 无计划任务覆盖时：wait 取自定义任务流(ON -> True)，backup 跟随日常一条龙对应计划(True)
+            with patch('src.schedule_runtime.scheduled_stamina_overrides', return_value={}):
+                CustomFlowTask._run_step(runner, 'run_task', {'任务': '无音清剿', '刷取次数': 0})
+            self.assertEqual(observed_tacet, {'wait': True, 'backup': True})
+
+            # 有计划任务覆盖时：计划任务(False, False) 压倒自定义任务流和日常一条龙
+            with patch('src.schedule_runtime.scheduled_stamina_overrides',
+                       return_value={FLOW_WAIT_STAMINA_KEY: False, FLOW_BACKUP_CRYSTAL_KEY: False}):
+                CustomFlowTask._run_step(runner, 'run_task', {'任务': '无音清剿', '刷取次数': 0})
+            self.assertEqual(observed_tacet, {'wait': False, 'backup': False})
 
 
 if __name__ == '__main__':

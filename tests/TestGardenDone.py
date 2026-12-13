@@ -285,6 +285,19 @@ class TestGardenMaxSpeed(unittest.TestCase):
         self.assertTrue(stub._ensure_garden_max_speed())
         stub.click.assert_called_once_with(1280 / 1920, 62 / 1080, after_sleep=0.4)
 
+    def test_choose_first_blessing_clicks_blessing_slot_and_confirm(self):
+        stub = GardenTask.__new__(GardenTask)
+        stub.click = MagicMock()
+        stub._choose_first_blessing()
+        self.assertEqual(
+            stub.click.call_args_list,
+            [
+                unittest.mock.call(965 / 1920, 860 / 1080, after_sleep=2),
+                unittest.mock.call(700 / 1920, 666 / 1080, after_sleep=2),
+                unittest.mock.call(1600 / 1920, 900 / 1080, after_sleep=2),
+            ],
+        )
+
 
 if __name__ == '__main__':
     unittest.main()

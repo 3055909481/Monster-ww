@@ -302,6 +302,10 @@ class GardenTask(WWOneTimeTask, BaseWWTask):
         """At Garden Entrance, choose first blessing"""
         # click blessing botton
         self.click(965 / 1920, 860 / 1080, after_sleep=2)
+        # choose blessing1(Add-on)
+        self.click(700 / 1920, 666 / 1080, after_sleep=2)
+        # confirm
+        self.click(1600 / 1920, 900 / 1080, after_sleep=2)
 
     def _ensure_garden_max_speed(self):
         """确保游园棋盘已切换到 MAX 倍速；若已为 MAX 则不点击，最多尝试 3 次防死循环。"""
@@ -326,10 +330,6 @@ class GardenTask(WWOneTimeTask, BaseWWTask):
         self._max_speed_failed = True
         logger.warning(f'Garden MAX speed button not confirmed after {self.MAX_SPEED_CLICK_ATTEMPTS} clicks; skipping further speed clicks this run')
         return False
-        # choose blessing1(Add-on)
-        self.click(700 / 1920, 666 / 1080, after_sleep=2)
-        # confirm
-        self.click(1600 / 1920, 900 / 1080, after_sleep=2)
 
 
 if __name__ == "__main__":

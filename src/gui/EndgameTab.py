@@ -35,6 +35,7 @@ from PySide6.QtWidgets import (
 
 from Mon import Logger, og
 from Mon.ui.qt.kit.buttons import Button
+from Mon.ui.qt.kit.dialogs import Dialog
 from Mon.ui.qt.kit.feedback import show_toast
 from Mon.ui.qt.kit.icons import icon
 from Mon.ui.qt.kit.inputs import ComboBox, NumberBox
@@ -1088,15 +1089,20 @@ def _pick_qss():
                            accent=accent.name(), soft=rgba(accent, 0.16), strong=rgba(accent, 0.30))
 
 
-class _KuroImportDialog(QDialog):
+class _KuroImportDialog(Dialog):
     """库街区配置、每日自动签到与角色导入弹窗（仅国服官服）。"""
 
     _done = Signal(str, object, object)
 
     def __init__(self, current_book, account=DEFAULT_ACCOUNT, parent=None):
-        super().__init__(parent)
-        self.setWindowTitle('库街区配置、导入与签到')
-        self.setMinimumWidth(480)
+        super().__init__(
+            parent,
+            '库街区配置、导入与签到',
+            message='仅支持鸣潮国服官服。网页端 Token 与 App 端 Token 独立保存并同步至体力看板：App 端可导入完整共鸣链，失效时自动回退网页端；签到优先使用网页端（不顶手机 App）。',
+            ok_text='导入角色与命座',
+            cancel_text='关闭',
+            width=540,
+        )
         self._current_book = current_book
         self._account = account
         self.result_book = None
@@ -1131,74 +1137,63 @@ class _KuroImportDialog(QDialog):
             except Exception:
                 pass
 
-        layout = QVBoxLayout(self)
-        layout.setSpacing(10)
-        layout.addWidget(Label(
-            '仅支持鸣潮国服官服。网页端 Token 与 App 端 Token 独立保存并同步至体力看板：App 端可导入完整共鸣链，失效时自动回退网页端；签到优先使用网页端（不顶手机 App）。',
-            role='caption', word_wrap=True,
-        ))
-
-        layout.addWidget(QLabel('网页端 Token（推荐，不顶手机 App，用于看板/签到/兜底）'))
+        self.body.addWidget(Label('网页端 Token（推荐，不顶手机 App，用于看板/签到/兜底）', role='secondary', parent=self.panel))
         token_row = QHBoxLayout()
-        self.token_edit = QLineEdit()
+        self.token_edit = QLineEdit(self.panel)
         self.token_edit.setEchoMode(QLineEdit.EchoMode.Password)
         self.token_edit.setPlaceholderText('粘贴网页端库街区 token（或下方一键获取）')
         self.token_edit.setText(prefill_token)
         token_row.addWidget(self.token_edit, 1)
-        self.show_token_check = QCheckBox('显示')
+        self.show_token_check = QCheckBox('显示', self.panel)
         self.show_token_check.toggled.connect(self._toggle_echo)
         token_row.addWidget(self.show_token_check)
-        layout.addLayout(token_row)
+        self.body.addLayout(token_row)
 
-        layout.addWidget(QLabel('App 端 Token（可选，用于同步共鸣链，失效时自动回退网页端）'))
-        self.app_token_edit = QLineEdit()
+        self.body.addWidget(Label('App 端 Token（可选，用于同步共鸣链，失效时自动回退网页端）', role='secondary', parent=self.panel))
+        self.app_token_edit = QLineEdit(self.panel)
         self.app_token_edit.setEchoMode(QLineEdit.EchoMode.Password)
         self.app_token_edit.setPlaceholderText('可选：App 端库街区 token（仅需要自动同步共鸣链时填写）')
         self.app_token_edit.setText(prefill_app_token)
-        layout.addWidget(self.app_token_edit)
+        self.body.addWidget(self.app_token_edit)
 
         acquire_row = QHBoxLayout()
-        self.web_login_btn = Button('网页登录获取', icon='bolt')
+        self.web_login_btn = Button('网页登录获取', icon='bolt', parent=self.panel)
         self.web_login_btn.clicked.connect(lambda *_: self._acquire_token('web'))
         acquire_row.addWidget(self.web_login_btn)
-        self.sms_login_btn = Button('短信验证码获取')
+        self.sms_login_btn = Button('短信验证码获取', parent=self.panel)
         self.sms_login_btn.clicked.connect(lambda *_: self._acquire_token('sms'))
         acquire_row.addWidget(self.sms_login_btn)
         acquire_row.addStretch(1)
-        layout.addLayout(acquire_row)
+        self.body.addLayout(acquire_row)
 
-        layout.addWidget(QLabel('游戏 UID（可选）'))
-        self.uid_edit = QLineEdit()
+        self.body.addWidget(Label('游戏 UID（可选）', role='secondary', parent=self.panel))
+        self.uid_edit = QLineEdit(self.panel)
         self.uid_edit.setPlaceholderText('留空则自动获取该库街区账号绑定的首个鸣潮角色')
         self.uid_edit.setText(prefill_uid)
-        layout.addWidget(self.uid_edit)
+        self.body.addWidget(self.uid_edit)
 
-        self.auto_checkin_check = QCheckBox('启用每日自动签到（领取库街区奖励）')
+        self.auto_checkin_check = QCheckBox('启用每日自动签到（领取库街区奖励）', self.panel)
         self.auto_checkin_check.setChecked(bool(saved.get('auto_checkin', True)))
-        layout.addWidget(self.auto_checkin_check)
+        self.body.addWidget(self.auto_checkin_check)
 
-        self.replace_check = QCheckBox('导入角色时覆盖“是否使用”（未拥有的取消勾选）')
+        self.replace_check = QCheckBox('导入角色时覆盖“是否使用”（未拥有的取消勾选）', self.panel)
         self.replace_check.setChecked(True)
-        layout.addWidget(self.replace_check)
+        self.body.addWidget(self.replace_check)
 
-        self.status_label = Label('', role='caption', word_wrap=True)
-        layout.addWidget(self.status_label)
+        self.status_label = Label('', role='caption', parent=self.panel, word_wrap=True)
+        self.body.addWidget(self.status_label)
 
-        buttons = QHBoxLayout()
-        self.save_btn = Button('保存配置')
-        self.save_btn.clicked.connect(self._save_config)
-        buttons.addWidget(self.save_btn)
-        self.checkin_btn = Button('立即签到', icon='check')
-        self.checkin_btn.clicked.connect(self._start_checkin)
-        buttons.addWidget(self.checkin_btn)
-        buttons.addStretch(1)
-        self.cancel_btn = Button('关闭')
-        self.cancel_btn.clicked.connect(self.reject)
-        buttons.addWidget(self.cancel_btn)
-        self.import_btn = Button('导入角色与命座', icon='download', variant='primary')
-        self.import_btn.clicked.connect(self._start_import)
-        buttons.addWidget(self.import_btn)
-        layout.addLayout(buttons)
+        self.save_btn = Button('保存配置', parent=self.panel)
+        self.save_btn.clicked.connect(lambda *_: self._save_config())
+        self._buttons.insertWidget(0, self.save_btn)
+        self.checkin_btn = Button('立即签到', icon='check', parent=self.panel)
+        self.checkin_btn.clicked.connect(lambda *_: self._start_checkin())
+        self._buttons.insertWidget(1, self.checkin_btn)
+        self.cancel_btn = self.cancel_button
+        self.import_btn = self.ok_button
+
+    def accept(self):
+        self._start_import()
 
     def _toggle_echo(self, checked):
         echo = QLineEdit.EchoMode.Normal if checked else QLineEdit.EchoMode.Password
@@ -1303,7 +1298,7 @@ class _KuroImportDialog(QDialog):
             self.status_label.setText(payload.summary if payload else '未执行签到')
             return
         self.result_book, self.result_summary = payload
-        self.accept()
+        super().accept()
 
 
 class EndgameTab(CustomTab):

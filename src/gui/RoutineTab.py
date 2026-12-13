@@ -21,7 +21,8 @@ from Mon.ui.qt.widget.CustomTab import CustomTab
 from src.gui.task_control import stop_task
 from src.task.RoutineTask import RoutineTask
 from src.task.routine.RoutinePlans import (
-    DEFAULT_PLAN_NAME, ENTRIES_BY_ID, PLAN_SELECTOR, RoutinePlanStore,
+    DEFAULT_PLAN_NAME, ENTRIES_BY_ID, PLAN_EXIT_AFTER_KEY, PLAN_SELECTOR,
+    PLAN_USE_BACKUP_CRYSTAL_KEY, PLAN_WAIT_STAMINA_KEY, RoutinePlanStore,
     describe_params, stamina_text,
 )
 
@@ -217,7 +218,15 @@ class RoutineTab(CustomTab):
         self.plan_combo.setCurrentText(plan_name)
         self.plan_combo.currentTextChanged.connect(self._plan_changed)
         plan_row.addWidget(self.plan_combo, 0)
-        summary = Label(f'{len(items)} 个步骤 · 启用 {enabled_count}', 'caption', card)
+        plan_cfg = store.settings_for(plan_name, fallback=self.task.config)
+        summary_parts = [f'{len(items)} 个步骤', f'启用 {enabled_count}']
+        if plan_cfg.get(PLAN_WAIT_STAMINA_KEY):
+            summary_parts.append('等待体力 开启')
+        if plan_cfg.get(PLAN_USE_BACKUP_CRYSTAL_KEY):
+            summary_parts.append('备用结晶 开启')
+        if plan_cfg.get(PLAN_EXIT_AFTER_KEY):
+            summary_parts.append('完成后退出')
+        summary = Label(' · '.join(summary_parts), 'caption', card)
         plan_row.addWidget(summary, 0)
         plan_row.addStretch(1)
         layout.addLayout(plan_row)

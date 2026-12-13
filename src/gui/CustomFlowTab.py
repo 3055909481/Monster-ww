@@ -20,8 +20,9 @@ from Mon.ui.qt.widget.CustomTab import CustomTab
 from src.gui.task_control import stop_task
 from src.task.CustomFlowTask import CustomFlowTask
 from src.task.routine.FlowSteps import (
-    DEFAULT_FLOW_NAME, ENTRIES_BY_ID, FLOW_BACKUP_CRYSTAL_KEY, FLOW_SELECTOR,
-    FLOW_WAIT_STAMINA_KEY, FlowStepStore, STAMINA_POLICY_FOLLOW, describe_params,
+    DEFAULT_FLOW_NAME, ENTRIES_BY_ID, FLOW_BACKUP_CRYSTAL_KEY,
+    FLOW_EXIT_AFTER_KEY, FLOW_SELECTOR, FLOW_WAIT_STAMINA_KEY, FlowStepStore,
+    STAMINA_POLICY_FOLLOW, describe_params,
 )
 
 
@@ -197,12 +198,17 @@ class CustomFlowTab(CustomTab):
         self.flow_combo.setCurrentText(flow_name)
         self.flow_combo.currentTextChanged.connect(self._flow_changed)
         flow_row.addWidget(self.flow_combo, 0)
-        flow_cfg = store.settings_for(flow_name)
+        flow_cfg = store.settings_for(
+            flow_name,
+            fallback_exit_after=bool(self.task.config.get(FLOW_EXIT_AFTER_KEY, False)),
+        )
         summary_parts = [f'{len(items)} 个步骤', f'启用 {enabled_count}']
         if flow_cfg.get(FLOW_WAIT_STAMINA_KEY, STAMINA_POLICY_FOLLOW) != STAMINA_POLICY_FOLLOW:
             summary_parts.append(f'等待体力 {flow_cfg[FLOW_WAIT_STAMINA_KEY]}')
         if flow_cfg.get(FLOW_BACKUP_CRYSTAL_KEY, STAMINA_POLICY_FOLLOW) != STAMINA_POLICY_FOLLOW:
             summary_parts.append(f'备用结晶 {flow_cfg[FLOW_BACKUP_CRYSTAL_KEY]}')
+        if flow_cfg.get(FLOW_EXIT_AFTER_KEY):
+            summary_parts.append('完成后退出')
         summary = Label(' · '.join(summary_parts), 'caption', card)
         flow_row.addWidget(summary, 0)
         flow_row.addStretch(1)

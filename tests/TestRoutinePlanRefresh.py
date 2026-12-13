@@ -233,14 +233,19 @@ class TestRoutineGlobalSettingsAndSchedule(unittest.TestCase):
             dlg._form.config[STAMINA_GAP_KEY] = 15
             dlg._form.config['Exit After Task'] = True
             self.assertTrue(dlg.validate())
-            self.assertTrue(task.config[WAIT_STAMINA_KEY])
-            self.assertTrue(task.config[USE_BACKUP_CRYSTAL_KEY])
-            self.assertEqual(task.config[STAMINA_GAP_KEY], 15)
-            self.assertTrue(task.config['Exit After Task'])
+            from src.task.routine.RoutinePlans import (
+                PLAN_EXIT_AFTER_KEY, RoutinePlanStore, default_plan_settings,
+            )
+            saved = RoutinePlanStore(folder).settings_for('默认')
+            self.assertTrue(saved[WAIT_STAMINA_KEY])
+            self.assertTrue(saved[USE_BACKUP_CRYSTAL_KEY])
+            self.assertEqual(saved[STAMINA_GAP_KEY], 15)
+            self.assertTrue(saved[PLAN_EXIT_AFTER_KEY])
+            # 整体设置按计划隔离保存，不再写入共享 task.config（Exit After Task 置 False 防跨计划泄漏）
+            self.assertFalse(task.config['Exit After Task'])
 
             dlg._reset_step()
-            self.assertFalse(dlg._global_values[WAIT_STAMINA_KEY])
-            self.assertEqual(dlg._global_values[STAMINA_GAP_KEY], 10)
+            self.assertEqual(dlg.plan_settings['默认'], default_plan_settings())
 
     def test_routine_task_run_applies_schedule_stamina_overrides_and_restores(self):
         import tempfile
@@ -282,6 +287,91 @@ class TestRoutineGlobalSettingsAndSchedule(unittest.TestCase):
             self.assertEqual(observed, {'wait': True, 'backup': True})
             self.assertFalse(task.config[WAIT_STAMINA_KEY])
             self.assertFalse(task.config[USE_BACKUP_CRYSTAL_KEY])
+
+    def test_routine_plan_settings_isolated_per_plan_and_protected(self):
+        import tempfile
+        from types import SimpleNamespace
+        from unittest.mock import Mock
+        from PySide6.QtWidgets import QApplication, QWidget
+        from src.config_migration import PROTECTED_CONFIGS
+        from src.gui.RoutinePlanDialog import RoutinePlanDialog
+        from src.task.RoutineTask import (
+            BACKUP_CRYSTAL_MAX_KEY, RoutineTask, STAMINA_GAP_KEY,
+            USE_BACKUP_CRYSTAL_KEY, WAIT_STAMINA_KEY,
+        )
+        from src.task.routine.RoutinePlans import (
+            PLAN_EXIT_AFTER_KEY, RoutinePlanStore, default_items,
+        )
+
+        self.assertIn('RoutinePlanSettings', PROTECTED_CONFIGS)
+        QApplication.instance() or QApplication([])
+        parent = QWidget()
+        with tempfile.TemporaryDirectory() as folder:
+            store = RoutinePlanStore(folder)
+            store.save({'默认': default_items(), '计划A': default_items(), '计划B': default_items()})
+            defaults = {
+                'Routine Plan': '计划A',
+                WAIT_STAMINA_KEY: False,
+                STAMINA_GAP_KEY: 10,
+                USE_BACKUP_CRYSTAL_KEY: False,
+                BACKUP_CRYSTAL_MAX_KEY: 5,
+                'Exit After Task': False,
+            }
+            task = SimpleNamespace(
+                executor=SimpleNamespace(config_folder=folder),
+                config=dict(defaults),
+                default_config=dict(defaults),
+                config_description={k: k for k in defaults},
+                config_type={'Routine Plan': {'type': 'drop_down', 'options': ['计划A', '计划B']}},
+                tr=lambda s: s,
+            )
+            dlg = RoutinePlanDialog(parent, task)
+            dlg._select_global_settings()
+            dlg._form.config[WAIT_STAMINA_KEY] = True
+            dlg._form.config[PLAN_EXIT_AFTER_KEY] = True
+
+            dlg.plan_combo.setCurrentText('计划B')
+            dlg._plan_changed('计划B')
+            self.assertFalse(dlg._form.config[WAIT_STAMINA_KEY])
+            self.assertFalse(dlg._form.config[PLAN_EXIT_AFTER_KEY])
+            dlg._form.config[STAMINA_GAP_KEY] = 25
+            self.assertTrue(dlg.validate())
+
+            reloaded = RoutinePlanStore(folder)
+            self.assertTrue(reloaded.settings_for('计划A')[WAIT_STAMINA_KEY])
+            self.assertTrue(reloaded.settings_for('计划A')[PLAN_EXIT_AFTER_KEY])
+            self.assertEqual(reloaded.settings_for('计划A')[STAMINA_GAP_KEY], 10)
+            self.assertFalse(reloaded.settings_for('计划B')[WAIT_STAMINA_KEY])
+            self.assertFalse(reloaded.settings_for('计划B')[PLAN_EXIT_AFTER_KEY])
+            self.assertEqual(reloaded.settings_for('计划B')[STAMINA_GAP_KEY], 25)
+
+            # 运行计划B 时不继承计划A 的 Exit After Task / 等待体力恢复
+            rt = RoutineTask.__new__(RoutineTask)
+            rt._executor = SimpleNamespace(config_folder=folder)
+            rt.config = dict(defaults)
+            rt.config['Routine Plan'] = '计划B'
+            rt.default_config = dict(defaults)
+            rt.exit_after_task = False
+            rt.info_set = Mock()
+            rt.log_info = Mock()
+            rt.tr = lambda s: s
+            rt.run_selected_plan = Mock()
+            from unittest.mock import patch
+            with patch('src.task.RoutineTask.WWOneTimeTask.run'), \
+                 patch('src.schedule_runtime.scheduled_plan_for', return_value=None), \
+                 patch('src.schedule_runtime.scheduled_account', return_value=None), \
+                 patch('src.schedule_runtime.scheduled_stamina_overrides', return_value={}):
+                rt.run()
+            self.assertFalse(rt.exit_after_task)
+
+            # 运行计划A 时启用计划A 自己的 Exit After Task
+            rt.config['Routine Plan'] = '计划A'
+            with patch('src.task.RoutineTask.WWOneTimeTask.run'), \
+                 patch('src.schedule_runtime.scheduled_plan_for', return_value=None), \
+                 patch('src.schedule_runtime.scheduled_account', return_value=None), \
+                 patch('src.schedule_runtime.scheduled_stamina_overrides', return_value={}):
+                rt.run()
+            self.assertTrue(rt.exit_after_task)
 
 
 if __name__ == '__main__':

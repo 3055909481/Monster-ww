@@ -103,7 +103,7 @@ def active_task_names():
 PROTECTED_CONFIGS = frozenset({
     'MultiAccountConfig', 'MultiAccountConfigTask',
     'CustomFlows', 'CustomFlowSettings', 'CustomFlowTask',
-    'RoutinePlans', 'RoutineTask',
+    'RoutinePlans', 'RoutinePlanSettings', 'RoutineTask',
     'Character Config', 'Basic Options', 'Game Hotkey',
     'Monthly Card Config',
 })

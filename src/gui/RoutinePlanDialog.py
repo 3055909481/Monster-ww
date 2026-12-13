@@ -28,8 +28,8 @@ from Mon.ui.qt.tasks.config_form import ConfigForm
 
 from src.task.routine.RoutinePlans import (
     DEFAULT_PLAN_NAME, ENTRIES, ENTRIES_BY_ID, PLAN_SELECTOR, PlanItemConfig,
-    RoutinePlanStore, default_items, describe_params, new_item, normalize_items,
-    stamina_text,
+    RoutinePlanStore, default_items, default_plan_settings, describe_params,
+    new_item, normalize_items, stamina_text,
 )
 
 ID_ROLE = Qt.UserRole
@@ -197,13 +197,15 @@ class RoutinePlanDialog(Dialog):
         self.task = task
         self.store = RoutinePlanStore(task.executor.config_folder if task.executor else 'configs')
         self.plans = self.store.load()
+        self.plan_settings = self.store.load_settings(
+            self.plans.keys(), fallback=self._task_fallback_settings()
+        )
         self.active_name = self.task.config.get(PLAN_SELECTOR, DEFAULT_PLAN_NAME)
         if self.active_name not in self.plans:
             self.active_name = DEFAULT_PLAN_NAME
         self._loading = True
         self._form = None
         self._showing_global = False
-        self._global_values = self._initial_global_values()
 
         root = QWidget(self.panel)
         layout = QHBoxLayout(root)
@@ -407,7 +409,7 @@ class RoutinePlanDialog(Dialog):
         types = {k: deepcopy(task_types[k]) for k in keys if k in task_types}
         return defaults, descs, types
 
-    def _initial_global_values(self):
+    def _task_fallback_settings(self):
         defaults, _, _ = self._global_spec()
         cfg = getattr(self.task, 'config', {}) or {}
         return {k: deepcopy(cfg.get(k, v)) for k, v in defaults.items()}
@@ -429,6 +431,10 @@ class RoutinePlanDialog(Dialog):
         self._render_global_settings()
         self._sync_buttons()
 
+    def _sync_plan_settings_ui(self):
+        if self._showing_global:
+            self._render_global_settings()
+
     def _render_global_settings(self):
         if self._form is not None:
             self.form_scroll.takeWidget()
@@ -437,29 +443,35 @@ class RoutinePlanDialog(Dialog):
             self._form = None
         self._clear_layout(self.info_layout)
         defaults, descs, types = self._global_spec()
+        current_plan_cfg = self.plan_settings.setdefault(self.active_name, default_plan_settings())
+        values = {k: deepcopy(current_plan_cfg.get(k, v)) for k, v in defaults.items()}
+        desc = self.task.tr(
+            '当前计划「{name}」的整体运行选项（仅对本计划生效；优先级低于计划任务与自定义任务流）。'
+        ).format(name=self.active_name)
         self.tabs.setEnabled(True)
         self.pages.setEnabled(True)
         self.step_title.setText(self.task.tr('整体设置'))
-        self.step_description.setText(self.task.tr('配置日常一条龙的整体运行选项（体力等待、备用结晶及退出行为）。'))
+        self.step_description.setText(desc)
         self.reset_button.setEnabled(True)
 
         def on_change(new_values):
-            self._global_values = deepcopy(new_values)
+            target = self.plan_settings.setdefault(self.active_name, default_plan_settings())
+            target.update(deepcopy(new_values))
 
-        config = PlanItemConfig(self._global_values, defaults, on_change)
+        config = PlanItemConfig(values, defaults, on_change)
         stub = _GlobalSettingsStub(defaults, descs, types)
         self._form = ConfigForm(stub, config, defaults, descs, types, self.form_scroll)
         self.form_scroll.setWidget(self._form)
 
         from types import SimpleNamespace
         pseudo = SimpleNamespace(
-            description=self.task.tr('配置日常一条龙的整体运行选项（体力等待、备用结晶及退出行为）。'),
+            description=desc,
             default_config=defaults,
             config_description=descs,
             config_type=types,
             stamina=0,
         )
-        self._fill_info(pseudo, self._global_values)
+        self._fill_info(pseudo, values)
         self._show_tab(self.tabs.current_key() or 'settings')
 
     def _load_steps(self):
@@ -607,8 +619,7 @@ class RoutinePlanDialog(Dialog):
 
     def _reset_step(self):
         if self._showing_global:
-            defaults, _, _ = self._global_spec()
-            self._global_values = deepcopy(defaults)
+            self.plan_settings[self.active_name] = default_plan_settings()
             self._render_global_settings()
             show_toast(self, self.task.tr('已恢复整体设置的默认值'), tone='success')
             return
@@ -720,6 +731,7 @@ class RoutinePlanDialog(Dialog):
         self.plans[self.active_name] = self._collect_steps()
         self.active_name = name
         self._load_steps()
+        self._sync_plan_settings_ui()
         self._loading = False
         self._sync_buttons()
 
@@ -741,6 +753,7 @@ class RoutinePlanDialog(Dialog):
             return
         self.plans[self.active_name] = self._collect_steps()
         self.plans[name] = default_items()
+        self.plan_settings[name] = default_plan_settings()
         self.plan_combo.blockSignals(True)
         self.plan_combo.addItem(name)
         self.plan_combo.setCurrentText(name)
@@ -748,6 +761,7 @@ class RoutinePlanDialog(Dialog):
         self._loading = True
         self.active_name = name
         self._load_steps()
+        self._sync_plan_settings_ui()
         self._loading = False
         self._sync_buttons()
         show_toast(self, self.task.tr('已新建计划：') + name, tone='success')
@@ -758,12 +772,14 @@ class RoutinePlanDialog(Dialog):
             return
         name = self.active_name
         self.plans.pop(name, None)
+        self.plan_settings.pop(name, None)
         self.plan_combo.blockSignals(True)
         self.plan_combo.removeItem(self.plan_combo.findText(name))
         self.plan_combo.blockSignals(False)
         self._loading = True
         self.active_name = self.plan_combo.currentText()
         self._load_steps()
+        self._sync_plan_settings_ui()
         self._loading = False
         self._sync_buttons()
         show_toast(self, self.task.tr('已删除计划：') + name, tone='success')
@@ -785,9 +801,9 @@ class RoutinePlanDialog(Dialog):
     def validate(self):
         self.plans[self.active_name] = self._collect_steps()
         self.store.save(self.plans)
-        for key, value in self._global_values.items():
-            if self.task.config.get(key) != value:
-                self.task.config[key] = value
+        self.store.save_settings(self.plan_settings, plan_names=self.plans.keys())
+        if self.task.config.get('Exit After Task'):
+            self.task.config['Exit After Task'] = False
         self.task.config[PLAN_SELECTOR] = self.active_name
         config_type = self.task.config_type.get(PLAN_SELECTOR)
         if isinstance(config_type, dict) and 'options' in config_type:

@@ -28,9 +28,10 @@ from Mon.ui.qt.tasks.config_form import ConfigForm
 
 from src.task.routine.FlowSteps import (
     DEFAULT_FLOW_NAME, ENTRIES, ENTRIES_BY_ID, FLOW_BACKUP_CRYSTAL_KEY,
-    FLOW_SELECTOR, FLOW_STAMINA_POLICY_OPTIONS, FLOW_WAIT_STAMINA_KEY,
-    FlowItemConfig, FlowStepStore, STAMINA_POLICY_FOLLOW, default_flow_settings,
-    default_items, describe_params, new_item, normalize_items, visible_param_keys,
+    FLOW_EXIT_AFTER_KEY, FLOW_SELECTOR, FLOW_STAMINA_POLICY_OPTIONS,
+    FLOW_WAIT_STAMINA_KEY, FlowItemConfig, FlowStepStore, STAMINA_POLICY_FOLLOW,
+    default_flow_settings, default_items, describe_params, new_item,
+    normalize_items, visible_param_keys,
 )
 
 ID_ROLE = Qt.UserRole
@@ -158,17 +159,19 @@ class CustomFlowDialog(Dialog):
                          ok_text=task.tr('保存并关闭'), cancel_text=task.tr('取消'), width=1080)
         self.task = task
         self.store = FlowStepStore(task.executor.config_folder if task.executor else 'configs')
+        task_defaults = getattr(self.task, 'default_config', {}) or {}
+        self._has_exit_after = FLOW_EXIT_AFTER_KEY in task_defaults
+        fallback_exit = bool((getattr(self.task, 'config', {}) or {}).get(FLOW_EXIT_AFTER_KEY, False))
         self.flows = self.store.load()
-        self.flow_settings = self.store.load_settings(self.flows.keys())
+        self.flow_settings = self.store.load_settings(
+            self.flows.keys(), fallback_exit_after=fallback_exit
+        )
         self.active_name = task.config.get(FLOW_SELECTOR, DEFAULT_FLOW_NAME)
         if self.active_name not in self.flows:
             self.active_name = DEFAULT_FLOW_NAME
         self._loading = True
         self._form = None
         self._showing_global = False
-        task_defaults = getattr(self.task, 'default_config', {}) or {}
-        self._has_exit_after = 'Exit After Task' in task_defaults
-        self._exit_after_value = bool((getattr(self.task, 'config', {}) or {}).get('Exit After Task', False))
 
         root = QWidget(self.panel)
         layout = QHBoxLayout(root)
@@ -349,8 +352,8 @@ class CustomFlowDialog(Dialog):
             FLOW_BACKUP_CRYSTAL_KEY: STAMINA_POLICY_FOLLOW,
         }
         descs = {
-            FLOW_WAIT_STAMINA_KEY: self.task.tr('当前任务流内「日常一条龙」步骤的默认等待体力策略；选「跟随全局」则沿用日常一条龙全局设置。'),
-            FLOW_BACKUP_CRYSTAL_KEY: self.task.tr('当前任务流内「日常一条龙」步骤的默认备用结晶策略（需同时开启等待体力）。'),
+            FLOW_WAIT_STAMINA_KEY: self.task.tr('当前任务流内任务的等待体力策略（优先级：计划任务 > 自定义任务流 > 日常一条龙 > 具体任务）；选「跟随全局」则沿用下级设置。'),
+            FLOW_BACKUP_CRYSTAL_KEY: self.task.tr('当前任务流内任务的备用结晶策略（需同时开启等待体力；优先级：计划任务 > 自定义任务流 > 日常一条龙 > 具体任务）。'),
         }
         types = {
             FLOW_WAIT_STAMINA_KEY: {'type': 'drop_down', 'options': list(FLOW_STAMINA_POLICY_OPTIONS)},
@@ -358,8 +361,10 @@ class CustomFlowDialog(Dialog):
         }
         if self._has_exit_after:
             task_descs = getattr(self.task, 'config_description', {}) or {}
-            defaults['Exit After Task'] = False
-            descs['Exit After Task'] = task_descs.get('Exit After Task', self.task.tr('完成任务流后自动退出游戏和 App。'))
+            defaults[FLOW_EXIT_AFTER_KEY] = False
+            descs[FLOW_EXIT_AFTER_KEY] = task_descs.get(
+                FLOW_EXIT_AFTER_KEY, self.task.tr('完成当前任务流后自动退出游戏和 App（仅对本任务流生效）。')
+            )
         return defaults, descs, types
 
     def _sync_global_button_style(self):
@@ -393,21 +398,20 @@ class CustomFlowDialog(Dialog):
             FLOW_BACKUP_CRYSTAL_KEY: cfg.get(FLOW_BACKUP_CRYSTAL_KEY, STAMINA_POLICY_FOLLOW),
         }
         if self._has_exit_after:
-            values['Exit After Task'] = self._exit_after_value
+            values[FLOW_EXIT_AFTER_KEY] = bool(cfg.get(FLOW_EXIT_AFTER_KEY, False))
 
         self.tabs.setEnabled(True)
         self.pages.setEnabled(True)
         self.step_title.setText(self.task.tr('整体设置'))
-        self.step_description.setText(self.task.tr('当前任务流「{name}」的整体运行策略。').format(name=self.active_name))
+        self.step_description.setText(self.task.tr('当前任务流「{name}」的整体运行策略（仅对本任务流生效）。').format(name=self.active_name))
         self.reset_button.setEnabled(True)
 
         def on_change(new_values):
-            self.flow_settings[self.active_name] = {
-                FLOW_WAIT_STAMINA_KEY: new_values.get(FLOW_WAIT_STAMINA_KEY, STAMINA_POLICY_FOLLOW),
-                FLOW_BACKUP_CRYSTAL_KEY: new_values.get(FLOW_BACKUP_CRYSTAL_KEY, STAMINA_POLICY_FOLLOW),
-            }
-            if self._has_exit_after and 'Exit After Task' in new_values:
-                self._exit_after_value = bool(new_values['Exit After Task'])
+            current = self.flow_settings.setdefault(self.active_name, default_flow_settings())
+            current[FLOW_WAIT_STAMINA_KEY] = new_values.get(FLOW_WAIT_STAMINA_KEY, STAMINA_POLICY_FOLLOW)
+            current[FLOW_BACKUP_CRYSTAL_KEY] = new_values.get(FLOW_BACKUP_CRYSTAL_KEY, STAMINA_POLICY_FOLLOW)
+            if self._has_exit_after and FLOW_EXIT_AFTER_KEY in new_values:
+                current[FLOW_EXIT_AFTER_KEY] = bool(new_values[FLOW_EXIT_AFTER_KEY])
 
         config = FlowItemConfig(values, defaults, on_change)
         stub = _FlowItemStub(
@@ -585,8 +589,6 @@ class CustomFlowDialog(Dialog):
     def _reset_step(self):
         if self._showing_global:
             self.flow_settings[self.active_name] = default_flow_settings()
-            if self._has_exit_after:
-                self._exit_after_value = False
             self._render_global_settings()
             show_toast(self, self.task.tr('已恢复整体设置的默认值'), tone='success')
             return
@@ -774,8 +776,8 @@ class CustomFlowDialog(Dialog):
         self.flows[self.active_name] = self._collect_steps()
         self.store.save(self.flows)
         self.store.save_settings(self.flow_settings, flow_names=self.flows.keys())
-        if self._has_exit_after and self.task.config.get('Exit After Task') != self._exit_after_value:
-            self.task.config['Exit After Task'] = self._exit_after_value
+        if self._has_exit_after and self.task.config.get(FLOW_EXIT_AFTER_KEY):
+            self.task.config[FLOW_EXIT_AFTER_KEY] = False
         self.task.config[FLOW_SELECTOR] = self.active_name
         config_type = self.task.config_type.get(FLOW_SELECTOR)
         if isinstance(config_type, dict) and 'options' in config_type:

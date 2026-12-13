@@ -32,6 +32,12 @@ PLAN_SELECTOR = 'Routine Plan'
 EDIT_PLANS = 'Configure Routine Plans'
 AUTO_LATEST_STEP_KEY = '自动选择最新副本'
 
+PLAN_WAIT_STAMINA_KEY = '等待体力恢复'
+PLAN_STAMINA_GAP_KEY = '体力等待缺口上限'
+PLAN_USE_BACKUP_CRYSTAL_KEY = '自动使用备用结晶'
+PLAN_BACKUP_CRYSTAL_MAX_KEY = '备用结晶最大使用点数'
+PLAN_EXIT_AFTER_KEY = 'Exit After Task'
+
 NIGHTMARE_MODE_ALL = '全部'
 NIGHTMARE_MODE_CAPTURE = '仅补日常声骸'
 NIGHTMARE_MODES = (NIGHTMARE_MODE_ALL, NIGHTMARE_MODE_CAPTURE)
@@ -468,11 +474,99 @@ def normalize_plans(plans):
     return normalized or {DEFAULT_PLAN_NAME: default_items()}
 
 
+def _safe_nonneg_int(value, default):
+    try:
+        return max(0, int(value))
+    except (TypeError, ValueError):
+        return default
+
+
+def default_plan_settings(fallback=None):
+    fb = fallback if isinstance(fallback, dict) else {}
+    return {
+        PLAN_WAIT_STAMINA_KEY: bool(fb.get(PLAN_WAIT_STAMINA_KEY, False)),
+        PLAN_STAMINA_GAP_KEY: _safe_nonneg_int(fb.get(PLAN_STAMINA_GAP_KEY, 10), 10),
+        PLAN_USE_BACKUP_CRYSTAL_KEY: bool(fb.get(PLAN_USE_BACKUP_CRYSTAL_KEY, False)),
+        PLAN_BACKUP_CRYSTAL_MAX_KEY: _safe_nonneg_int(fb.get(PLAN_BACKUP_CRYSTAL_MAX_KEY, 5), 5),
+        PLAN_EXIT_AFTER_KEY: bool(fb.get(PLAN_EXIT_AFTER_KEY, False)),
+    }
+
+
+def normalize_plan_settings(raw, plan_names=None, fallback=None):
+    allowed_names = (
+        {str(n).strip() for n in plan_names if isinstance(n, str) and n.strip()}
+        if plan_names is not None else None
+    )
+    result = {}
+    if isinstance(raw, dict):
+        for name, cfg in raw.items():
+            if not isinstance(name, str) or not name.strip():
+                continue
+            key = name.strip()
+            if allowed_names is not None and key not in allowed_names:
+                continue
+            item = default_plan_settings(fallback)
+            if isinstance(cfg, dict):
+                if PLAN_WAIT_STAMINA_KEY in cfg:
+                    item[PLAN_WAIT_STAMINA_KEY] = bool(cfg[PLAN_WAIT_STAMINA_KEY])
+                if PLAN_STAMINA_GAP_KEY in cfg:
+                    item[PLAN_STAMINA_GAP_KEY] = _safe_nonneg_int(
+                        cfg[PLAN_STAMINA_GAP_KEY], item[PLAN_STAMINA_GAP_KEY]
+                    )
+                if PLAN_USE_BACKUP_CRYSTAL_KEY in cfg:
+                    item[PLAN_USE_BACKUP_CRYSTAL_KEY] = bool(cfg[PLAN_USE_BACKUP_CRYSTAL_KEY])
+                if PLAN_BACKUP_CRYSTAL_MAX_KEY in cfg:
+                    item[PLAN_BACKUP_CRYSTAL_MAX_KEY] = _safe_nonneg_int(
+                        cfg[PLAN_BACKUP_CRYSTAL_MAX_KEY], item[PLAN_BACKUP_CRYSTAL_MAX_KEY]
+                    )
+                if PLAN_EXIT_AFTER_KEY in cfg:
+                    item[PLAN_EXIT_AFTER_KEY] = bool(cfg[PLAN_EXIT_AFTER_KEY])
+            result[key] = item
+    if allowed_names is not None:
+        for key in allowed_names:
+            result.setdefault(key, default_plan_settings(fallback))
+    return result
+
+
 class RoutinePlanStore:
     """Atomic JSON store; independent of the framework Config merge rules."""
 
     def __init__(self, folder='configs'):
         self.path = Path(folder) / 'RoutinePlans.json'
+        self.settings_path = Path(folder) / 'RoutinePlanSettings.json'
+
+    def load_settings(self, plan_names=None, fallback=None):
+        if not self.settings_path.exists():
+            return normalize_plan_settings({}, plan_names=plan_names, fallback=fallback)
+        try:
+            with self.settings_path.open(encoding='utf-8') as stream:
+                raw = json.load(stream)
+        except (OSError, ValueError):
+            return normalize_plan_settings({}, plan_names=plan_names, fallback=fallback)
+        return normalize_plan_settings(raw, plan_names=plan_names, fallback=fallback)
+
+    def settings_for(self, plan_name, fallback=None):
+        settings = self.load_settings(fallback=fallback)
+        return settings.get(plan_name, default_plan_settings(fallback))
+
+    def save_settings(self, settings, plan_names=None):
+        normalized = normalize_plan_settings(settings, plan_names=plan_names)
+        content = json.dumps(normalized, ensure_ascii=False, indent=2, allow_nan=False)
+        self.settings_path.parent.mkdir(parents=True, exist_ok=True)
+        temporary = None
+        try:
+            with tempfile.NamedTemporaryFile(mode='w', encoding='utf-8', dir=self.settings_path.parent,
+                                             prefix='.RoutinePlanSettings-', suffix='.tmp',
+                                             delete=False) as stream:
+                temporary = Path(stream.name)
+                stream.write(content + '\n')
+                stream.flush()
+                os.fsync(stream.fileno())
+            os.replace(temporary, self.settings_path)
+        finally:
+            if temporary is not None and temporary.exists():
+                temporary.unlink()
+        return normalized
 
     def load(self):
         if not self.path.exists():
