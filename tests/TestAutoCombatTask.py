@@ -202,6 +202,39 @@ class TestAutoCombatTask(unittest.TestCase):
         self.assertFalse(self.task._enabled)
         self.assertFalse(self.task.config['_enabled'])
 
+    def test_f_key_start_and_axis_watch_macrokit_wired(self):
+        import time
+        from unittest.mock import patch
+        import config as app_config
+        from src.combat import AxisWatch, MacroKit
+
+        self.assertTrue(hasattr(AxisWatch, 'start_f_watch'))
+        self.assertTrue(hasattr(MacroKit, 'MacroKit'))
+        self.assertIn(
+            ['src.combat.FKeyStart', 'FStartCombatTask'],
+            app_config.config.get('trigger_tasks', []),
+        )
+
+        self.task._f_consumed = -1.0
+        self.task.config[self.task.F_START_KEY] = True
+        self.task.config[self.task.F_DELAY_KEY] = 0.0
+        self.task.config[self.task.F_GRACE_KEY] = 10.0
+        self.task.note_f_prompt = lambda: None
+        self.task.load_chars = lambda: True
+        self.task.is_open_world_auto_combat = lambda: False
+        self.task.pressed_to_absorb = lambda ts: False
+        self.task.find_one = lambda *args, **kwargs: None
+        self.task.middle_click = lambda *args, **kwargs: True
+        self.task.last_f_press = lambda: time.time()
+
+        self.assertTrue(self.task.should_start_combat_by_key())
+        self.assertTrue(self.task.start_combat_by_key())
+        self.assertTrue(self.task._in_combat)
+        self.assertGreater(self.task._f_grace_since, 0)
+        # 保护期内未锁到目标不卡 3s 找怪
+        with patch.object(self.task, 'target_visible', return_value=False):
+            self.assertTrue(self.task.target_enemy(wait=True))
+
 
 if __name__ == '__main__':
     unittest.main()

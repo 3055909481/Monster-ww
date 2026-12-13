@@ -2,7 +2,9 @@ import threading
 import time
 
 from Mon import TriggerTask, Logger, TaskDisabledException
+from src.Labels import Labels
 from src.char.CharFactory import char_names
+from src.combat.FKeyStart import F_EXTRA_LIFETIME, f_key_watcher, float_config
 from src.scene.WWScene import WWScene
 from src.task.BaseCombatTask import (
     BaseCombatTask, NotInCombatException, CharDeadException, StuckCharTurnException,
@@ -21,6 +23,15 @@ class AutoCombatTask(BaseCombatTask, TriggerTask):
     # 阈值放保守些，避免打断主 C 的正常站场输出。
     NO_PROGRESS_SECONDS = 20.0
     MAX_NO_PROGRESS_STALLS = 3
+    _f_prompt_box = None
+    _f_prompt_read_at = 0.0
+    _f_prompt_is_absorb = False
+    _absorb_prompt_at = -1.0
+    ABSORB_PROMPT_WINDOW = 1.0
+    F_PROMPT_REREAD_INTERVAL = 0.5
+    F_START_KEY = '按 F 开始战斗'
+    F_DELAY_KEY = 'F 之后等待(秒)'
+    F_GRACE_KEY = '没锁到目标最多撑(秒)'
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -35,16 +46,146 @@ class AutoCombatTask(BaseCombatTask, TriggerTask):
             'Use Liberation': True,
             'Check Levitator': True,
             'Switch to Healer before and after Combat': True,
+            self.F_START_KEY: True,
+            self.F_DELAY_KEY: 0.0,
+            self.F_GRACE_KEY: 10.0,
         })
         self.config_description = {
             'Auto Target': 'Turn off to enable auto combat only when manually target enemy using middle click',
             'Use Liberation': 'Do not use Liberation in Open World to Save Time',
             'Check Levitator': 'Toggle the levitator and verify if the character is floating',
             'Switch to Healer before and after Combat': 'Better Chance to Keep Character Alive',
+            self.F_START_KEY: ('在挑战/副本里按下 F 后, 不等锁定目标或血条出现就直接开始自动战斗。'
+                               '大世界里按的 F 会被忽略。仅建议在矩阵/深塔/海墟等高难战斗本中使用'),
+            self.F_DELAY_KEY: '按下 F 到开始战斗之间等待的秒数, 用来对齐刷怪。0 = 按下就开始',
+            self.F_GRACE_KEY: ('开打后怪还没出来时, 这段时间里不判脱战、不停下找怪, 宏照常出招; '
+                               '超过就回到原规则(找 3 秒怪, 找不到算脱战)。0 = 一直撑到锁到目标'),
         }
         self.op_index = 0
         self.char_features_warmed_up = False
         self._no_progress_stalls = 0
+        self._f_consumed = -1.0
+
+    # ---- 按 F 开始战斗 (见 src/combat/FKeyStart.py) ----
+
+    @property
+    def f_start_enabled(self):
+        return bool(self.config.get(self.F_START_KEY, True))
+
+    @property
+    def f_start_delay(self):
+        return float_config(self.config, self.F_DELAY_KEY, 10.0)
+
+    @property
+    def f_grace_limit(self):
+        return float_config(self.config, self.F_GRACE_KEY, 600.0)
+
+    def f_grace_limit_seconds(self):
+        return self.f_grace_limit
+
+    def on_create(self):
+        super().on_create()
+        f_key_watcher.start(self.is_game_foreground)
+
+    def is_game_foreground(self):
+        hwnd = self.hwnd
+        return hwnd is not None and hwnd.is_foreground()
+
+    def last_f_press(self):
+        """最近一次物理 F 的时刻。部分队伍代码自己也读 F, 写在实例的 _f_pressed_at 上, 取较新的。"""
+        best = f_key_watcher.last_press
+        try:
+            best = max(best, float(self.__dict__.get('_f_pressed_at', -1.0)))
+        except (TypeError, ValueError):
+            pass
+        return best
+
+    def drop_pending_f_press(self):
+        self._f_consumed = time.time()
+
+    def find_f_prompt(self):
+        if getattr(self, '_executor', None) is None:
+            return None
+        try:
+            box = self.f_search_box
+        except Exception:
+            return None
+        return self.find_one(Labels.pick_up_f_hcenter_vcenter, box=box, threshold=0.8)
+
+    def f_prompt_is_absorb(self, f):
+        absorb = self.absorb_echo_text()
+        if absorb is None:
+            return False
+        text_box = f.copy(x_offset=f.width * 5.2, width_offset=f.width * 6, height_offset=4.5 * f.height,
+                          y_offset=-0.8 * f.height, name='f_prompt_text')
+        return bool(self.ocr(box=text_box, match=absorb))
+
+    def note_f_prompt(self):
+        """没在战斗时每帧看一眼 F 交互提示, 记下最近一次看到「吸收」的时刻。"""
+        f = self.find_f_prompt()
+        if not f:
+            self._f_prompt_box = None
+            return
+        now = time.time()
+        last = self._f_prompt_box
+        moved = last is None or abs(f.y - last.y) > f.height / 2 or abs(f.x - last.x) > f.width / 2
+        if moved or now - self._f_prompt_read_at >= self.F_PROMPT_REREAD_INTERVAL:
+            self._f_prompt_is_absorb = not self.is_open_world_auto_combat() and self.f_prompt_is_absorb(f)
+            self._f_prompt_read_at = now
+        self._f_prompt_box = f
+        if self._f_prompt_is_absorb:
+            self._absorb_prompt_at = now
+
+    def pressed_to_absorb(self, pressed):
+        return abs(pressed - self._absorb_prompt_at) <= self.ABSORB_PROMPT_WINDOW
+
+    def should_start_combat_by_key(self):
+        if self.f_start_enabled:
+            self.note_f_prompt()
+        pressed = self.last_f_press()
+        if pressed <= getattr(self, '_f_consumed', -1.0):
+            return False
+        if not self.f_start_enabled:
+            self._f_consumed = pressed
+            return False
+        waited = time.time() - pressed
+        delay = self.f_start_delay
+        if waited < delay:
+            return False
+        if waited > delay + F_EXTRA_LIFETIME:
+            self._f_consumed = pressed
+            return False
+        if not self.load_chars():
+            return False
+        self._f_consumed = pressed
+        if self.is_open_world_auto_combat():
+            self.log_info('F 开始战斗: 大世界里按的 F, 忽略')
+            return False
+        if self.pressed_to_absorb(pressed):
+            self.log_info('F 开始战斗: 按的是吸收声骸, 忽略')
+            return False
+        return True
+
+    def start_combat_by_key(self):
+        self.has_lavitator = self.find_one('edge_levitator', threshold=0.65)
+        self._in_combat = True
+        now = time.time()
+        self._f_grace_since = now
+        self._f_grace_log = now
+        if self.config.get('Auto Target', True):
+            self.middle_click()
+        self.scene.set_in_combat()
+        self.log_info(f'enter combat by physical F {self.has_lavitator}')
+        return True
+
+    def enable(self):
+        self.drop_pending_f_press()
+        super().enable()
+
+    def combat_end(self):
+        self.drop_pending_f_press()
+        self._f_grace_since = -1.0
+        super().combat_end()
 
     def disable(self):
         # 框架 TaskExecutor 在执行 task.run() 之前调用 _prepare_task_for_run / next_frame

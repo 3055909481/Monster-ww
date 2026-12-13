@@ -118,6 +118,25 @@ def _join(texts):
     return ''.join(text.name for text in sorted(texts or [], key=lambda item: (round(item.y / 20), item.x)))
 
 
+def _has_f_prompt(task):
+    fn = getattr(task, 'find_f_with_text', None)
+    return bool(fn()) if callable(fn) else False
+
+
+def _press_f_to_start_combat(task, attempts=3):
+    """按下 F 开战并确认 F 提示消失或计时开始，避免偶发丢键导致进场原地站桩。"""
+    if hasattr(task, 'sleep'):
+        task.sleep(0.2)
+    for _ in range(max(1, attempts)):
+        task.send_key('f', after_sleep=0.5)
+        if hasattr(task, 'next_frame'):
+            task.next_frame()
+        remaining = task.get_abyss_remaining_time(force=True) if hasattr(task, 'get_abyss_remaining_time') else 0
+        has_target = task.has_target() if hasattr(task, 'has_target') else False
+        if (remaining or 0) > 0 or has_target or not _has_f_prompt(task):
+            break
+
+
 class TowerTask(WWOneTimeTask, BaseCombatTask):
     CONFIG_RETRY = '失败重试次数'
     CONFIG_REHEARSAL = '只编队不开打'
@@ -821,19 +840,22 @@ class TowerTask(WWOneTimeTask, BaseCombatTask):
         self.dismiss_arena_details()
         return self.find_abyss_start_marker()
 
+    _press_f_to_start_combat = staticmethod(_press_f_to_start_combat)
+
     def fight_once(self, job):
         """从点了开启挑战/重新挑战开始: 等进场 → 走到开战标记 → 按 F → 打 → 认结果。"""
         self.reset_combat_state(f'tower {job.label}')
-        if not self.wait_until(self.find_start_marker, time_out=60):
+        if not self.wait_until(lambda: self.find_start_marker() or _has_f_prompt(self), time_out=60):
             self.capture(f'{job.tower}{job.floor}_no_marker')
             return '没进场或没找到开战标记'
-        if not self.walk_to_box(self.find_start_marker, end_condition=self.find_f_with_text, time_out=30):
+        if not _has_f_prompt(self) and not self.walk_to_box(
+                self.find_start_marker, end_condition=self.find_f_with_text, time_out=30):
             return '走不到开战标记'
         if not self.load_chars():
             return '认不出场上的队伍'
         loaded = tuple(char.__class__.__name__ for char in self.chars if char is not None)
         self.log_info(f'{job.label} 开打: ' + ', '.join(loaded))
-        self.send_key('f')
+        _press_f_to_start_combat(self)
         note_program_f_press(self)
         self.force_abyss_combat()
         self.combat_loop()

@@ -629,6 +629,45 @@ class ListPagingTest(unittest.TestCase):
                 self.assertEqual(TowerTask.read_badge(task, frame, 354, 522), expected)
                 self.assertEqual(seen, [(52 * 3 + 60, 56 * 3 + 60)])  # 号码牌 56x52(2560 下)
 
+    def test_press_f_to_start_combat_retries_until_f_clears_or_timer_starts(self):
+        sent = []
+        f_states = [object(), object(), None]
+        task = SimpleNamespace(
+            sleep=lambda s: None,
+            send_key=lambda key, after_sleep=0: sent.append(key),
+            next_frame=lambda: None,
+            get_abyss_remaining_time=lambda force=False: 0,
+            has_target=lambda: False,
+            find_f_with_text=lambda: f_states.pop(0) if f_states else None,
+        )
+        TowerTask._press_f_to_start_combat(task, attempts=3)
+        self.assertEqual(sent, ['f', 'f', 'f'])
+
+    def test_fight_once_accepts_f_prompt_when_start_marker_missing(self):
+        pressed = []
+        task = SimpleNamespace(
+            reset_combat_state=lambda reason: None,
+            wait_until=lambda pred, time_out=60: bool(pred()),
+            find_start_marker=lambda: None,
+            find_f_with_text=lambda: None if pressed else object(),
+            walk_to_box=lambda *a, **kw: self.fail('walk_to_box should not run when F prompt already visible'),
+            load_chars=lambda: True,
+            chars=[SimpleNamespace()],
+            log_info=lambda msg: None,
+            sleep=lambda s: None,
+            send_key=lambda key, after_sleep=0: pressed.append(key),
+            next_frame=lambda: None,
+            get_abyss_remaining_time=lambda force=False: 0,
+            has_target=lambda: False,
+            force_abyss_combat=lambda: None,
+            combat_loop=lambda: None,
+            wait_result=lambda: 'success',
+            capture=lambda name: None,
+        )
+        job = SimpleNamespace(label='深境1', tower='middle', floor=1)
+        self.assertEqual(TowerTask.fight_once(task, job), 'success')
+        self.assertEqual(pressed, ['f'])
+
 
 if __name__ == '__main__':
     unittest.main()

@@ -1,5 +1,6 @@
 import unittest
 import re
+from unittest.mock import MagicMock
 
 from src.task.BaseCombatTask import CharRevivedException
 from src.task.NightmareNestTask import NestTarget, NightmareNestTask
@@ -225,6 +226,29 @@ class TestNightmareNestTask(unittest.TestCase):
         shifted = task._make_nest_cache_key(FakeBox('0/36', y=202), '36')
 
         self.assertEqual(first, shifted)
+
+    def test_travel_ocr_fallback_handles_black_fast_travel_button(self):
+        task = NightmareNestTask.__new__(NightmareNestTask)
+        task.tr = str
+        task._unreachable_nests = set()
+        ocr_btn = FakeBox('快速旅行', x=1050, y=640)
+        ocr_calls = [0]
+
+        def fake_ocr(*args, **kwargs):
+            ocr_calls[0] += 1
+            # 第一次检测按钮存在；点击后第二次检查已消失
+            return [ocr_btn] if ocr_calls[0] == 1 else []
+
+        task.find_one = lambda *args, **kwargs: None
+        task.ocr = fake_ocr
+        task.click = MagicMock()
+        task.wait_until = lambda pred, **kwargs: pred()
+        task.wait_in_team_and_world = MagicMock(return_value=True)
+
+        nest = NestTarget(object(), 'go_nest:48:15')
+        self.assertTrue(task._travel_to_nest_or_skip(nest))
+        task.click.assert_called_once_with(ocr_btn, after_sleep=1)
+        self.assertNotIn(nest.cache_key, task._unreachable_nests)
 
 
 if __name__ == '__main__':

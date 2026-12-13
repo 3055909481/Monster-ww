@@ -53,7 +53,7 @@ from src.endgame.team_code import build_overrides, ensure_local_copy, note_progr
 from src.task.BaseCombatTask import BaseCombatTask, CharDeadException, NotInCombatException, TeamChangedException
 from src.task.TowerTask import (
     BOOK_LIST_BOX, BOOK_PANEL_BOX, CONFIRM_TEXT, EXIT_TEXT, GO_TEXT, LIST_MAX_PAGES, PAUSE_MENU_BOX, PROBE_MAX,
-    TowerTask, _join,
+    TowerTask, _has_f_prompt, _join, _press_f_to_start_combat,
 )
 from src.task.WWOneTimeTask import WWOneTimeTask
 from src.task.task_icons import task_icon
@@ -906,15 +906,15 @@ class MatrixTask(WWOneTimeTask, BaseCombatTask):
         if arena is None:
             self.capture(f'{job.number}_no_marker')
             return '没进场或没找到开战标记'
-        if arena == ARENA_MARKER and not self.walk_to_box(self.find_start_marker, end_condition=self.find_f_with_text,
-                                                          time_out=30):
+        if arena == ARENA_MARKER and not _has_f_prompt(self) and not self.walk_to_box(
+                self.find_start_marker, end_condition=self.find_f_with_text, time_out=30):
             return '走不到开战标记'
         if not self.load_chars():
             return '认不出场上的队伍'
         loaded = tuple(char.__class__.__name__ for char in self.chars if char is not None)
         self.log_info(f'{job.label} 开打: ' + ', '.join(loaded))
         if arena == ARENA_MARKER:
-            self.send_key('f')
+            _press_f_to_start_combat(self)
         else:
             self.log_info('没看到开战标记, 计时已经在走: 直接开打')
         note_program_f_press(self)  # 持宏队伍从启动轴第一格开始
@@ -932,7 +932,7 @@ class MatrixTask(WWOneTimeTask, BaseCombatTask):
         first = None  # 第一次读到的 (时刻, 剩余秒数)
         while time.time() < deadline:
             self.next_frame()
-            if self.find_start_marker():
+            if self.find_start_marker() or _has_f_prompt(self):
                 return ARENA_MARKER
             if self.in_team()[0]:
                 remaining = self.get_abyss_remaining_time(force=True)

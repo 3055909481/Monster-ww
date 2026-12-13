@@ -609,6 +609,7 @@ config = {
         ["src.task.SkipDialogTask", "AutoDialogTask"],
         ["src.task.FastTravelTask", "FastTravelTask"],
         ["src.task.MouseResetTask", "MouseResetTask"],
+        ["src.combat.FKeyStart", "FStartCombatTask"],
         # AxisRecorderTask 暂时移除（同上方 tab 说明）。
     ], 'scene': ["src.scene.WWScene", "WWScene"],
     # No `update_pyappify`: the standalone exe is the launcher, and the

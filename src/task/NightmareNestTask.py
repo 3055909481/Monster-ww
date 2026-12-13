@@ -11,6 +11,8 @@ from src.task.task_icons import task_icon
 logger = Logger.get_logger(__name__)
 TRAVEL_FEATURES = ['fast_travel_custom', 'gray_teleport', 'remove_custom']
 CONFIRM_FEATURES = ['confirm_btn_hcenter_vcenter', 'confirm_btn_highlight_hcenter_vcenter']
+TRAVEL_TEXT_RE = re.compile(r'快速旅行|Fast\s*Travel|ファストトラベル|빠른\s*이동', re.IGNORECASE)
+TRAVEL_OCR_BOX = (0.68, 0.84, 0.98, 0.98)
 
 
 @dataclass
@@ -92,7 +94,12 @@ class NightmareNestTask(WWOneTimeTask, BaseCombatTask):
         target_box = nest.box if isinstance(nest, NestTarget) else nest
         self.click(target_box, after_sleep=2)
         feature = self.wait_feature(['fast_travel_custom', 'gray_teleport', 'remove_custom', *TEAM_SCREEN_FEATURES],
-                                    time_out=10, settle_time=0.5, raise_if_not_found=True)
+                                    time_out=10, settle_time=0.5, raise_if_not_found=False)
+        if feature is None:
+            feature = self._find_travel_ocr()
+        if feature is None:
+            feature = self.wait_feature(['fast_travel_custom', 'gray_teleport', 'remove_custom', *TEAM_SCREEN_FEATURES],
+                                        time_out=1, settle_time=0.5, raise_if_not_found=True)
         is_team = feature.name in TEAM_SCREEN_FEATURES
         if is_team:
             self.click_team_challenge()
@@ -153,8 +160,8 @@ class NightmareNestTask(WWOneTimeTask, BaseCombatTask):
                         getattr(self, self._nest_tab_of_current_nest)()
                         self.sleep(1)
                         self.click(target_box, after_sleep=2)
-                        if self.wait_feature(TRAVEL_FEATURES, time_out=5, settle_time=0.5,
-                                            raise_if_not_found=False) and self._travel_to_nest_or_skip(nest):
+                        if (self.wait_feature(TRAVEL_FEATURES, time_out=5, settle_time=0.5,
+                                              raise_if_not_found=False) or self._find_travel_ocr()) and self._travel_to_nest_or_skip(nest):
                             self.sleep(2)
                             self.run_until(lambda: False, 'w', time_out=2, running=True)
                             if not self.walk_find_echo(time_out=5, backward_time=2.5):
@@ -187,7 +194,14 @@ class NightmareNestTask(WWOneTimeTask, BaseCombatTask):
             if confirm := self._find_first_feature(CONFIRM_FEATURES, threshold=0.6):
                 self.click(confirm, after_sleep=1)
 
-        button_still_visible = travel and self.find_one(travel.name, threshold=0.7)
+        is_template = travel is not None and getattr(travel, 'name', None) in TRAVEL_FEATURES
+        if travel:
+            if is_template:
+                button_still_visible = bool(self.find_one(travel.name, threshold=0.7))
+            else:
+                button_still_visible = bool(self._find_travel_ocr())
+        else:
+            button_still_visible = False
         if travel and not button_still_visible and self.wait_in_team_and_world(
                 time_out=120, raise_if_not_found=False):
             return True
@@ -200,8 +214,15 @@ class NightmareNestTask(WWOneTimeTask, BaseCombatTask):
         self.back(after_sleep=1)
         return False
 
+    def _find_travel_ocr(self):
+        boxes = self.ocr(*TRAVEL_OCR_BOX, match=TRAVEL_TEXT_RE)
+        return boxes[0] if boxes else None
+
     def _find_travel_button(self):
-        return self._find_first_feature(TRAVEL_FEATURES, threshold=0.7)
+        return self._find_first_feature(TRAVEL_FEATURES, threshold=0.7) or self._find_travel_ocr()
+
+    def _find_nest_entry_target(self):
+        return self._find_first_feature([*TRAVEL_FEATURES, *TEAM_SCREEN_FEATURES], threshold=0.7) or self._find_travel_ocr()
 
     def _find_first_feature(self, feature_names, threshold):
         for feature_name in feature_names:
