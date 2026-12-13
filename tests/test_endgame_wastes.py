@@ -368,5 +368,71 @@ class LevelJobTest(unittest.TestCase):
         self.assertTrue(notes and all('上下半没都排上队' in note for note in notes))
 
 
+class WastesPageAndModalTest(unittest.TestCase):
+    def test_read_page_detects_modes_via_mode_title_box_fallback(self):
+        from types import SimpleNamespace
+        from src.task.WastesTask import WastesTask
+
+        calls = []
+
+        def fake_ocr(*coords, name=''):
+            calls.append((name, coords))
+            if name == 'wastes_title':
+                return []
+            if name == 'wastes_mode_title':
+                return [SimpleNamespace(x=120, y=60, name='共鸣模态临时切换')]
+            return []
+
+        task = SimpleNamespace(
+            next_frame=lambda: None,
+            in_team_and_world=lambda: False,
+            ocr=fake_ocr,
+            ref_box=lambda box: TowerTask.ref_box(SimpleNamespace(), box),
+        )
+        from src.task.TowerTask import TowerTask
+        page = WastesTask.read_page(task)
+        self.assertEqual(page.kind, run.PAGE_MODES)
+        self.assertEqual([name for name, _ in calls], ['wastes_title', 'wastes_mode_title'])
+
+    def test_read_page_periodic_does_not_trigger_mode_fallback(self):
+        from types import SimpleNamespace
+        from src.endgame.tower_run import PAGE_PERIODIC
+        from src.task.TowerTask import TowerTask
+        from src.task.WastesTask import WastesTask
+
+        calls = []
+
+        def fake_ocr(*coords, name=''):
+            calls.append(name)
+            if name == 'wastes_title':
+                return [SimpleNamespace(x=100, y=50, name='周期挑战')]
+            return []
+
+        task = SimpleNamespace(
+            next_frame=lambda: None,
+            in_team_and_world=lambda: False,
+            ocr=fake_ocr,
+            ref_box=lambda box: TowerTask.ref_box(SimpleNamespace(), box),
+        )
+        page = WastesTask.read_page(task)
+        self.assertEqual(page.kind, PAGE_PERIODIC)
+        self.assertEqual(calls, ['wastes_title'])
+
+    def test_close_detail_escapes_open_modes_modal_before_closing(self):
+        from types import SimpleNamespace
+        from src.task.WastesTask import WastesTask
+
+        events = []
+        task = SimpleNamespace(
+            read_page=lambda: SimpleNamespace(kind=run.PAGE_MODES),
+            send_key=lambda key, after_sleep=0: events.append(('key', key)),
+            click_ref=lambda x, y, after_sleep=0: events.append(('click', x, y)),
+            wait_kind=lambda kinds, time_out=6: run.PAGE_MAP,
+        )
+        WastesTask.close_detail(task)
+        self.assertEqual(events[0], ('key', 'esc'))
+        self.assertEqual(events[1], ('click', *run.CLOSE_POINT))
+
+
 if __name__ == '__main__':
     unittest.main()

@@ -24,7 +24,7 @@ from src.endgame.accounts import effective_task_account
 from src.endgame.axis_catalog import MODE_WASTES, build_catalog
 from src.endgame.characters import DUAL_MODES, ELEMENT_ZH, ROVER, ROVER_FORM_ZH, member_zh, team_zh
 from src.endgame.formation import (
-    REF_WIDTH, WASTES_LIST, WASTES_LIST_SCROLL_POINT, WASTES_SCROLLBAR_SPAN,
+    MODE_TITLE_BOX, REF_WIDTH, WASTES_LIST, WASTES_LIST_SCROLL_POINT, WASTES_SCROLLBAR_SPAN,
     WASTES_SCROLLBAR_THUMB_XS, WASTES_SCROLLBAR_TRACK_XS, WASTES_SCROLLBAR_X, HeadLibrary, card_click_point,
     card_element, default_learned_folder, list_cards, mode_icon_point, mode_selected_side, no_fatigue,
     preview_names, read_preview, selected_cards, unknown_cards,
@@ -208,6 +208,10 @@ class WastesTask(WWOneTimeTask, BaseCombatTask):
         kind = parse_page(title)
         if not kind and re.search(r'周期挑战|週期挑戰', title):
             kind = PAGE_PERIODIC
+        if not kind:
+            mode_title = _join(self.ocr(*self.ref_box(MODE_TITLE_BOX), name='wastes_mode_title'))
+            if parse_page(mode_title) == PAGE_MODES:
+                kind = PAGE_MODES
         return Page(kind or PAGE_UNKNOWN)
 
     def wait_kind(self, kinds, time_out=8.0):
@@ -306,6 +310,8 @@ class WastesTask(WWOneTimeTask, BaseCombatTask):
         return None
 
     def close_detail(self):
+        if self.read_page().kind in (PAGE_MODES, PAGE_PICKER):
+            self.send_key('esc', after_sleep=1.2)
         self.click_ref(*CLOSE_POINT, after_sleep=1.5)
         self.wait_kind((PAGE_MAP,), time_out=6)
 
