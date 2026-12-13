@@ -480,11 +480,12 @@ class RoutineTask(WWOneTimeTask, BaseCombatTask):
         except Exception:
             pass
         from src.schedule_runtime import scheduled_stamina_overrides
-        plan_settings = store.settings_for(self.plan_name, fallback=self.config)
+        cfg = getattr(self, 'config', None) or {}
+        plan_settings = store.settings_for(self.plan_name, fallback=cfg)
         cli_exit = bool(getattr(self, 'exit_after_task', False))
         self.exit_after_task = cli_exit or bool(plan_settings.get(PLAN_EXIT_AFTER_KEY, False))
-        if store.settings_path.exists() and self.config.get('Exit After Task'):
-            self.config['Exit After Task'] = False
+        if store.settings_path.exists() and cfg.get('Exit After Task'):
+            cfg['Exit After Task'] = False
         sched_stamina = scheduled_stamina_overrides()
         prev_overrides = getattr(self, '_stamina_overrides', None)
         self._stamina_overrides = sched_stamina or None
@@ -594,7 +595,7 @@ class RoutineTask(WWOneTimeTask, BaseCombatTask):
         from src.task.routine.StaminaBudget import WeeklyCompletionStore, reset_day
         weekly_store = WeeklyCompletionStore(self.executor.config_folder)
         weekly_entries = {'weekly_boss', 'weekly_garden'}
-        plan_settings = plans_store.settings_for(plan_name, fallback=self.config)
+        plan_settings = plans_store.settings_for(plan_name, fallback=getattr(self, 'config', None))
         effective_stamina = dict(plan_settings)
         overrides = getattr(self, '_stamina_overrides', None) or {}
         if overrides:
@@ -731,7 +732,7 @@ class RoutineTask(WWOneTimeTask, BaseCombatTask):
         Returns a restore callback (or previous snapshot) so callers can revert
         temporary routine settings on shared singleton domain tasks in finally.
         """
-        cfg = getattr(self, '_active_plan_stamina_config', None) or self.config
+        cfg = getattr(self, '_active_plan_stamina_config', None) or getattr(self, 'config', None) or {}
         return RoutineTask.apply_stamina_config(task, cfg, max_runs)
 
     @staticmethod

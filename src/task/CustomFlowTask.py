@@ -634,13 +634,14 @@ class CustomFlowTask(WWOneTimeTask, BaseCombatTask):
         if self.flow_name not in flows:
             self.flow_name = DEFAULT_FLOW_NAME
         cli_exit = bool(getattr(self, 'exit_after_task', False))
+        cfg = getattr(self, 'config', None) or {}
         self._active_flow_settings = store.settings_for(
             self.flow_name,
-            fallback_exit_after=bool(self.config.get(FLOW_EXIT_AFTER_KEY, False)),
+            fallback_exit_after=bool(cfg.get(FLOW_EXIT_AFTER_KEY, False)),
         )
         self.exit_after_task = cli_exit or bool(self._active_flow_settings.get(FLOW_EXIT_AFTER_KEY, False))
-        if store.settings_path.exists() and self.config.get(FLOW_EXIT_AFTER_KEY):
-            self.config[FLOW_EXIT_AFTER_KEY] = False
+        if store.settings_path.exists() and cfg.get(FLOW_EXIT_AFTER_KEY):
+            cfg[FLOW_EXIT_AFTER_KEY] = False
         self.log_info(self.tr('执行任务流：{name}').format(name=self.flow_name))
 
         steps = normalize_items(flows[self.flow_name])
