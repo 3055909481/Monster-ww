@@ -20,7 +20,7 @@ dependencies = [
     "ok-pyside-minimal==6.12.0.post2",
     "onnxocr-ppocrv6>=0.0.1",
     "ok-opencv-minimal==5.1.0.95",
-    "openvino-minimal==2026.5.1",
+    "openvino==2026.3.0",
     "pyappify[standalone]>=1.0.20"
 ]
 

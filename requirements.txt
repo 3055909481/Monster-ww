@@ -66,7 +66,7 @@ mouse==0.7.1
 numpy==2.5.2
     # via
     #   ok-opencv-minimal
-    #   openvino-minimal
+    #   openvino
     #   shapely
 ok-opencv-minimal==5.1.0.95
     # via Monster-ww (pyproject.toml)
@@ -82,10 +82,10 @@ onnxocr-ppocrv6==0.0.1
     #   Monster-ww (pyproject.toml)
 opentelemetry-api==1.45.2
     # via mcp
-openvino-minimal==2026.5.1
+openvino==2026.3.0
     # via Monster-ww (pyproject.toml)
 openvino-telemetry==2025.2.0
-    # via openvino-minimal
+    # via openvino
 packaging==26.3
     # via deprecation
 pillow==12.3.0
