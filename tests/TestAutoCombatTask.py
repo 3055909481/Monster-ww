@@ -235,6 +235,98 @@ class TestAutoCombatTask(unittest.TestCase):
         with patch.object(self.task, 'target_visible', return_value=False):
             self.assertTrue(self.task.target_enemy(wait=True))
 
+    def test_self_f_key_state_proxy_supports_ctypes_attrs_and_class_binding(self):
+        import ctypes
+        from src.combat.FKeyStart import F_VK, FKeyWatcher, _filter_self_f
+
+        class FakeKeyState:
+            def __init__(self):
+                self.argtypes = None
+                self.restype = None
+                self.errcheck = None
+                self.extra_attr = 'ok'
+                self.calls = []
+
+            def __call__(self, vk):
+                self.calls.append(vk)
+                return -32768
+
+        watcher = FKeyWatcher()
+        original = FakeKeyState()
+        proxy = _filter_self_f(original, watcher)
+
+        # Not a descriptor: attaching as a class attribute (like pynput KeyTranslator._GetAsyncKeyState)
+        # must not bind `self` as the first argument.
+        self.assertFalse(hasattr(proxy, '__get__'))
+
+        class DummyTranslator:
+            _GetAsyncKeyState = proxy
+
+        translator = DummyTranslator()
+        translator._GetAsyncKeyState.argtypes = (ctypes.c_int,)
+        translator._GetAsyncKeyState.restype = ctypes.c_short
+        translator._GetAsyncKeyState.errcheck = lambda res, func, args: res
+
+        self.assertEqual(original.argtypes, (ctypes.c_int,))
+        self.assertEqual(original.restype, ctypes.c_short)
+        self.assertIsNotNone(original.errcheck)
+        self.assertEqual(proxy.argtypes, (ctypes.c_int,))
+        self.assertEqual(proxy.restype, ctypes.c_short)
+        self.assertEqual(proxy.extra_attr, 'ok')
+
+        # Not self-pressing: passes through F_VK and other keys
+        self.assertEqual(translator._GetAsyncKeyState(F_VK), -32768)
+        self.assertEqual(translator._GetAsyncKeyState(0x41), -32768)
+
+        # Self-pressing: suppresses F_VK and ctypes.c_int(F_VK), passes through other keys
+        watcher.note_self_key('f')
+        try:
+            self.assertEqual(translator._GetAsyncKeyState(F_VK), 0)
+            self.assertEqual(translator._GetAsyncKeyState(ctypes.c_int(F_VK)), 0)
+            self.assertEqual(translator._GetAsyncKeyState(0x41), -32768)
+        finally:
+            watcher.note_self_key_up('f')
+
+    def test_portable_preflight_import_order_with_pynput(self):
+        import os
+        import subprocess
+        import sys
+
+        repo_root = os.path.abspath(os.path.join(os.path.dirname(__file__), '..'))
+        script = (
+            "import importlib, sys\n"
+            f"sys.path.insert(0, {repo_root!r})\n"
+            "import config as app_config\n"
+            "cfg = app_config.config\n"
+            "mods = set()\n"
+            "for key in ('onetime_tasks', 'trigger_tasks', 'custom_tabs'):\n"
+            "    for entry in cfg.get(key, []) or []:\n"
+            "        if isinstance(entry, (list, tuple)) and entry and isinstance(entry[0], str):\n"
+            "            mods.add(entry[0])\n"
+            "for key in ('scene', 'my_app'):\n"
+            "    entry = cfg.get(key)\n"
+            "    if isinstance(entry, (list, tuple)) and entry and isinstance(entry[0], str):\n"
+            "        mods.add(entry[0])\n"
+            "for m in sorted(mods):\n"
+            "    importlib.import_module(m)\n"
+            "for dep in ('pynput.keyboard._win32', 'pynput.mouse._win32', 'pynput._util.win32'):\n"
+            "    importlib.import_module(dep)\n"
+            "print('PREFLIGHT_SUBPROCESS_OK')\n"
+        )
+        proc = subprocess.run(
+            [sys.executable, '-c', script],
+            cwd=repo_root,
+            capture_output=True,
+            text=True,
+            timeout=60,
+        )
+        self.assertEqual(
+            proc.returncode,
+            0,
+            f"Preflight import failed:\nstdout:\n{proc.stdout}\nstderr:\n{proc.stderr}",
+        )
+        self.assertIn('PREFLIGHT_SUBPROCESS_OK', proc.stdout)
+
 
 if __name__ == '__main__':
     unittest.main()

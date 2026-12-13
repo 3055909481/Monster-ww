@@ -144,16 +144,60 @@ _self_f_filter_installed = False
 _original_get_async_key_state = None  # 供退出时还原全局替换
 
 
-def _filter_self_f(original, watcher):
-    """包一层 GetAsyncKeyState: Monster-ww 自己正按着 F 时, F 读成没按。别的键、别的时候原样返回。"""
+class _SelfFKeyStateProxy:
+    """Callable proxy for ctypes.windll.user32.GetAsyncKeyState.
 
-    def GetAsyncKeyState(vk):
-        state = original(vk)
-        if state and getattr(vk, 'value', vk) == F_VK and watcher._self_pressing():
+    A regular class instance (no __get__, so it is not a descriptor) that:
+    1) avoids Cython `binding=False` turning a closure into an immutable
+       `builtin_function_or_method` (which breaks `pynput._util.win32` when it
+       assigns `.argtypes` on `ctypes.windll.user32.GetAsyncKeyState`);
+    2) avoids descriptor binding when assigned as a class attribute such as
+       `pynput._util.win32.KeyTranslator._GetAsyncKeyState`;
+    3) forwards `.argtypes`, `.restype`, `.errcheck` and other attributes to
+       the wrapped ctypes function.
+    """
+
+    def __init__(self, original, watcher):
+        object.__setattr__(self, '_original', original)
+        object.__setattr__(self, '_watcher', watcher)
+
+    def __call__(self, vk):
+        state = self._original(vk)
+        if state and getattr(vk, 'value', vk) == F_VK and self._watcher._self_pressing():
             return 0
         return state
 
-    return GetAsyncKeyState
+    @property
+    def argtypes(self):
+        return self._original.argtypes
+
+    @argtypes.setter
+    def argtypes(self, value):
+        self._original.argtypes = value
+
+    @property
+    def restype(self):
+        return self._original.restype
+
+    @restype.setter
+    def restype(self, value):
+        self._original.restype = value
+
+    @property
+    def errcheck(self):
+        return self._original.errcheck
+
+    @errcheck.setter
+    def errcheck(self, value):
+        self._original.errcheck = value
+
+    def __getattr__(self, name):
+        return getattr(self._original, name)
+
+
+def _filter_self_f(original, watcher):
+    """包一层 GetAsyncKeyState: Monster-ww 自己正按着 F 时, F 读成没按。别的键、别的时候原样返回。"""
+    return _SelfFKeyStateProxy(original, watcher)
 
 
 def install_self_f_filter():
