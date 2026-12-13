@@ -94,7 +94,7 @@ permissions:
   contents: write
 
 concurrency:
-  group: monster-portable-${{ github.ref }}
+  group: monster-portable-release
   cancel-in-progress: false
 
 jobs:
