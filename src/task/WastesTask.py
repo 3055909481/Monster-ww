@@ -46,6 +46,7 @@ from src.task.BaseCombatTask import BaseCombatTask, CharDeadException, NotInComb
 from src.endgame.tower_run import PAGE_PERIODIC, PAGE_UNKNOWN, PAGE_WORLD, Page
 from src.task.TowerTask import (
     BOOK_LIST_BOX, DIALOG_BOX, LIST_MAX_PAGES, PROBE_MAX, TowerTask, _has_f_prompt, _join, _press_f_to_start_combat,
+    _walk_forward_to_start,
 )
 from src.task.WWOneTimeTask import WWOneTimeTask
 from src.task.task_icons import task_icon
@@ -678,6 +679,8 @@ class WastesTask(WWOneTimeTask, BaseCombatTask):
         """等: 开战标记 'marker'; 计时在走(没标记直接开打) 'running'; 结算/回到海域详情 'result'; 超时 None。"""
         deadline = time.time() + time_out
         first = None
+        in_team_since = None
+        walk_attempts = 0
         while time.time() < deadline:
             self.next_frame()
             if self.find_start_marker() or _has_f_prompt(self):
@@ -691,7 +694,17 @@ class WastesTask(WWOneTimeTask, BaseCombatTask):
                         first = (time.time(), remaining)
                     elif first[1] - remaining >= 1:
                         return 'running'
+                now = time.time()
+                if in_team_since is None:
+                    in_team_since = now
+                elif now - in_team_since >= 2.5 and walk_attempts < 2 and callable(getattr(self, 'send_key_down', None)):
+                    walk_attempts += 1
+                    in_team_since = now
+                    walked = _walk_forward_to_start(self, max_seconds=6.0)
+                    if walked in ('f', 'marker'):
+                        return 'marker'
             else:
+                in_team_since = None
                 if self.read_page().kind in (PAGE_DETAIL, PAGE_MAP):
                     return 'result'
                 if RESULT_TEXT.search(_join(self.ocr(*RESULT_BOX, name='wastes_result'))):

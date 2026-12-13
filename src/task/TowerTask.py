@@ -123,6 +123,35 @@ def _has_f_prompt(task):
     return bool(fn()) if callable(fn) else False
 
 
+def _walk_forward_to_start(task, max_seconds=6.0):
+    """进场后开战标记被一号位角色挡住时，按住 W 向前走到 F 提示或开战标记露出。"""
+    send_key_down = getattr(task, 'send_key_down', None)
+    send_key_up = getattr(task, 'send_key_up', None)
+    if not (callable(send_key_down) and callable(send_key_up)):
+        return None
+    logger.info('arena loaded with start marker occluded/missing; walking forward to start beacon')
+    next_frame = getattr(task, 'next_frame', None)
+    find_marker = getattr(task, 'find_start_marker', None)
+    sleep_fn = getattr(task, 'sleep', None)
+    deadline = time.time() + max_seconds
+    send_key_down('w')
+    try:
+        while time.time() < deadline:
+            if callable(next_frame):
+                next_frame()
+            if _has_f_prompt(task):
+                return 'f'
+            if callable(find_marker) and find_marker():
+                return 'marker'
+            if callable(sleep_fn):
+                sleep_fn(0.1)
+            else:
+                time.sleep(0.1)
+    finally:
+        send_key_up('w')
+    return None
+
+
 def _press_f_to_start_combat(task, attempts=3):
     """按下 F 开战并确认 F 提示消失或计时开始，避免偶发丢键导致进场原地站桩。"""
     if hasattr(task, 'sleep'):
@@ -845,10 +874,35 @@ class TowerTask(WWOneTimeTask, BaseCombatTask):
     def fight_once(self, job):
         """从点了开启挑战/重新挑战开始: 等进场 → 走到开战标记 → 按 F → 打 → 认结果。"""
         self.reset_combat_state(f'tower {job.label}')
-        if not self.wait_until(lambda: self.find_start_marker() or _has_f_prompt(self), time_out=60):
+        in_team_since = None
+        walk_attempts = 0
+        walked_to_f = False
+
+        def _arena_ready():
+            nonlocal in_team_since, walk_attempts, walked_to_f
+            if self.find_start_marker() or _has_f_prompt(self):
+                return True
+            if callable(getattr(self, 'in_team', None)) and self.in_team()[0]:
+                now = time.time()
+                if in_team_since is None:
+                    in_team_since = now
+                elif now - in_team_since >= 2.0 and walk_attempts < 2:
+                    walk_attempts += 1
+                    in_team_since = now
+                    walked = _walk_forward_to_start(self, max_seconds=6.0)
+                    if walked == 'f':
+                        walked_to_f = True
+                        return True
+                    if walked == 'marker':
+                        return True
+            else:
+                in_team_since = None
+            return False
+
+        if not self.wait_until(_arena_ready, time_out=60):
             self.capture(f'{job.tower}{job.floor}_no_marker')
             return '没进场或没找到开战标记'
-        if not _has_f_prompt(self) and not self.walk_to_box(
+        if not walked_to_f and not _has_f_prompt(self) and not self.walk_to_box(
                 self.find_start_marker, end_condition=self.find_f_with_text, time_out=30):
             return '走不到开战标记'
         if not self.load_chars():

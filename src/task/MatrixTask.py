@@ -53,7 +53,7 @@ from src.endgame.team_code import build_overrides, ensure_local_copy, note_progr
 from src.task.BaseCombatTask import BaseCombatTask, CharDeadException, NotInCombatException, TeamChangedException
 from src.task.TowerTask import (
     BOOK_LIST_BOX, BOOK_PANEL_BOX, CONFIRM_TEXT, EXIT_TEXT, GO_TEXT, LIST_MAX_PAGES, PAUSE_MENU_BOX, PROBE_MAX,
-    TowerTask, _has_f_prompt, _join, _press_f_to_start_combat,
+    TowerTask, _has_f_prompt, _join, _press_f_to_start_combat, _walk_forward_to_start,
 )
 from src.task.WWOneTimeTask import WWOneTimeTask
 from src.task.task_icons import task_icon
@@ -930,6 +930,8 @@ class MatrixTask(WWOneTimeTask, BaseCombatTask):
         超时 None。等的时候弹确认框照 start_dialog 处理。"""
         deadline = time.time() + time_out
         first = None  # 第一次读到的 (时刻, 剩余秒数)
+        in_team_since = None
+        walk_attempts = 0
         while time.time() < deadline:
             self.next_frame()
             if self.find_start_marker() or _has_f_prompt(self):
@@ -941,7 +943,17 @@ class MatrixTask(WWOneTimeTask, BaseCombatTask):
                         first = (time.time(), remaining)
                     elif first[1] - remaining >= 1:
                         return ARENA_RUNNING
+                now = time.time()
+                if in_team_since is None:
+                    in_team_since = now
+                elif now - in_team_since >= 2.5 and walk_attempts < 2 and callable(getattr(self, 'send_key_down', None)):
+                    walk_attempts += 1
+                    in_team_since = now
+                    walked = _walk_forward_to_start(self, max_seconds=6.0)
+                    if walked in ('f', 'marker'):
+                        return ARENA_MARKER
             else:
+                in_team_since = None
                 self.start_dialog()
             self.sleep(0.3)
         return None

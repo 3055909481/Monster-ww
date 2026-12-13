@@ -668,6 +668,123 @@ class ListPagingTest(unittest.TestCase):
         self.assertEqual(TowerTask.fight_once(task, job), 'success')
         self.assertEqual(pressed, ['f'])
 
+    def test_walk_forward_to_start_releases_w_on_f_marker_and_timeout(self):
+        from src.task.TowerTask import _walk_forward_to_start
+
+        # 1. Finds F prompt
+        keys = []
+        f_seq = [None, None, object()]
+        task_f = SimpleNamespace(
+            send_key_down=lambda k: keys.append(('down', k)),
+            send_key_up=lambda k: keys.append(('up', k)),
+            next_frame=lambda: None,
+            find_f_with_text=lambda: f_seq.pop(0) if f_seq else None,
+            find_start_marker=lambda: None,
+            sleep=lambda s: None,
+        )
+        self.assertEqual(_walk_forward_to_start(task_f, max_seconds=1.0), 'f')
+        self.assertEqual(keys, [('down', 'w'), ('up', 'w')])
+
+        # 2. Finds start marker
+        keys2 = []
+        m_seq = [None, object()]
+        task_m = SimpleNamespace(
+            send_key_down=lambda k: keys2.append(('down', k)),
+            send_key_up=lambda k: keys2.append(('up', k)),
+            next_frame=lambda: None,
+            find_f_with_text=lambda: None,
+            find_start_marker=lambda: m_seq.pop(0) if m_seq else None,
+            sleep=lambda s: None,
+        )
+        self.assertEqual(_walk_forward_to_start(task_m, max_seconds=1.0), 'marker')
+        self.assertEqual(keys2, [('down', 'w'), ('up', 'w')])
+
+        # 3. Timeout
+        keys3 = []
+        task_t = SimpleNamespace(
+            send_key_down=lambda k: keys3.append(('down', k)),
+            send_key_up=lambda k: keys3.append(('up', k)),
+            next_frame=lambda: None,
+            find_f_with_text=lambda: None,
+            find_start_marker=lambda: None,
+            sleep=lambda s: None,
+        )
+        self.assertIsNone(_walk_forward_to_start(task_t, max_seconds=0.05))
+        self.assertEqual(keys3, [('down', 'w'), ('up', 'w')])
+
+    def test_fight_once_walks_forward_when_marker_occluded_in_team(self):
+        events = []
+        f_visible = {'on': False}
+        clock = {'t': 100.0}
+
+        def fake_wait_until(pred, time_out=60):
+            for _ in range(10):
+                if pred():
+                    return True
+                clock['t'] += 1.0
+            return False
+
+        def fake_key_down(k):
+            events.append(('down', k))
+            f_visible['on'] = True
+
+        task = SimpleNamespace(
+            reset_combat_state=lambda reason: None,
+            wait_until=fake_wait_until,
+            find_start_marker=lambda: None,
+            find_f_with_text=lambda: object() if (f_visible['on'] and ('key', 'f') not in events) else None,
+            in_team=lambda: (True, 0, 3),
+            send_key_down=fake_key_down,
+            send_key_up=lambda k: events.append(('up', k)),
+            walk_to_box=lambda *a, **kw: self.fail('walk_to_box should be skipped once forward walk reaches F'),
+            load_chars=lambda: True,
+            chars=[SimpleNamespace()],
+            log_info=lambda msg: None,
+            sleep=lambda s: None,
+            send_key=lambda key, after_sleep=0: events.append(('key', key)),
+            next_frame=lambda: None,
+            get_abyss_remaining_time=lambda force=False: 0,
+            has_target=lambda: False,
+            force_abyss_combat=lambda: events.append('combat'),
+            combat_loop=lambda: None,
+            wait_result=lambda: 'success',
+            capture=lambda name: None,
+        )
+        job = SimpleNamespace(label='残响4', tower='left', floor=4)
+        with unittest.mock.patch('src.task.TowerTask.time.time', side_effect=lambda: clock['t']):
+            self.assertEqual(TowerTask.fight_once(task, job), 'success')
+        self.assertEqual(events, [('down', 'w'), ('up', 'w'), ('key', 'f'), 'combat'])
+
+    def test_matrix_wait_arena_walks_forward_when_marker_occluded(self):
+        from src.task.MatrixTask import ARENA_MARKER, MatrixTask
+
+        events = []
+        f_visible = {'on': False}
+        clock = {'t': 200.0}
+
+        def fake_sleep(s):
+            clock['t'] += 1.5
+
+        def fake_key_down(k):
+            events.append(('down', k))
+            f_visible['on'] = True
+
+        task = SimpleNamespace(
+            next_frame=lambda: None,
+            find_start_marker=lambda: None,
+            find_f_with_text=lambda: object() if f_visible['on'] else None,
+            in_team=lambda: (True, 0, 3),
+            get_abyss_remaining_time=lambda force=False: 240.0,
+            send_key_down=fake_key_down,
+            send_key_up=lambda k: events.append(('up', k)),
+            start_dialog=lambda: False,
+            sleep=fake_sleep,
+        )
+        with unittest.mock.patch('src.task.MatrixTask.time.time', side_effect=lambda: clock['t']):
+            res = MatrixTask.wait_arena(task, time_out=10.0)
+        self.assertEqual(res, ARENA_MARKER)
+        self.assertEqual(events, [('down', 'w'), ('up', 'w')])
+
 
 if __name__ == '__main__':
     unittest.main()
