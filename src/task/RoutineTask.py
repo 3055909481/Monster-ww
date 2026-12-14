@@ -368,9 +368,11 @@ class RoutineTask(WWOneTimeTask, BaseCombatTask):
                 from Mon import CannotFindException as _CannotFind
                 try:
                     self.ensure_main(time_out=180)
-                except (_TaskDisabled, _CannotFind, AccountBannedException):
-                    # 用户主动停止 / 卡在登录页(已触发退出) / 账号封禁, 都不再重试,
-                    # 否则 retry 会把登录超时或封禁弹窗吞掉继续空转。
+                except (_TaskDisabled, _CannotFind):
+                    # 用户主动停止 / 卡在登录页(已触发退出), 都不再重试,
+                    # 否则 retry 会把登录超时吞掉继续空转。
+                    raise
+                except AccountBannedException:
                     raise
                 except Exception as first_error:
                     _routine_diag('login-world-timeout', level=logging.WARNING,

@@ -2513,7 +2513,9 @@ class BaseWWTask(BaseTask):
                 return False
 
             # 检测账号封禁弹窗：记录封禁/解封时间并关闭/退出弹窗，抛出 AccountBannedException 以便跳过该账号。
-            self.handle_account_banned(texts)
+            handle_ban = getattr(self, 'handle_account_banned', None)
+            if callable(handle_ban):
+                handle_ban(texts)
 
             login_box = self.box_of_screen(0.3, 0.3, 0.7, 0.7, hcenter=True, vcenter=True)
             login = [
