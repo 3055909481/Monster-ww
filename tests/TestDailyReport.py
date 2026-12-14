@@ -409,13 +409,15 @@ class TestAccountBanHandling(unittest.TestCase):
         MultiAccountConfigStore(self.folder).save([
             {'account_key': '13100007250', 'server': '国服', 'task': None, 'enabled': True, 'config': {}},
         ])
-        tz = timezone(timedelta(hours=8))
+        tz = datetime.now().astimezone().tzinfo or timezone(timedelta(hours=8))
         now = datetime(2026, 12, 14, 20, 0, 0, tzinfo=tz)
+        banned_at_iso = now.isoformat(timespec='seconds')
+        unban_at_iso = datetime(2026, 12, 15, 19, 34, 0, tzinfo=tz).isoformat(timespec='seconds')
         store = AccountProfileStore(self.folder)
         store.record_ban(
             '13100007250',
-            banned_at='2026-12-14T20:00:00+08:00',
-            unban_at='2026-12-15T19:34:00+08:00',
+            banned_at=banned_at_iso,
+            unban_at=unban_at_iso,
             remaining_text='0天23小时34分钟',
             reason='使用第三方软件',
             server='国服',
