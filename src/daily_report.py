@@ -273,7 +273,7 @@ class DailyReportStore:
             }
         else:
             account_row['server'] = server or account_row.get('server', '')
-            if status == 'failed' or account_row.get('status') != 'failed':
+            if status in ('failed', 'banned') or account_row.get('status') not in ('failed', 'banned'):
                 account_row['status'] = status
             account_row['finished_at'] = finished_at or datetime.now().astimezone().isoformat(timespec='seconds')
             if plan:
@@ -322,7 +322,7 @@ class DailyReportStore:
             account_row['server'] = server or account_row.get('server', '')
             # A later standalone task finishing successfully shouldn't hide an
             # earlier routine failure; keep the worst status seen today.
-            if status == 'failed' or account_row.get('status') not in ('success', 'failed'):
+            if status in ('failed', 'banned') or account_row.get('status') not in ('success', 'failed', 'banned'):
                 account_row['status'] = status
             account_row['finished_at'] = finished_at or datetime.now().astimezone().isoformat(timespec='seconds')
         groups = account_row.setdefault('groups', [])
@@ -557,7 +557,8 @@ def summarize(report):
                 step_runs += step_run_count(step)
     return {
         'total': total, 'success': success,
-        'partial': sum(row.get('status') not in ('success', 'failed') for row in rows),
-        'failed': sum(row.get('status') == 'failed' for row in rows),
+        'partial': sum(row.get('status') not in ('success', 'failed', 'banned') for row in rows),
+        'failed': sum(row.get('status') in ('failed', 'banned') for row in rows),
+        'banned': sum(row.get('status') == 'banned' for row in rows),
         'stamina': stamina, 'step_runs': step_runs,
     }
