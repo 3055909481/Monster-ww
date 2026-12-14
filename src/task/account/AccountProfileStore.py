@@ -254,6 +254,29 @@ class AccountProfileStore:
 
         return self._mutate(account_key, apply)
 
+    def record_ban(self, account_key, *, banned_at=None, unban_at='',
+                   remaining_text='', reason='', server=None, now=None):
+        """Record an account ban timestamp and expected unban timestamp."""
+        def apply(entry):
+            if server is not None and str(server).strip():
+                entry['server'] = str(server).strip()
+            entry['ban'] = {
+                'active': True,
+                'banned_at': str(banned_at or _now_iso(now)),
+                'unban_at': str(unban_at or ''),
+                'remaining_text': str(remaining_text or ''),
+                'reason': str(reason or '账号封禁'),
+            }
+
+        return self._mutate(account_key, apply)
+
+    def clear_ban(self, account_key):
+        """Clear an active ban marker once the account logs in normally."""
+        def apply(entry):
+            entry.pop('ban', None)
+
+        return self._mutate(account_key, apply)
+
     def update_stamina(self, account_key, current, back_up=None, server='',
                        source='game', max_stamina=DAILY_STAMINA_CAP, now=None):
         try:
@@ -630,6 +653,41 @@ def _has_garden_in_report(report_row):
     return False
 
 
+def _ban_view(profile, now=None):
+    ban = profile.get('ban') if isinstance(profile, dict) else None
+    if not isinstance(ban, dict) or not ban.get('active', True):
+        return None
+    banned_raw = str(ban.get('banned_at') or '').strip()
+    if not banned_raw:
+        return None
+    unban_raw = str(ban.get('unban_at') or '').strip()
+    unban_dt = _parse_iso(unban_raw)
+    cur_dt = _now_naive(now)
+    remaining_text = str(ban.get('remaining_text') or '')
+    if unban_dt is not None:
+        left_seconds = int((_now_naive(unban_dt) - cur_dt).total_seconds())
+        if left_seconds <= 0:
+            return None
+        days, rem = divmod(left_seconds, 86400)
+        hours, rem = divmod(rem, 3600)
+        minutes = rem // 60
+        remaining_text = f'{days}天{hours}小时{minutes}分钟' if days else f'{hours}小时{minutes}分钟'
+
+    def _fmt(iso_str):
+        dt = _parse_iso(iso_str)
+        return dt.strftime('%Y-%m-%d %H:%M') if dt is not None else (iso_str[:16].replace('T', ' ') if iso_str else '—')
+
+    return {
+        'active': True,
+        'banned_at': banned_raw,
+        'banned_at_text': _fmt(banned_raw),
+        'unban_at': unban_raw,
+        'unban_text': _fmt(unban_raw) if unban_raw else '未知',
+        'remaining_text': remaining_text or '未知时长',
+        'reason': str(ban.get('reason') or '账号封禁'),
+    }
+
+
 def build_account_cards_data(folder='configs', day=None, now=None):
     """Build rich per-account card view models for DailyReportTab (pure Python).
 
@@ -639,6 +697,7 @@ def build_account_cards_data(folder='configs', day=None, now=None):
     report_store = DailyReportStore(folder)
     dates = report_store.available_dates(now=now)
     selected_day = day or (dates[0] if dates else game_day(now))
+    is_today = (selected_day == game_day(now))
     selected_moment = _day_to_moment(selected_day, now=now)
     selected_week = _week_tag(selected_moment)
 
@@ -823,6 +882,9 @@ def build_account_cards_data(folder='configs', day=None, now=None):
             })
 
         status = str(row_data.get('status') or ('idle' if not has_execution else 'partial'))
+        ban_info = _ban_view(profile, now=now)
+        if ban_info and is_today and status != 'success':
+            status = 'banned'
         cards.append({
             'account_key': key,
             'account': display_name,
@@ -830,6 +892,7 @@ def build_account_cards_data(folder='configs', day=None, now=None):
             'enabled': bool(cfg.get('enabled', True)),
             'has_execution': has_execution,
             'status': status,
+            'ban': ban_info,
             'finished_at': str(row_data.get('finished_at') or ''),
             'plan': str(row_data.get('plan') or ''),
             'groups': groups,

@@ -5,7 +5,7 @@ import win32api
 from Mon import PostMessageInteraction
 from Mon.task.exceptions import TaskDisabledException, WaitFailedException
 
-from src.task.BaseWWTask import LOGIN_TEXTS
+from src.task.BaseWWTask import LOGIN_TEXTS, AccountBannedException
 from src.task.DailyTask import DailyTask
 from src.task.MouseResetTask import MouseResetTask
 from src.task.MultiAccountDailyTask import (
@@ -141,6 +141,34 @@ class MultiAccountConfigTask(MultiAccountDailyTask):
                     # 用户主动停止：记录后仍中断，尊重停止操作。
                     record_result(account, 'cancelled', '任务已停止')
                     raise
+                except AccountBannedException as error:
+                    # 账号封禁：记录封禁状态与预计解封时间，跳过当前账号并继续队列。
+                    record_result(account, 'banned', str(error))
+                    if hasattr(self, 'record_account_ban'):
+                        self.record_account_ban(
+                            {
+                                'banned_at': error.banned_at,
+                                'unban_at': error.unban_at,
+                                'remaining_text': error.remaining_text,
+                                'reason': '账号封禁',
+                            },
+                            account_key=account['account_key'],
+                            server=target_server or '',
+                        )
+                    self.log_warning(f"账号 {display_account(account['account_key'])} 已被封禁，跳过继续下一个：{error}")
+                    failed.append(display_account(account['account_key']))
+                    self.info_set('失败账号', failed.copy())
+                    try:
+                        if self.hwnd and not self.hwnd.exists:
+                            self.start_device()
+                            self._wait_for_login_screen()
+                        else:
+                            combo = self._login_combo() if hasattr(self, '_login_combo') else None
+                            if not (isinstance(combo, int) and combo > 0):
+                                self._wait_for_login_screen()
+                    except Exception as cleanup_error:
+                        self.log_warning(self.tr('Failed to return to login screen after account failure: {error}').format(error=cleanup_error))
+                    continue
                 except Exception as error:
                     # 单个账号失败不应中断整个队列：记录失败结果，尽力回到
                     # 登录页后继续下一个账号。后续账号有独立的 config/server
@@ -321,11 +349,18 @@ class MultiAccountConfigTask(MultiAccountDailyTask):
                 # 才让该账号标记为 failed，由队列隔离继续下一个账号。
                 try:
                     self.ensure_main(time_out=180)
-                except TaskDisabledException:
-                    raise  # 用户主动停止，不重试
+                except (TaskDisabledException, AccountBannedException):
+                    raise  # 用户主动停止或账号封禁，不重试
                 except Exception as first_error:
                     self.log_warning(self.tr('Login did not reach the game world ({error}); retrying once.').format(error=first_error))
                     self.ensure_main(time_out=180)
+                try:
+                    from src.task.account.AccountProfileStore import AccountProfileStore
+                    cfg_folder = getattr(getattr(self, 'executor', None), 'config_folder', '')
+                    if cfg_folder:
+                        AccountProfileStore(cfg_folder).clear_ban(account_key)
+                except Exception:
+                    pass
                 self.log_info(self.tr('{account} logged in successfully').format(account=display_account(account_key)))
             finally:
                 self._login_cursor_active = previous_cursor_mode

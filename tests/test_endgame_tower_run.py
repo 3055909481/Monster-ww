@@ -785,6 +785,40 @@ class ListPagingTest(unittest.TestCase):
         self.assertEqual(res, ARENA_MARKER)
         self.assertEqual(events, [('down', 'w'), ('up', 'w')])
 
+    def test_fight_once_starts_f_watcher_only_before_combat_and_stops_on_combat_or_timeout(self):
+        events = []
+        task = SimpleNamespace(
+            reset_combat_state=lambda reason: None,
+            wait_until=lambda pred, time_out=60: bool(pred()),
+            find_start_marker=lambda: None,
+            find_f_with_text=lambda: None if ('key', 'f') in events else object(),
+            load_chars=lambda: True,
+            chars=[SimpleNamespace()],
+            log_info=lambda msg: None,
+            sleep=lambda s: None,
+            send_key=lambda key, after_sleep=0: events.append(('key', key)),
+            next_frame=lambda: None,
+            get_abyss_remaining_time=lambda force=False: 0,
+            has_target=lambda: False,
+            force_abyss_combat=lambda: events.append('force_combat'),
+            combat_loop=lambda: events.append('combat_loop'),
+            wait_result=lambda: 'success',
+            capture=lambda name: events.append(('capture', name)),
+        )
+        job = SimpleNamespace(label='深境1', tower='middle', floor=1)
+        with unittest.mock.patch('src.task.TowerTask.f_key_watcher.start', side_effect=lambda cb: events.append('f_start')), \
+                unittest.mock.patch('src.task.TowerTask.f_key_watcher.stop', side_effect=lambda: events.append('f_stop')):
+            self.assertEqual(TowerTask.fight_once(task, job), 'success')
+        self.assertEqual(events[0], 'f_start')
+        self.assertLess(events.index('f_stop'), events.index('combat_loop'))
+
+        events.clear()
+        task.wait_until = lambda pred, time_out=60: False
+        with unittest.mock.patch('src.task.TowerTask.f_key_watcher.start', side_effect=lambda cb: events.append('f_start')), \
+                unittest.mock.patch('src.task.TowerTask.f_key_watcher.stop', side_effect=lambda: events.append('f_stop')):
+            self.assertEqual(TowerTask.fight_once(task, job), '没进场或没找到开战标记')
+        self.assertEqual(events, ['f_start', ('capture', 'middle1_no_marker'), 'f_stop'])
+
 
 if __name__ == '__main__':
     unittest.main()

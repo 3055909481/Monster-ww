@@ -16,7 +16,7 @@ from Mon import Logger, PostMessageInteraction, TaskDisabledException
 from Mon.task.exceptions import WaitFailedException
 
 from src.task.BaseWWTask import (
-    LOGIN_TEXTS, LOGIN_UPDATE_RESTART_RETRIES, LoginRestartedException,
+    LOGIN_TEXTS, LOGIN_UPDATE_RESTART_RETRIES, AccountBannedException, LoginRestartedException,
 )
 from src.task.BaseCombatTask import BaseCombatTask
 from src.task.DailyTask import DailyTask
@@ -368,9 +368,9 @@ class RoutineTask(WWOneTimeTask, BaseCombatTask):
                 from Mon import CannotFindException as _CannotFind
                 try:
                     self.ensure_main(time_out=180)
-                except (_TaskDisabled, _CannotFind):
-                    # 用户主动停止 / 卡在登录页(已触发退出), 都不再重试,
-                    # 否则 retry 会把登录超时吞掉继续空转。
+                except (_TaskDisabled, _CannotFind, AccountBannedException):
+                    # 用户主动停止 / 卡在登录页(已触发退出) / 账号封禁, 都不再重试,
+                    # 否则 retry 会把登录超时或封禁弹窗吞掉继续空转。
                     raise
                 except Exception as first_error:
                     _routine_diag('login-world-timeout', level=logging.WARNING,
@@ -408,6 +408,13 @@ class RoutineTask(WWOneTimeTask, BaseCombatTask):
                 try:
                     from src.schedule_runtime import set_current_account
                     set_current_account(account_key)
+                except Exception:
+                    pass
+                try:
+                    from src.task.account.AccountProfileStore import AccountProfileStore
+                    cfg_folder = getattr(getattr(self, 'executor', None), 'config_folder', '')
+                    if cfg_folder:
+                        AccountProfileStore(cfg_folder).clear_ban(account_key)
                 except Exception:
                     pass
                 _routine_diag('login-world-confirmed', target=display_account(account_key))

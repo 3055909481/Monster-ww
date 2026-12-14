@@ -12,7 +12,7 @@ from src.task.DailyTask import DailyTask
 from src.task.BaseWWTask import delegate_sleep_check
 from src.task.WWOneTimeTask import WWOneTimeTask
 from src.task.BaseCombatTask import BaseCombatTask
-from src.task.BaseWWTask import LOGIN_TEXTS
+from src.task.BaseWWTask import LOGIN_TEXTS, AccountBannedException
 from src.task.MouseResetTask import MouseResetTask
 from src.task.task_icons import task_icon
 
@@ -167,7 +167,34 @@ class MultiAccountDailyTask(WWOneTimeTask, BaseCombatTask):
 
             self.info_set('Completed', self.done_set)
 
-            while next_account := self._select_and_login_account():
+            while True:
+                try:
+                    next_account = self._select_and_login_account()
+                except AccountBannedException as ban_error:
+                    banned_account = getattr(self, '_last_selected_account', '') or ''
+                    if banned_account:
+                        self._mark_done(banned_account)
+                    if hasattr(self, 'record_account_ban'):
+                        self.record_account_ban(
+                            {
+                                'banned_at': ban_error.banned_at,
+                                'unban_at': ban_error.unban_at,
+                                'remaining_text': ban_error.remaining_text,
+                                'reason': '账号封禁',
+                            },
+                            account_key=banned_account,
+                        )
+                    self.log_warning(f'账号 {banned_account or "未知"} 已被封禁，跳过继续下一个：{ban_error}')
+                    try:
+                        if self.hwnd and not self.hwnd.exists:
+                            self.start_device()
+                        self._wait_for_login_screen()
+                    except Exception as cleanup_error:
+                        self.log_warning(self.tr('Failed to return to login screen after account failure: {error}').format(error=cleanup_error))
+                        break
+                    continue
+                if not next_account:
+                    break
                 set_current_account(next_account)
                 self.info_set('Completed', self.done_set)
                 try:
@@ -327,6 +354,7 @@ class MultiAccountDailyTask(WWOneTimeTask, BaseCombatTask):
                     raise Exception(self.tr('Failed to switch account'))
             if not current_account:
                 raise WaitFailedException()
+            self._last_selected_account = current_account
             self.sleep(4)
             texts = self.ocr()
             login_btn = self.find_boxes(texts, boundary=self.box_of_screen(0.3, 0.3, 0.7, 0.8),

@@ -41,6 +41,27 @@ def f_settings(task):
     return True, 0.0
 
 
+def _get_watch_stop_event(task):
+    ev = getattr(task, '_axis_watch_stop', None)
+    if ev is None:
+        ev = threading.Event()
+        task._axis_watch_stop = ev
+    else:
+        ev.clear()
+    return ev
+
+
+def stop_watches(task):
+    """停止该任务上的 enable/F 监视线程，避免在非打本期间常驻轮询。"""
+    if task is None:
+        return
+    ev = getattr(task, '_axis_watch_stop', None)
+    if ev is not None:
+        ev.set()
+    task._ww_enable_watch_started = False
+    task._f_watch_started = False
+
+
 def start_enable_watch(task, logger=None):
     """盯 task.enabled 的 False->True 跳变, 把时刻记到 task._ww_task_restarted_at。每个 task 只启一次。
 
@@ -49,12 +70,13 @@ def start_enable_watch(task, logger=None):
     if getattr(task, '_ww_enable_watch_started', False):
         return
     task._ww_enable_watch_started = True
+    stop_event = _get_watch_stop_event(task)
     if not hasattr(task, '_ww_task_restarted_at'):
         task._ww_task_restarted_at = -1
 
     def watch():
         was_on = None
-        while True:
+        while not stop_event.is_set():
             try:
                 now_on = bool(getattr(task, 'enabled', False))
                 if was_on is False and now_on:
@@ -62,7 +84,7 @@ def start_enable_watch(task, logger=None):
                     if logger:
                         logger.info('auto combat re-enabled -> opener re-armed')
                 was_on = now_on
-                time.sleep(ENABLE_POLL_INTERVAL)
+                stop_event.wait(ENABLE_POLL_INTERVAL)
             except Exception:
                 return
 
@@ -74,6 +96,7 @@ def start_f_watch(task, logger=None):
     if getattr(task, '_f_watch_started', False):
         return
     task._f_watch_started = True
+    stop_event = _get_watch_stop_event(task)
     if not hasattr(task, '_f_last_press'):
         # -1 = 从没按过, 跟 last_opener 的"没跑过"对齐(给 0 的话开局第一次判定恒成立)
         task._f_last_press = -1
@@ -93,7 +116,7 @@ def start_f_watch(task, logger=None):
             return
         last_log = 0
         was_down = False
-        while True:
+        while not stop_event.is_set():
             try:
                 # 只读高位: 低位读一次就清而且整个进程共享, 会和别的读者互相吃掉
                 down = bool(user32.GetAsyncKeyState(F_VK) & 0x8000)
@@ -105,7 +128,7 @@ def start_f_watch(task, logger=None):
                             logger.info('physical F pressed while the macro is running '
                                         '(manual execution) - opener NOT re-armed')
                         was_down = down
-                        time.sleep(F_POLL_INTERVAL)
+                        stop_event.wait(F_POLL_INTERVAL)
                         continue
                     task._f_last_press = now
                     task._f_pressed_at = now
@@ -113,7 +136,7 @@ def start_f_watch(task, logger=None):
                         last_log = now
                         logger.info('physical F pressed, opener re-armed')
                 was_down = down
-                time.sleep(F_POLL_INTERVAL)
+                stop_event.wait(F_POLL_INTERVAL)
             except Exception:
                 return
 

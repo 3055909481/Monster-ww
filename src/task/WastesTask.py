@@ -42,11 +42,12 @@ from src.endgame.wastes_run import (
     parse_result, result_text, row_shift, same_level_name, save_resist, team_spots, zone_go,
 )
 from src.endgame.wastes_tokens import GOLD, catalog, find_token, gold_element, preference, save_gold
+from src.combat.FKeyStart import f_key_watcher
 from src.task.BaseCombatTask import BaseCombatTask, CharDeadException, NotInCombatException, TeamChangedException
 from src.endgame.tower_run import PAGE_PERIODIC, PAGE_UNKNOWN, PAGE_WORLD, Page
 from src.task.TowerTask import (
     BOOK_LIST_BOX, DIALOG_BOX, LIST_MAX_PAGES, PROBE_MAX, TowerTask, _has_f_prompt, _join, _press_f_to_start_combat,
-    _walk_forward_to_start,
+    _start_endgame_f_watch, _stop_endgame_f_watch, _walk_forward_to_start,
 )
 from src.task.WWOneTimeTask import WWOneTimeTask
 from src.task.task_icons import task_icon
@@ -659,27 +660,32 @@ class WastesTask(WWOneTimeTask, BaseCombatTask):
         self.reset_combat_state(f'wastes {job.label}')
         started = time.time()
         fought = 0
-        while time.time() - started < LEVEL_TIME_OUT:
-            state = self.wait_arena_or_result()
-            if state == 'result':
-                return True if fought else '没打就出结算了'
-            if state is None:
-                self.capture(f'{job.level}_unknown_arena')
-                return '没进场或没找到开战标记' if not fought else '没认出结算'
-            fought += 1
-            if state == 'marker' and not _has_f_prompt(self) and not self.walk_to_box(
-                    self.find_start_marker, end_condition=self.find_f_with_text, time_out=30):
-                return '走不到开战标记'
-            if not self.load_chars():
-                return '认不出场上的队伍'
-            loaded = tuple(char.__class__.__name__ for char in self.chars if char is not None)
-            self.log_info(f'{job.label} 第 {fought} 段开打: ' + ', '.join(loaded))
-            if state == 'marker':
-                _press_f_to_start_combat(self)
-            note_program_f_press(self)
-            self.force_abyss_combat()
-            self.combat_loop()
-        return '打太久了'
+        try:
+            while time.time() - started < LEVEL_TIME_OUT:
+                _start_endgame_f_watch(self)
+                state = self.wait_arena_or_result()
+                if state == 'result':
+                    return True if fought else '没打就出结算了'
+                if state is None:
+                    self.capture(f'{job.level}_unknown_arena')
+                    return '没进场或没找到开战标记' if not fought else '没认出结算'
+                fought += 1
+                if state == 'marker' and not _has_f_prompt(self) and not self.walk_to_box(
+                        self.find_start_marker, end_condition=self.find_f_with_text, time_out=30):
+                    return '走不到开战标记'
+                if not self.load_chars():
+                    return '认不出场上的队伍'
+                loaded = tuple(char.__class__.__name__ for char in self.chars if char is not None)
+                self.log_info(f'{job.label} 第 {fought} 段开打: ' + ', '.join(loaded))
+                if state == 'marker':
+                    _press_f_to_start_combat(self)
+                note_program_f_press(self)
+                self.force_abyss_combat()
+                f_key_watcher.stop()
+                self.combat_loop()
+            return '打太久了'
+        finally:
+            _stop_endgame_f_watch(self)
 
     def wait_arena_or_result(self, time_out=90):
         """等: 开战标记 'marker'; 计时在走(没标记直接开打) 'running'; 结算/回到海域详情 'result'; 超时 None。"""

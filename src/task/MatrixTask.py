@@ -50,10 +50,12 @@ from src.endgame.planner import (
 from src.endgame.roster import load_roster
 from src.endgame.settings import load_settings, matrix_stable, plan_options
 from src.endgame.team_code import build_overrides, ensure_local_copy, note_program_f_press, use_team_code
+from src.combat.FKeyStart import f_key_watcher
 from src.task.BaseCombatTask import BaseCombatTask, CharDeadException, NotInCombatException, TeamChangedException
 from src.task.TowerTask import (
     BOOK_LIST_BOX, BOOK_PANEL_BOX, CONFIRM_TEXT, EXIT_TEXT, GO_TEXT, LIST_MAX_PAGES, PAUSE_MENU_BOX, PROBE_MAX,
-    TowerTask, _has_f_prompt, _join, _press_f_to_start_combat, _walk_forward_to_start,
+    TowerTask, _has_f_prompt, _join, _press_f_to_start_combat, _start_endgame_f_watch, _stop_endgame_f_watch,
+    _walk_forward_to_start,
 )
 from src.task.WWOneTimeTask import WWOneTimeTask
 from src.task.task_icons import task_icon
@@ -902,28 +904,33 @@ class MatrixTask(WWOneTimeTask, BaseCombatTask):
         self.reset_combat_state(f'matrix {job.label}')
         self.fallen = set()
         self.switch_target = (None, 0.0)
-        arena = self.wait_arena()
-        if arena is None:
-            self.capture(f'{job.number}_no_marker')
-            return '没进场或没找到开战标记'
-        if arena == ARENA_MARKER and not _has_f_prompt(self) and not self.walk_to_box(
-                self.find_start_marker, end_condition=self.find_f_with_text, time_out=30):
-            return '走不到开战标记'
-        if not self.load_chars():
-            return '认不出场上的队伍'
-        loaded = tuple(char.__class__.__name__ for char in self.chars if char is not None)
-        self.log_info(f'{job.label} 开打: ' + ', '.join(loaded))
-        if arena == ARENA_MARKER:
-            _press_f_to_start_combat(self)
-        else:
-            self.log_info('没看到开战标记, 计时已经在走: 直接开打')
-        note_program_f_press(self)  # 持宏队伍从启动轴第一格开始
-        self.force_abyss_combat()
-        self.combat_loop()
-        if self.wait_result() is None:
-            self.capture(f'{job.number}_no_result')
-            return '没认出结算页'
-        return parse_result(_join(self.ocr(*RESULT_LEFT_BOX, name='matrix_result')))
+        _start_endgame_f_watch(self)
+        try:
+            arena = self.wait_arena()
+            if arena is None:
+                self.capture(f'{job.number}_no_marker')
+                return '没进场或没找到开战标记'
+            if arena == ARENA_MARKER and not _has_f_prompt(self) and not self.walk_to_box(
+                    self.find_start_marker, end_condition=self.find_f_with_text, time_out=30):
+                return '走不到开战标记'
+            if not self.load_chars():
+                return '认不出场上的队伍'
+            loaded = tuple(char.__class__.__name__ for char in self.chars if char is not None)
+            self.log_info(f'{job.label} 开打: ' + ', '.join(loaded))
+            if arena == ARENA_MARKER:
+                _press_f_to_start_combat(self)
+            else:
+                self.log_info('没看到开战标记, 计时已经在走: 直接开打')
+            note_program_f_press(self)  # 持宏队伍从启动轴第一格开始
+            self.force_abyss_combat()
+            f_key_watcher.stop()
+            self.combat_loop()
+            if self.wait_result() is None:
+                self.capture(f'{job.number}_no_result')
+                return '没认出结算页'
+            return parse_result(_join(self.ocr(*RESULT_LEFT_BOX, name='matrix_result')))
+        finally:
+            _stop_endgame_f_watch(self)
 
     def wait_arena(self, time_out=60):
         """点了前往以后等进场: 看到开战标记 ARENA_MARKER; 没标记但计时在往下走(进场就开打) ARENA_RUNNING;

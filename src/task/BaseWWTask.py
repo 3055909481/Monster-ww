@@ -72,6 +72,73 @@ class LoginRestartedException(Exception):
     """登录过程中游戏因更新重启，当前账号列表已失效，必须重新选号。"""
 
 
+class AccountBannedException(Exception):
+    """账号已被封禁，需跳过该账号并在看板记录封禁时间。"""
+
+    def __init__(self, message='', *, remaining_seconds=0, remaining_text='',
+                 banned_at='', unban_at='', raw_text=''):
+        super().__init__(message)
+        self.remaining_seconds = int(remaining_seconds or 0)
+        self.remaining_text = str(remaining_text or '')
+        self.banned_at = str(banned_at or '')
+        self.unban_at = str(unban_at or '')
+        self.raw_text = str(raw_text or '')
+
+
+_BAN_POPUP_TEXT_RE = re.compile(
+    r'已经被封禁|已被封禁|账号.*封禁|賬號.*封禁|封禁.*剩余时间|封禁.*剩餘時間|account.*banned',
+    re.IGNORECASE,
+)
+_BAN_DURATION_RE = re.compile(
+    r'剩[余餘]时间\s*(?:(\d+)\s*天)?\s*(?:(\d+)\s*小[时時])?\s*(?:(\d+)\s*分(?:[钟鐘])?)?'
+)
+_BAN_EXIT_TEXT_RE = re.compile(r'^(?:退出游戏|退出遊戲|Exit\s*Game)$', re.IGNORECASE)
+
+
+def parse_ban_popup_text(text, now=None):
+    """解析封禁弹窗 OCR 文本，返回封禁时间、预计解封时间与剩余时长；未命中返回 None。"""
+    raw = str(text or '').strip()
+    if not raw:
+        return None
+    compact = re.sub(r'\s+', '', raw)
+    if not _BAN_POPUP_TEXT_RE.search(compact):
+        if not ('封禁' in compact and ('剩余时间' in compact or '剩餘時間' in compact or '退出游戏' in compact or '退出遊戲' in compact)):
+            return None
+    days = hours = minutes = 0
+    remaining_text = ''
+    dur_match = _BAN_DURATION_RE.search(compact)
+    if dur_match:
+        days = int(dur_match.group(1) or 0)
+        hours = int(dur_match.group(2) or 0)
+        minutes = int(dur_match.group(3) or 0)
+        parts = []
+        if days or ('天' in dur_match.group(0)):
+            parts.append(f'{days}天')
+        if hours or ('小时' in dur_match.group(0)) or ('小時' in dur_match.group(0)):
+            parts.append(f'{hours}小时')
+        if minutes or ('分' in dur_match.group(0)):
+            parts.append(f'{minutes}分钟')
+        remaining_text = ''.join(parts)
+    remaining_seconds = days * 86400 + hours * 3600 + minutes * 60
+    moment = now or datetime.now().astimezone()
+    if getattr(moment, 'tzinfo', None) is None:
+        moment = moment.astimezone()
+    banned_at = moment.isoformat(timespec='seconds')
+    unban_at = (
+        (moment + timedelta(seconds=remaining_seconds)).isoformat(timespec='seconds')
+        if remaining_seconds > 0 else ''
+    )
+    reason = '使用第三方软件' if ('第三方' in compact) else '账号封禁'
+    return {
+        'reason': reason,
+        'remaining_seconds': remaining_seconds,
+        'remaining_text': remaining_text or '未知时长',
+        'banned_at': banned_at,
+        'unban_at': unban_at,
+        'raw_text': raw,
+    }
+
+
 def _cloud_mode(task):
     """只接受真正的 bool；mock/autospec 的 Mock 返回值一律视为 PC。"""
     try:
@@ -2320,6 +2387,109 @@ class BaseWWTask(BaseTask):
                 self._resource_verify_pending = False
                 self._handling_resource_verify = False
 
+    def record_account_ban(self, ban_info, account_key='', server=''):
+        """将封禁状态与封禁/预计解封时间写入 AccountProfileStore 与 DailyReportStore。"""
+        if not isinstance(ban_info, dict):
+            return
+        resolved_account = str(
+            account_key
+            or self._target_account_key()
+            or getattr(self, '_flow_account_key', '')
+            or ''
+        ).strip()
+        if not resolved_account:
+            try:
+                from src.schedule_runtime import get_current_account
+                resolved_account = str(get_current_account() or '').strip()
+            except Exception:
+                resolved_account = ''
+        resolved_server = str(server or '').strip()
+        if not resolved_server:
+            try:
+                from config import effective_server
+                resolved_server = str(effective_server() or '').strip()
+            except Exception:
+                resolved_server = ''
+        config_folder = getattr(getattr(self, 'executor', None), 'config_folder', 'configs') or 'configs'
+        if resolved_account:
+            try:
+                from src.task.account.AccountProfileStore import AccountProfileStore
+                AccountProfileStore(config_folder).record_ban(
+                    resolved_account,
+                    banned_at=ban_info.get('banned_at', ''),
+                    unban_at=ban_info.get('unban_at', ''),
+                    remaining_text=ban_info.get('remaining_text', ''),
+                    reason=ban_info.get('reason', ''),
+                    server=resolved_server or None,
+                )
+            except Exception as err:
+                logger.debug(f'record_account_ban profile store failed: {err}')
+        try:
+            from src.daily_report import DailyReportStore
+            unban_at = str(ban_info.get('unban_at') or '')
+            unban_short = unban_at[:16].replace('T', ' ') if unban_at else ''
+            rewards = [f'预计解封 {unban_short}'] if unban_short else []
+            DailyReportStore(config_folder).record_task(
+                '账号封禁',
+                account=resolved_account,
+                server=resolved_server,
+                status='banned',
+                sub=ban_info.get('remaining_text', ''),
+                reward=rewards,
+            )
+        except Exception as err:
+            logger.debug(f'record_account_ban daily report failed: {err}')
+
+    def handle_account_banned(self, texts=None):
+        """检测并处理封禁弹窗；命中时记录封禁信息、关闭弹窗并抛出 AccountBannedException。"""
+        if texts is None:
+            texts = self.ocr(log=self.debug)
+        joined = ' '.join(str(getattr(box, 'name', '') or '') for box in (texts or []))
+        ban_info = parse_ban_popup_text(joined)
+        if not ban_info:
+            return False
+        account_key = str(
+            self._target_account_key()
+            or getattr(self, '_flow_account_key', '')
+            or ''
+        ).strip()
+        if not account_key:
+            try:
+                from src.schedule_runtime import get_current_account
+                account_key = str(get_current_account() or '').strip()
+            except Exception:
+                account_key = ''
+        self.record_account_ban(ban_info, account_key=account_key)
+        try:
+            self.screenshot('account_banned')
+        except Exception:
+            pass
+        rem = ban_info.get('remaining_text') or '未知时长'
+        unban_at = ban_info.get('unban_at') or ''
+        msg = f'账号已被封禁（剩余 {rem}' + (f'，预计解封 {unban_at[:16].replace("T", " ")}' if unban_at else '') + '）'
+        self.log_warning(msg)
+        # 优先点击弹窗右上 X 返回登录界面，若弹窗仍在则点击「退出游戏」。
+        try:
+            self.click_relative(0.758, 0.355, after_sleep=1.5)
+            after_texts = self.ocr(log=self.debug)
+            after_joined = ' '.join(str(getattr(box, 'name', '') or '') for box in (after_texts or []))
+            if parse_ban_popup_text(after_joined):
+                exit_btns = self.find_boxes(after_texts, match=_BAN_EXIT_TEXT_RE)
+                if exit_btns:
+                    self.click(exit_btns[0], after_sleep=2.0)
+                else:
+                    self.click_relative(0.655, 0.642, after_sleep=2.0)
+        except Exception:
+            pass
+        raise AccountBannedException(
+            msg,
+            remaining_seconds=ban_info.get('remaining_seconds', 0),
+            remaining_text=rem,
+            banned_at=ban_info.get('banned_at', ''),
+            unban_at=unban_at,
+            raw_text=ban_info.get('raw_text', ''),
+        )
+
     def wait_login(self):
         self.login_screen_visible = False
         if not self.logged_in:
@@ -2341,6 +2511,9 @@ class BaseWWTask(BaseTask):
             if self.handle_game_update_restart(texts):
                 self.login_screen_visible = True
                 return False
+
+            # 检测账号封禁弹窗：记录封禁/解封时间并关闭/退出弹窗，抛出 AccountBannedException 以便跳过该账号。
+            self.handle_account_banned(texts)
 
             login_box = self.box_of_screen(0.3, 0.3, 0.7, 0.7, hcenter=True, vcenter=True)
             login = [

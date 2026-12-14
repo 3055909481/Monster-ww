@@ -20,7 +20,7 @@ from Mon.task.exceptions import WaitFailedException
 
 from src.task.BaseCombatTask import BaseCombatTask
 from src.task.BaseWWTask import (
-    LOGIN_TEXTS, LOGIN_UPDATE_RESTART_RETRIES, LoginRestartedException,
+    LOGIN_TEXTS, LOGIN_UPDATE_RESTART_RETRIES, AccountBannedException, LoginRestartedException,
     delegate_sleep_check,
 )
 from src.task.DomainTask import DomainNotFoundException
@@ -704,6 +704,29 @@ class CustomFlowTask(WWOneTimeTask, BaseCombatTask):
                     entry['substep'] = ''
                     self.results.append((label, 'skipped', str(error)))
                     self.log_warning(self.tr('Step "{step}" domain unavailable, skipped').format(step=label))
+                    continue
+                except AccountBannedException as error:
+                    entry['status'] = 'banned'
+                    entry['error'] = str(error)
+                    entry['detail'] = str(error)
+                    entry['substep'] = ''
+                    self.results.append((label, 'banned', str(error)))
+                    if hasattr(self, 'record_account_ban'):
+                        self.record_account_ban(
+                            {
+                                'banned_at': error.banned_at,
+                                'unban_at': error.unban_at,
+                                'remaining_text': error.remaining_text,
+                                'reason': '账号封禁',
+                            },
+                            account_key=getattr(self, '_flow_account_key', '') or '',
+                            server=getattr(self, 'current_server', '') or '',
+                        )
+                    self.log_warning(f'步骤「{label}」账号已被封禁，跳过该账号后续步骤：{error}')
+                    if step_id in ACCOUNT_STEPS:
+                        skip_until_next_boundary = True
+                        skip_reason = str(error)
+                        skip_boundaries = account_boundaries
                     continue
                 except Exception as error:
                     entry['status'] = 'failed'

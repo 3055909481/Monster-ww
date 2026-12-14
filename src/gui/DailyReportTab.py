@@ -40,6 +40,7 @@ from src.task.account.MultiAccountConfigStore import import_launcher_accounts
 STATUS_LABELS = {
     'success': '完整成功',
     'failed': '失败',
+    'banned': '已封禁',
     'partial': '部分完成',
     'idle': '今日未执行',
 }
@@ -47,12 +48,14 @@ STATUS_LABELS = {
 STATUS_COLORS_DARK = {
     'success': '#97C459',
     'failed': '#F09595',
+    'banned': '#FF6B6B',
     'partial': '#E3B341',
     'idle': '#9CA3AF',
 }
 STATUS_COLORS_LIGHT = {
     'success': '#3B8A0B',
     'failed': '#C42B1C',
+    'banned': '#B42318',
     'partial': '#9A6A00',
     'idle': '#6B7280',
 }
@@ -621,6 +624,26 @@ class DailyReportTab(CustomTab):
         top.addWidget(sync_btn, 0, Qt.AlignmentFlag.AlignTop)
         outer.addLayout(top)
 
+        if card_data.get('ban'):
+            ban = card_data['ban']
+            ban_card = Card(card, look='inset')
+            ban_color = _status_color('banned', dark)
+            ban_bg = 'rgba(220, 38, 38, 0.14)' if dark else 'rgba(220, 38, 38, 0.08)'
+            ban_card.setStyleSheet(
+                f'Card {{ background-color: {ban_bg}; border: 1px solid {ban_color}; border-radius: 6px; }}')
+            ban_lay = QVBoxLayout(ban_card)
+            ban_lay.setContentsMargins(10, 6, 10, 6)
+            ban_lay.setSpacing(2)
+            ban_title = Label(
+                f"⚠ 账号封禁中（{ban.get('reason', '账号封禁')}） · 剩余 {ban.get('remaining_text', '未知')}",
+                'strong', ban_card)
+            ban_title.setStyleSheet(f'color: {ban_color}; font-size: 12px;')
+            ban_lay.addWidget(ban_title)
+            ban_lay.addWidget(Label(
+                f"封禁时间：{ban.get('banned_at_text', '—')}   ·   预计解封：{ban.get('unban_text', '未知')}",
+                'caption', ban_card))
+            outer.addWidget(ban_card)
+
         # --- 2. Launcher-like stamina & backup block ---------------------------
         tele = Card(card, look='inset')
         tele_lay = QHBoxLayout(tele)
@@ -881,13 +904,17 @@ class DailyReportTab(CustomTab):
         right.setSpacing(3)
         right.addWidget(Label(self.tr('当日汇总'), 'strong'))
         status = str(card_data.get('status', ''))
-        summary = (
+        summary = [
             (self.tr('状态'), STATUS_LABELS.get(status, status or '—')),
             (self.tr('任务组'), self.tr('{n} 个').format(n=len(groups))),
             (self.tr('子条目执行'), self.tr('{n} 次').format(n=card_data['today_runs'])),
             (self.tr('消耗体力'), self.tr('{n} 点').format(n=card_data['today_stamina'])),
             (self.tr('完成时间'), _finish_time(card_data.get('finished_at'))),
-        )
+        ]
+        if card_data.get('ban'):
+            ban = card_data['ban']
+            summary.append((self.tr('封禁时间'), ban.get('banned_at_text', '—')))
+            summary.append((self.tr('预计解封'), ban.get('unban_text', '未知')))
         for key, value in summary:
             line = QHBoxLayout()
             line.setContentsMargins(0, 0, 0, 0)
@@ -1151,7 +1178,8 @@ class DailyReportTab(CustomTab):
             writer = csv.writer(stream)
             writer.writerow([
                 self.tr('日期'), self.tr('账号'), self.tr('昵称'), self.tr('特征码'),
-                self.tr('区服'), self.tr('状态'), self.tr('实时剩余体力'), self.tr('备用结晶'),
+                self.tr('区服'), self.tr('状态'), self.tr('封禁时间'), self.tr('预计解封'),
+                self.tr('实时剩余体力'), self.tr('备用结晶'),
                 self.tr('每日活跃奖励'), self.tr('战歌重奏剩余'), self.tr('周度游园'),
                 self.tr('当日消耗体力'), self.tr('副本与任务记录'), self.tr('完成时间'),
             ])
@@ -1159,6 +1187,7 @@ class DailyReportTab(CustomTab):
                 stam = card['stamina']
                 cur_s = f"{stam['current']}/{stam['max']}" if stam['has_data'] else '—'
                 bak_s = f"{stam['backup']}/{stam['backup_max']}" if stam['backup'] is not None else '—'
+                ban = card.get('ban') or {}
                 summary = '；'.join(
                     f"{r['name']}×{r['count']}({r['stamina']}体力)"
                     for r in card['dungeon_records'] if r['count'] > 0
@@ -1170,6 +1199,8 @@ class DailyReportTab(CustomTab):
                     card['feature_code'] or '',
                     card['server'] or '',
                     STATUS_LABELS.get(card['status'], card['status']),
+                    ban.get('banned_at_text', ''),
+                    ban.get('unban_text', ''),
                     cur_s,
                     bak_s,
                     self.tr('已领取') if card['daily_claimed'] else self.tr('未领取'),

@@ -4,6 +4,7 @@ import time
 from Mon import TriggerTask, Logger, TaskDisabledException
 from src.Labels import Labels
 from src.char.CharFactory import char_names
+from src.combat.AxisWatch import stop_watches
 from src.combat.FKeyStart import F_EXTRA_LIFETIME, f_key_watcher, float_config
 from src.scene.WWScene import WWScene
 from src.task.BaseCombatTask import (
@@ -46,7 +47,7 @@ class AutoCombatTask(BaseCombatTask, TriggerTask):
             'Use Liberation': True,
             'Check Levitator': True,
             'Switch to Healer before and after Combat': True,
-            self.F_START_KEY: True,
+            self.F_START_KEY: False,
             self.F_DELAY_KEY: 0.0,
             self.F_GRACE_KEY: 10.0,
         })
@@ -55,8 +56,8 @@ class AutoCombatTask(BaseCombatTask, TriggerTask):
             'Use Liberation': 'Do not use Liberation in Open World to Save Time',
             'Check Levitator': 'Toggle the levitator and verify if the character is floating',
             'Switch to Healer before and after Combat': 'Better Chance to Keep Character Alive',
-            self.F_START_KEY: ('在挑战/副本里按下 F 后, 不等锁定目标或血条出现就直接开始自动战斗。'
-                               '大世界里按的 F 会被忽略。仅建议在矩阵/深塔/海墟等高难战斗本中使用'),
+            self.F_START_KEY: ('仅在自动打本（深塔/矩阵/海墟）进场开战前按需开启；开战后立即停止。'
+                               '日常与大世界期间默认关闭且不驻留轮询线程'),
             self.F_DELAY_KEY: '按下 F 到开始战斗之间等待的秒数, 用来对齐刷怪。0 = 按下就开始',
             self.F_GRACE_KEY: ('开打后怪还没出来时, 这段时间里不判脱战、不停下找怪, 宏照常出招; '
                                '超过就回到原规则(找 3 秒怪, 找不到算脱战)。0 = 一直撑到锁到目标'),
@@ -85,7 +86,6 @@ class AutoCombatTask(BaseCombatTask, TriggerTask):
 
     def on_create(self):
         super().on_create()
-        f_key_watcher.start(self.is_game_foreground)
 
     def is_game_foreground(self):
         hwnd = self.hwnd
@@ -140,6 +140,8 @@ class AutoCombatTask(BaseCombatTask, TriggerTask):
         return abs(pressed - self._absorb_prompt_at) <= self.ABSORB_PROMPT_WINDOW
 
     def should_start_combat_by_key(self):
+        if not f_key_watcher.is_running():
+            return False
         if self.f_start_enabled:
             self.note_f_prompt()
         pressed = self.last_f_press()
@@ -175,6 +177,7 @@ class AutoCombatTask(BaseCombatTask, TriggerTask):
         if self.config.get('Auto Target', True):
             self.middle_click()
         self.scene.set_in_combat()
+        f_key_watcher.stop()
         self.log_info(f'enter combat by physical F {self.has_lavitator}')
         return True
 
@@ -184,6 +187,8 @@ class AutoCombatTask(BaseCombatTask, TriggerTask):
 
     def combat_end(self):
         self.drop_pending_f_press()
+        f_key_watcher.stop()
+        stop_watches(self)
         self._f_grace_since = -1.0
         super().combat_end()
 

@@ -376,5 +376,180 @@ class TestRoutineInterruptionFlush(unittest.TestCase):
         self.assertEqual(report['accounts'], {})
 
 
+class TestAccountBanHandling(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.folder = self.tmp.name
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_parse_ban_popup_text_extracts_duration_and_timestamps(self):
+        from datetime import datetime, timezone, timedelta
+        from src.task.BaseWWTask import parse_ban_popup_text
+
+        tz = timezone(timedelta(hours=8))
+        now = datetime(2026, 12, 14, 20, 0, 0, tzinfo=tz)
+        info = parse_ban_popup_text(
+            '封禁 该账号由于使用第三方软件，已经被封禁，剩余时间0天23小时34分钟，如有疑问请联系客服处理 退出游戏',
+            now=now,
+        )
+        self.assertIsNotNone(info)
+        self.assertEqual(info['remaining_seconds'], 23 * 3600 + 34 * 60)
+        self.assertEqual(info['remaining_text'], '0天23小时34分钟')
+        self.assertEqual(info['banned_at'], '2026-12-14T20:00:00+08:00')
+        self.assertEqual(info['unban_at'], '2026-12-15T19:34:00+08:00')
+        self.assertIsNone(parse_ban_popup_text('登录 登录状态: 0'))
+
+    def test_profile_store_and_dashboard_cards_record_ban_and_expire(self):
+        from datetime import datetime, timezone, timedelta
+        from src.task.account.AccountProfileStore import AccountProfileStore, build_account_cards_data
+        from src.task.account.MultiAccountConfigStore import MultiAccountConfigStore
+
+        MultiAccountConfigStore(self.folder).save([
+            {'account_key': '13100007250', 'server': '国服', 'task': None, 'enabled': True, 'config': {}},
+        ])
+        tz = timezone(timedelta(hours=8))
+        now = datetime(2026, 12, 14, 20, 0, 0, tzinfo=tz)
+        store = AccountProfileStore(self.folder)
+        store.record_ban(
+            '13100007250',
+            banned_at='2026-12-14T20:00:00+08:00',
+            unban_at='2026-12-15T19:34:00+08:00',
+            remaining_text='0天23小时34分钟',
+            reason='使用第三方软件',
+            server='国服',
+            now=now,
+        )
+        data = build_account_cards_data(self.folder, now=now)
+        card = data['cards'][0]
+        self.assertEqual(card['status'], 'banned')
+        self.assertIsNotNone(card['ban'])
+        self.assertEqual(card['ban']['banned_at_text'], '2026-12-14 20:00')
+        self.assertEqual(card['ban']['unban_text'], '2026-12-15 19:34')
+
+        # After unban time, active ban expires automatically
+        later = datetime(2026, 12, 15, 20, 0, 0, tzinfo=tz)
+        data_after = build_account_cards_data(self.folder, now=later)
+        self.assertIsNone(data_after['cards'][0]['ban'])
+        self.assertNotEqual(data_after['cards'][0]['status'], 'banned')
+
+        # Manual clear_ban removes immediately
+        store.clear_ban('13100007250')
+        data_cleared = build_account_cards_data(self.folder, now=now)
+        self.assertIsNone(data_cleared['cards'][0]['ban'])
+
+    def test_multi_account_config_skips_banned_account_and_continues(self):
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        from src.task.BaseWWTask import AccountBannedException
+        from src.task.MultiAccountConfigTask import MultiAccountConfigTask
+        from src.task.account.MultiAccountConfigStore import MultiAccountConfigStore
+
+        MultiAccountConfigStore(self.folder).save([
+            {'account_key': '13100001111', 'server': '国服', 'task': None, 'enabled': True, 'config': {}},
+            {'account_key': '13100002222', 'server': '国服', 'task': None, 'enabled': True, 'config': {}},
+        ])
+        scene = SimpleNamespace(logged_in=False)
+        task = MultiAccountConfigTask.__new__(MultiAccountConfigTask)
+        task._executor = SimpleNamespace(
+            config_folder=self.folder,
+            get_all_tasks=lambda: [],
+            device_manager=None,
+            scene=scene,
+        )
+        task._scene = scene
+        task.config = {}
+        task.info = {}
+        task.info_set = lambda k, v: task.info.__setitem__(k, v)
+        task.log_info = lambda m: None
+        task.log_warning = lambda m: None
+        errors = []
+        task.log_error = lambda m, *a: errors.append(m)
+        task.tr = lambda s: s
+        task.ensure_main = lambda **kw: True
+        task._ensure_server_client_if_needed = lambda server: None
+        task._switch_to_login = lambda: None
+        task._login_combo = lambda: 1
+        task.redeem_codes_once = lambda **kw: None
+        recorded_bans = []
+        task.record_account_ban = lambda info, account_key='', server='': recorded_bans.append((account_key, server))
+
+        logged_in = []
+
+        def fake_login(acct):
+            if acct == '13100001111':
+                raise AccountBannedException(
+                    'banned', remaining_seconds=3600, remaining_text='1小时0分钟',
+                    banned_at='2026-12-14T20:00:00+08:00', unban_at='2026-12-14T21:00:00+08:00',
+                )
+            logged_in.append(acct)
+
+        task._login_target_account = fake_login
+        with patch('src.task.MultiAccountConfigTask.WWOneTimeTask.run', return_value=None), \
+                patch.object(MultiAccountConfigTask, 'logged_in', new=False):
+            task.run()
+
+        self.assertEqual(logged_in, ['13100002222'], f'errors={errors}')
+        self.assertEqual(recorded_bans, [('13100001111', '国服')], f'errors={errors} info={task.info}')
+        self.assertEqual(len(task.info.get('已完成', [])), 1)
+        self.assertEqual(len(task.info.get('失败账号', [])), 1)
+
+    def test_custom_flow_cancels_banned_account_steps_and_continues_next_account(self):
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        from src.task.BaseWWTask import AccountBannedException
+        from src.task.CustomFlowTask import CustomFlowTask
+
+        task = CustomFlowTask.__new__(CustomFlowTask)
+        task._executor = SimpleNamespace(config_folder=self.folder, get_all_tasks=lambda: [])
+        task.config = {'选择任务流': '默认'}
+        task.info = {}
+        task.results = []
+        task._flow_account_key = None
+        task._active_flow_settings = None
+        task._remaining_steps = []
+        task.info_set = lambda k, v: task.info.__setitem__(k, v)
+        task.log_info = lambda *a, **kw: None
+        task.log_warning = lambda *a, **kw: None
+        task.log_error = lambda *a, **kw: None
+        task.tr = lambda s: s
+        task._game_window_connected = lambda: False
+        recorded_bans = []
+        task.record_account_ban = lambda info, account_key='', server='': recorded_bans.append(account_key)
+
+        executed = []
+
+        def fake_run_step(step_id, params):
+            executed.append(step_id)
+            if step_id == 'login':
+                task._flow_account_key = '13100001111'
+                raise AccountBannedException(
+                    '账号已被封禁', remaining_seconds=3600, remaining_text='1小时0分钟',
+                    banned_at='2026-12-14T20:00:00+08:00', unban_at='2026-12-14T21:00:00+08:00',
+                )
+            if step_id == 'switch_account':
+                task._flow_account_key = '13100002222'
+
+        task._run_step_with_restart_retry = fake_run_step
+        steps = [
+            {'id': 'login', 'enabled': True, 'params': {'账号': '13100001111'}},
+            {'id': 'redeem_code', 'enabled': True, 'params': {}},
+            {'id': 'switch_account', 'enabled': True, 'params': {'账号': '13100002222'}},
+            {'id': 'redeem_code', 'enabled': True, 'params': {}},
+        ]
+        from src.task.routine.FlowSteps import DEFAULT_FLOW_NAME, FLOW_SELECTOR, FlowStepStore
+
+        task.config = {FLOW_SELECTOR: DEFAULT_FLOW_NAME}
+        FlowStepStore(self.folder).save({DEFAULT_FLOW_NAME: steps})
+        with patch('src.task.CustomFlowTask.WWOneTimeTask.run', return_value=None):
+            task.run()
+
+        # 13100001111's redeem_code step is skipped; 13100002222 runs switch_account + redeem_code
+        self.assertEqual(executed, ['login', 'switch_account', 'redeem_code'], f'results={task.results}')
+        self.assertEqual(recorded_bans, ['13100001111'])
+        self.assertEqual([r[1] for r in task.results], ['banned', 'skipped', 'success', 'success'])
+
+
 if __name__ == '__main__':
     unittest.main()

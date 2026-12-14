@@ -67,26 +67,33 @@ class FKeyWatcher:
         with self._lock:
             return self._self_held or time.monotonic() < self._self_until
 
+    def is_running(self):
+        with self._lock:
+            return bool(self._thread is not None and self._thread.is_alive() and not self._stop.is_set())
+
     def start(self, is_game_foreground):
+        install_self_f_filter()
         with self._lock:
             self.is_game_foreground = is_game_foreground
             if self._thread is not None and self._thread.is_alive():
+                self._stop.clear()
                 return
             self._stop.clear()
             self._thread = threading.Thread(target=self._watch, name='f_key_start_watch', daemon=True)
             self._thread.start()
 
     def stop(self):
-        """Signal the watch thread to exit and drop its key state.
-
-        Daemon threads die with the process, but an explicit stop lets the app
-        shut down cleanly without a thread polling GetAsyncKeyState until the
-        very last moment.
-        """
+        """Signal the watch thread to exit, drop its key state, and restore GetAsyncKeyState."""
         self._stop.set()
         with self._lock:
             self._self_held = False
             self._self_until = 0.0
+            self.last_press = -1.0
+            thread = self._thread
+            self._thread = None
+        if thread is not None and thread.is_alive() and threading.current_thread() is not thread:
+            thread.join(timeout=0.2)
+        uninstall_self_f_filter()
 
     @staticmethod
     def _resolve_key_state():
@@ -237,12 +244,7 @@ def uninstall_self_f_filter():
         logger.debug(f'F 键过滤还原失败 ({e})')
 
 
-# import 期副作用必须兜底: 某些环境 (CI / 非 Windows / mock) 下 ctypes 不可写,
-# 不能因为可选的前台输入增强而让整个模块导入失败、连带 CombatCheck 全线挂掉。
-try:
-    install_self_f_filter()
-except Exception as e:
-    logger.warning(f'F 键过滤初始化失败 ({e}), 已跳过, 不影响按F开战主功能')
+# 按 F 过滤仅在自动打本启动 FKeyWatcher 时按需安装，开战后即卸载，不在导入期或日常期间常驻。
 
 
 def float_config(config, key, upper):
@@ -279,7 +281,7 @@ class FStartCombatTask(TriggerTask):
     @property
     def enabled(self):
         task = self._auto_combat()
-        return bool(task is not None and task.f_start_enabled)
+        return bool(f_key_watcher.is_running() and task is not None and task.f_start_enabled)
 
     @property
     def f_start_delay(self):

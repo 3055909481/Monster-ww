@@ -215,6 +215,7 @@ class TestAutoCombatTask(unittest.TestCase):
             app_config.config.get('trigger_tasks', []),
         )
 
+        self.assertFalse(self.task.default_config[self.task.F_START_KEY])
         self.task._f_consumed = -1.0
         self.task.config[self.task.F_START_KEY] = True
         self.task.config[self.task.F_DELAY_KEY] = 0.0
@@ -227,13 +228,55 @@ class TestAutoCombatTask(unittest.TestCase):
         self.task.middle_click = lambda *args, **kwargs: True
         self.task.last_f_press = lambda: time.time()
 
-        self.assertTrue(self.task.should_start_combat_by_key())
-        self.assertTrue(self.task.start_combat_by_key())
+        # 未进入自动打本开启监听时，不触发按 F 开战
+        self.assertFalse(self.task.should_start_combat_by_key())
+
+        with patch('src.task.AutoCombatTask.f_key_watcher.is_running', return_value=True), \
+                patch('src.task.AutoCombatTask.f_key_watcher.stop') as stop_mock:
+            self.assertTrue(self.task.should_start_combat_by_key())
+            self.assertTrue(self.task.start_combat_by_key())
+            stop_mock.assert_called_once()
         self.assertTrue(self.task._in_combat)
         self.assertGreater(self.task._f_grace_since, 0)
         # 保护期内未锁到目标不卡 3s 找怪
         with patch.object(self.task, 'target_visible', return_value=False):
             self.assertTrue(self.task.target_enemy(wait=True))
+
+    def test_on_create_does_not_start_f_key_watcher_and_stop_uninstalls_filter(self):
+        from unittest.mock import patch
+        from src.combat.FKeyStart import FKeyWatcher
+
+        with patch('src.task.AutoCombatTask.f_key_watcher.start') as start_mock:
+            self.task.on_create()
+            start_mock.assert_not_called()
+
+        watcher = FKeyWatcher()
+        with patch('src.combat.FKeyStart.install_self_f_filter') as install_mock, \
+                patch('src.combat.FKeyStart.uninstall_self_f_filter') as uninstall_mock:
+            watcher.start(lambda: False)
+            try:
+                install_mock.assert_called_once()
+                self.assertTrue(watcher.is_running())
+            finally:
+                watcher.stop()
+            uninstall_mock.assert_called_once()
+            self.assertFalse(watcher.is_running())
+
+    def test_axis_watch_stop_watches_exits_threads_cleanly(self):
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        from src.combat.AxisWatch import start_enable_watch, start_f_watch, stop_watches
+
+        dummy = SimpleNamespace(enabled=True)
+        with patch('src.combat.AxisWatch.ctypes.windll.user32.GetAsyncKeyState', return_value=0):
+            start_enable_watch(dummy)
+            start_f_watch(dummy)
+            self.assertTrue(dummy._ww_enable_watch_started)
+            self.assertTrue(dummy._f_watch_started)
+            stop_watches(dummy)
+            self.assertTrue(dummy._axis_watch_stop.is_set())
+            self.assertFalse(dummy._ww_enable_watch_started)
+            self.assertFalse(dummy._f_watch_started)
 
     def test_self_f_key_state_proxy_supports_ctypes_attrs_and_class_binding(self):
         import ctypes

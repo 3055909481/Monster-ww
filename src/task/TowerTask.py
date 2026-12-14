@@ -24,6 +24,8 @@ import win32con
 import win32gui
 
 from Mon import Logger, PostMessageInteraction
+from src.combat.AxisWatch import stop_watches
+from src.combat.FKeyStart import f_key_watcher
 from src.endgame.accounts import effective_task_account
 from src.endgame.axis_catalog import MODE_TOWER, build_catalog
 from src.endgame.characters import DUAL_MODES, ELEMENT_ZH, ROVER, ROVER_FORM_ZH, char_info, member_zh
@@ -164,6 +166,22 @@ def _press_f_to_start_combat(task, attempts=3):
         has_target = task.has_target() if hasattr(task, 'has_target') else False
         if (remaining or 0) > 0 or has_target or not _has_f_prompt(task):
             break
+
+
+def _start_endgame_f_watch(task):
+    """仅在自动打本进场开战前按需开启 F 键监听，开战后立即停止。"""
+    def _is_fg():
+        hwnd = getattr(task, 'hwnd', None)
+        return bool(hwnd is not None and hwnd.is_foreground())
+
+    f_key_watcher.start(_is_fg)
+
+
+def _stop_endgame_f_watch(task=None):
+    """停止 F 键监听并清理 AxisWatch 轮询线程。"""
+    f_key_watcher.stop()
+    if task is not None:
+        stop_watches(task)
 
 
 class TowerTask(WWOneTimeTask, BaseCombatTask):
@@ -899,21 +917,26 @@ class TowerTask(WWOneTimeTask, BaseCombatTask):
                 in_team_since = None
             return False
 
-        if not self.wait_until(_arena_ready, time_out=60):
-            self.capture(f'{job.tower}{job.floor}_no_marker')
-            return '没进场或没找到开战标记'
-        if not walked_to_f and not _has_f_prompt(self) and not self.walk_to_box(
-                self.find_start_marker, end_condition=self.find_f_with_text, time_out=30):
-            return '走不到开战标记'
-        if not self.load_chars():
-            return '认不出场上的队伍'
-        loaded = tuple(char.__class__.__name__ for char in self.chars if char is not None)
-        self.log_info(f'{job.label} 开打: ' + ', '.join(loaded))
-        _press_f_to_start_combat(self)
-        note_program_f_press(self)
-        self.force_abyss_combat()
-        self.combat_loop()
-        return self.wait_result()
+        _start_endgame_f_watch(self)
+        try:
+            if not self.wait_until(_arena_ready, time_out=60):
+                self.capture(f'{job.tower}{job.floor}_no_marker')
+                return '没进场或没找到开战标记'
+            if not walked_to_f and not _has_f_prompt(self) and not self.walk_to_box(
+                    self.find_start_marker, end_condition=self.find_f_with_text, time_out=30):
+                return '走不到开战标记'
+            if not self.load_chars():
+                return '认不出场上的队伍'
+            loaded = tuple(char.__class__.__name__ for char in self.chars if char is not None)
+            self.log_info(f'{job.label} 开打: ' + ', '.join(loaded))
+            _press_f_to_start_combat(self)
+            note_program_f_press(self)
+            self.force_abyss_combat()
+            f_key_watcher.stop()
+            self.combat_loop()
+            return self.wait_result()
+        finally:
+            _stop_endgame_f_watch(self)
 
     def combat_loop(self):
         started = time.time()
