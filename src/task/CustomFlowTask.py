@@ -286,6 +286,8 @@ class CustomFlowTask(WWOneTimeTask, BaseCombatTask):
                         _flow_diag('login-recovery-skip', target=display_account(account_key),
                                    attempt=attempt + 1, reason='restarted into target account')
                         _record_logged_in_account(self, account_key)
+                        if hasattr(self, 'reset_login_restart_state'):
+                            self.reset_login_restart_state()
                         return
                 if not self._login_combo():
                     def _selector_ready():
@@ -308,6 +310,8 @@ class CustomFlowTask(WWOneTimeTask, BaseCombatTask):
                 finally:
                     self._outer_handles_login_restart = prev_outer
                 self._learn_feature_code(account_key)
+                if hasattr(self, 'reset_login_restart_state'):
+                    self.reset_login_restart_state()
                 _flow_diag('login-success', target=display_account(account_key),
                            attempt=attempt + 1)
                 return
@@ -328,6 +332,8 @@ class CustomFlowTask(WWOneTimeTask, BaseCombatTask):
                     _flow_diag('login-recovery-skip', target=display_account(account_key),
                                attempt=attempt + 1, reason='restarted into target account')
                     _record_logged_in_account(self, account_key)
+                    if hasattr(self, 'reset_login_restart_state'):
+                        self.reset_login_restart_state()
                     return
 
     def _read_feature_code(self):
@@ -1020,6 +1026,18 @@ class CustomFlowTask(WWOneTimeTask, BaseCombatTask):
             ]
             if self._login_combo() or login_hits:
                 return 'login'
+            if (self.find_boxes(texts, match=self._LAUNCHER_CONNECT_TEXT)
+                    or self.find_boxes(texts, match=self._LOGOUT_CONFIRM_TEXT)):
+                return 'login'
+            sidebar = self._sidebar_box()
+            if sidebar is not None and self.find_boxes(
+                texts, boundary=sidebar,
+                match=[self._LAUNCHER_LOGIN_TEXT, self._LAUNCHER_LOGIN_EN_TEXT, self._LAUNCHER_ACCOUNT_TEXT],
+            ):
+                return 'login'
+            from src.Labels import Labels
+            if self.find_one(Labels.switch_account, vertical_variance=0.1, threshold=0.7):
+                return 'login'
             if self.in_team_and_world():
                 return 'world'
         except Exception as error:
@@ -1138,6 +1156,8 @@ class CustomFlowTask(WWOneTimeTask, BaseCombatTask):
             except Exception:
                 pass
             self.info_set('当前账号', display_account(account_key))
+            if hasattr(self, 'reset_login_restart_state'):
+                self.reset_login_restart_state()
             return
 
         # 确认需要登录：此时才应用目标服务器设置
@@ -1160,10 +1180,40 @@ class CustomFlowTask(WWOneTimeTask, BaseCombatTask):
             _flow_diag('login-step-unknown-state', target=display_account(account_key),
                        from_game=from_game, switch_to_login=from_game)
             if from_game:
-                self.set_flow_detail('正在返回登录界面...')
-                self.logged_in = False
-                self.ensure_main(time_out=180)
-                self._switch_to_login()
+                try:
+                    self._wait_for_login_or_main(time_out=15)
+                except WaitFailedException:
+                    pass
+                recheck_state = self._game_state()
+                at_login = (
+                    recheck_state == 'login'
+                    or bool(self._login_combo())
+                    or (hasattr(self, '_at_login_screen') and bool(self._at_login_screen()))
+                )
+                if at_login:
+                    self.log_info(self.tr('Client is already on the login screen; skipping return-to-login'))
+                    state = 'login'
+                elif recheck_state == 'world' or self.in_team_and_world():
+                    if self._already_logged_in_as(account_key, server):
+                        self._flow_account_key = account_key
+                        try:
+                            from src.schedule_runtime import set_current_account
+                            set_current_account(account_key)
+                        except Exception:
+                            pass
+                        self.info_set('当前账号', display_account(account_key))
+                        if hasattr(self, 'reset_login_restart_state'):
+                            self.reset_login_restart_state()
+                        return
+                    self.set_flow_detail('正在返回登录界面...')
+                    self.logged_in = False
+                    self.ensure_main(time_out=180)
+                    self._switch_to_login()
+                else:
+                    self.set_flow_detail('正在返回登录界面...')
+                    self.logged_in = False
+                    self.ensure_main(time_out=180)
+                    self._switch_to_login()
             else:
                 self.log_info(self.tr('Waiting for the client to actually reach the login screen'))
                 self.set_flow_detail('等待进入登录界面...')

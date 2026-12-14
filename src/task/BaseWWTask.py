@@ -2066,6 +2066,15 @@ class BaseWWTask(BaseTask):
             _base_diag('update-restart-dialog-confirmed', ocr_text_count=len(texts or []))
         return detected
 
+    def reset_login_restart_state(self):
+        """登录成功进入游戏后重置更新重启追踪，避免下次切号误报句柄变化。"""
+        self._login_restart_detected = False
+        self._update_restart_observed = False
+        try:
+            self._login_window_hwnd = self._current_game_hwnd()
+        except Exception:
+            self._login_window_hwnd = 0
+
     def _account_after_restart_matches(self, account_key):
         """重启后自动进大世界时，用特征码反查当前账号是否为目标账号。
 
@@ -2891,18 +2900,20 @@ class BaseWWTask(BaseTask):
         )
         if not skip_dialog_check:
             check_feature = self.get_feature_by_name('skip_dialog_check')
-            wide_check_template = cv2.resize(
-                check_feature.mat,
-                (0, 0),
-                fx=WIDE_MODE_UI_SCALE,
-                fy=WIDE_MODE_UI_SCALE,
-                interpolation=cv2.INTER_AREA,
-            )
-            skip_dialog_check = self.find_one(
-                'skip_dialog_check',
-                box=self.box_of_screen(0.35, 0.45, 0.55, 0.65),
-                template=wide_check_template,
-            )
+            check_mat = getattr(check_feature, 'mat', None) if check_feature is not None else None
+            if check_mat is not None:
+                wide_check_template = cv2.resize(
+                    check_mat,
+                    (0, 0),
+                    fx=WIDE_MODE_UI_SCALE,
+                    fy=WIDE_MODE_UI_SCALE,
+                    interpolation=cv2.INTER_AREA,
+                )
+                skip_dialog_check = self.find_one(
+                    'skip_dialog_check',
+                    box=self.box_of_screen(0.35, 0.45, 0.55, 0.65),
+                    template=wide_check_template,
+                )
         if not skip_dialog_check:
             return False
 

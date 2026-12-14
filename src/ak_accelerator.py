@@ -119,6 +119,45 @@ class AKAccelerator:
         if prev is not None:
             self.ak_exe, self._log_info, self._log_warning = prev
 
+    def _is_already_accelerating(self, game_id=GLOBAL_GAME_ID):
+        """检查 AK 进程是否已在运行且最新日志显示目标游戏处于加速中。"""
+        try:
+            if not self._ak_processes():
+                return False
+            path = self._latest_log()
+            if not path or not os.path.isfile(path):
+                return False
+            with open(path, 'rb') as handle:
+                handle.seek(0, os.SEEK_END)
+                size = handle.tell()
+                handle.seek(max(0, size - 262144))
+                tail = handle.read().decode('utf-8', errors='ignore')
+            if not tail:
+                return False
+            last_stop = max(
+                (tail.rfind(marker) for marker in ('停止加速', '加速退出end', '退出消息窗口')),
+                default=-1,
+            )
+            last_success = tail.rfind('加速成功')
+            if last_success < 0 or last_success <= last_stop:
+                return False
+            window = tail[max(0, last_success - 500):last_success + 500]
+            if 'gameid:{}'.format(game_id) in window:
+                return True
+            if game_id == GLOBAL_GAME_ID and 'gamename:鸣潮国际服' in window:
+                return True
+            return False
+        except Exception:
+            return False
+
+    def _trigger_oneaccel(self, url):
+        """调用 AK 一键加速协议（Windows 走 ak:// 协议，非 Windows 测试环境走 subprocess）。"""
+        try:
+            os.startfile(url)  # Windows shell 关联 ak:// 协议 -> AK.exe
+        except AttributeError:
+            import subprocess
+            subprocess.Popen([self.ak_exe, url])
+
     # --------------------------------------------------------------- start
     def start(self, timeout=ACCEL_START_TIMEOUT, ak_exe=None,
               log_info=None, log_warning=None, cancel_check=None):
@@ -140,17 +179,18 @@ class AKAccelerator:
                 self._warn('AK 加速器未找到：{}；跳过自动加速（请检查 AK 路径配置）'.format(
                     self.ak_exe))
                 return False
+            if self._is_already_accelerating(GLOBAL_GAME_ID):
+                self._info('AK 已处于鸣潮国际服加速状态，确认正常开启')
+                self._accel_started = True
+                self._launch_triggered = True
+                return True
 
             self._initial_log_path = self._latest_log()
             log_pos = self._log_size()
             url = ONEACCEL_PROTOCOL.format(gameid=GLOBAL_GAME_ID)
             self._info('启动 AK 一键加速：{}'.format(url))
             try:
-                os.startfile(url)  # Windows shell 关联 ak:// 协议 -> AK.exe
-            except AttributeError:
-                # 非 Windows（仅测试环境）走 subprocess 兜底
-                import subprocess
-                subprocess.Popen([self.ak_exe, url])
+                self._trigger_oneaccel(url)
             except Exception as error:
                 self._warn('AK 一键加速协议调用失败：{}；跳过自动加速'.format(error))
                 return False
@@ -158,10 +198,15 @@ class AKAccelerator:
 
             # 轮询日志确认加速成功（只认本 gameid，避免误判其它游戏）
             # 使用二进制字节偏移 log_pos 切片读取新增日志，避免 UTF-8 字符索引与字节偏移混算。
-            deadline = time.time() + timeout
+            start_ts = time.time()
+            deadline = start_ts + timeout
             success_text = '加速成功'
             id_text = 'gameid:{}'.format(GLOBAL_GAME_ID)
-            while time.time() < deadline:
+            retried = False
+            while True:
+                now = time.time()
+                if now >= deadline:
+                    break
                 if callable(cancel_check) and cancel_check():
                     self._warn('AK 加速等待被取消，任务继续')
                     return False
@@ -173,7 +218,23 @@ class AKAccelerator:
                         self._accel_started = True
                         return True
                     # 出现"加速成功"但属于别的游戏，继续等
+                if not retried and timeout >= 10 and (now - start_ts) >= max(12.0, timeout / 2.0):
+                    if self._is_already_accelerating(GLOBAL_GAME_ID):
+                        self._info('AK 已处于鸣潮国际服加速状态，确认正常开启')
+                        self._accel_started = True
+                        return True
+                    retried = True
+                    self._info('AK 尚未确认加速成功，重试一键加速协议：{}'.format(url))
+                    try:
+                        self._trigger_oneaccel(url)
+                    except Exception:
+                        pass
                 time.sleep(1)
+
+            if self._is_already_accelerating(GLOBAL_GAME_ID):
+                self._info('AK 已处于鸣潮国际服加速状态，确认正常开启')
+                self._accel_started = True
+                return True
 
             self._warn('等待 AK 加速成功超时（{}s），任务继续但不保证已加速'.format(timeout))
             return False

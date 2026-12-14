@@ -74,6 +74,75 @@ class TestAKAcceleratorStart(unittest.TestCase):
         self.assertFalse(ok)
         self.assertFalse(self.ctrl._accel_started)
 
+    def test_already_accelerating_in_log_skips_protocol(self):
+        """AK 进程已在加速鸣潮国际服时直接确认开启，不重复触发协议或超时。"""
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            log_path = Path(tmp) / 'ak_20261214.log'
+            log_path.write_text(
+                '20:00:00 加速进度：模式四 加速成功\n20:00:00 [加速信息]gameid:4642 gamename:鸣潮国际服\n',
+                encoding='utf-8',
+            )
+            self.ctrl._ak_processes = lambda: [object()]
+            self.ctrl._latest_log = lambda: str(log_path)
+            with patch.object(ak.os.path, 'isfile', return_value=True), \
+                    patch.object(ak.os, 'startfile', create=True) as sf:
+                ok = self.ctrl.start(timeout=1)
+            self.assertTrue(ok)
+            self.assertTrue(self.ctrl._accel_started)
+            sf.assert_not_called()
+
+    def test_stopped_in_log_is_not_treated_as_already_accelerating(self):
+        """停止加速标记出现在加速成功之后时，必须重新触发一键加速。"""
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            log_path = Path(tmp) / 'ak_20261214.log'
+            log_path.write_text(
+                '20:00:00 加速成功 [加速信息]gameid:4642\n20:10:00 停止加速：source(0)\n20:10:01 退出消息窗口\n',
+                encoding='utf-8',
+            )
+            self.ctrl._ak_processes = lambda: [object()]
+            self.ctrl._latest_log = lambda: str(log_path)
+            self.ctrl._log_contains = lambda needle, since_pos=0: (
+                10 if needle in ('加速成功', 'gameid:4642') else None)
+            with patch.object(ak.os.path, 'isfile', return_value=True), \
+                    patch.object(ak.os, 'startfile', create=True) as sf:
+                ok = self.ctrl.start(timeout=1)
+            self.assertTrue(ok)
+            sf.assert_called_once_with('ak://-oneaccel=4642')
+
+    def test_no_process_is_not_treated_as_already_accelerating(self):
+        """AK 进程未运行时，即使旧日志有加速成功也不能误判为正在加速。"""
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            log_path = Path(tmp) / 'ak_20261214.log'
+            log_path.write_text('20:00:00 加速成功 [加速信息]gameid:4642\n', encoding='utf-8')
+            self.ctrl._ak_processes = lambda: []
+            self.ctrl._latest_log = lambda: str(log_path)
+            self.assertFalse(self.ctrl._is_already_accelerating())
+
+    def test_mid_timeout_retries_oneaccel_protocol(self):
+        """等待过半仍未见到加速成功时重试一次一键加速协议。"""
+        calls = {'n': 0}
+
+        def fake_contains(needle, since_pos=0):
+            if calls['n'] >= 2 and needle in ('加速成功', 'gameid:4642'):
+                return 10
+            return None
+
+        def fake_sleep(_):
+            calls['n'] += 1
+
+        self.ctrl._ak_processes = lambda: []
+        self.ctrl._log_contains = fake_contains
+        with patch.object(ak.os.path, 'isfile', return_value=True), \
+                patch.object(ak.os, 'startfile', create=True) as sf, \
+                patch.object(ak.time, 'time', side_effect=[0, 1, 13, 14]), \
+                patch.object(ak.time, 'sleep', side_effect=fake_sleep):
+            ok = self.ctrl.start(timeout=24)
+        self.assertTrue(ok)
+        self.assertEqual(sf.call_count, 2)
+
 
 class TestAKAcceleratorStop(unittest.TestCase):
     def setUp(self):

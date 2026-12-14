@@ -419,6 +419,8 @@ class RoutineTask(WWOneTimeTask, BaseCombatTask):
                         AccountProfileStore(cfg_folder).clear_ban(account_key)
                 except Exception:
                     pass
+                if hasattr(self, 'reset_login_restart_state'):
+                    self.reset_login_restart_state()
                 _routine_diag('login-world-confirmed', target=display_account(account_key))
                 self.log_info(self.tr('{account} logged in successfully').format(
                     account=display_account(account_key)))
@@ -611,6 +613,7 @@ class RoutineTask(WWOneTimeTask, BaseCombatTask):
             effective_stamina.update(overrides)
         prev_active_stamina = getattr(self, '_active_plan_stamina_config', None)
         self._active_plan_stamina_config = effective_stamina
+        game_window_lost = False
         try:
             for index, item in enumerate(selected, 1):
                 entry_id = item['id']
@@ -632,6 +635,18 @@ class RoutineTask(WWOneTimeTask, BaseCombatTask):
                     if entry is not None:
                         entry['status'] = 'skipped'
                         entry['detail'] = '本周已完成'
+                    continue
+                if entry_id not in ('ak_start', 'ak_stop') and (
+                        game_window_lost or not self._is_game_window_alive()):
+                    game_window_lost = True
+                    reason = '游戏窗口已关闭或失联，跳过执行'
+                    self.results.append((entry_id, 'failed', reason))
+                    if entry is not None:
+                        entry['status'] = 'failed'
+                        entry['error'] = '游戏窗口已关闭或失联'
+                        entry['substep'] = ''
+                    self._record_daily_step(entry_id, item['params'], 'failed')
+                    self.log_warning(self.tr('步骤「{id}」因游戏窗口已关闭或失联跳过。').format(id=entry_id))
                     continue
                 self.info_set('当前流水线步骤', entry_id)
                 if entry is not None:
@@ -677,13 +692,17 @@ class RoutineTask(WWOneTimeTask, BaseCombatTask):
                     self._record_daily_step(entry_id, item['params'], 'failed')
                     self.log_error(self.tr('流水线步骤失败：{id}').format(id=entry_id), error)
                     self.screenshot(f'routine_fail_{entry_id}')
-                    try:
-                        self.ensure_main(time_out=180)
-                    except TaskDisabledException:
-                        raise
-                    except Exception as recover_err:
-                        self.log_warning(self.tr('Failed to return to main screen after step failure: {error}').format(
-                            error=recover_err))
+                    if entry_id not in ('ak_start', 'ak_stop') and not self._is_game_window_alive():
+                        game_window_lost = True
+                        self.log_warning(self.tr('检测到游戏窗口已关闭或失联，跳过返回大世界恢复及后续游戏步骤。'))
+                    else:
+                        try:
+                            self.ensure_main(time_out=180)
+                        except TaskDisabledException:
+                            raise
+                        except Exception as recover_err:
+                            self.log_warning(self.tr('Failed to return to main screen after step failure: {error}').format(
+                                error=recover_err))
                 else:
                     self.results.append((entry_id, 'success', ''))
                     if entry is not None:
@@ -716,6 +735,20 @@ class RoutineTask(WWOneTimeTask, BaseCombatTask):
             success=sum(status == 'success' for _, status, _ in acted),
             total=len(acted),
             skipped=sum(status == 'skipped' for _, status, _ in self.results)), notify=True)
+
+    def _is_game_window_alive(self):
+        """检查游戏窗口是否仍存在且未失联；无 hwnd 上下文时保守返回 True。"""
+        hwnd_obj = getattr(self, 'hwnd', None)
+        if hwnd_obj is None:
+            dm = getattr(getattr(self, 'executor', None), 'device_manager', None)
+            hwnd_obj = getattr(dm, 'hwnd_window', None) if dm is not None else None
+        if hwnd_obj is None:
+            return True
+        exists = getattr(hwnd_obj, 'exists', None)
+        hwnd_val = getattr(hwnd_obj, 'hwnd', None)
+        if exists is False or exists == 0 or (hwnd_val is not None and hwnd_val == 0):
+            return False
+        return True
 
     def _run_entry_with_restart_retry(self, entry_id, params):
         """游戏资源校验失败重启并恢复后，重跑一次被打断的流水线步骤。"""
