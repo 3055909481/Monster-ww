@@ -36,6 +36,11 @@ logger = logging.getLogger(__name__)
 
 CONFIG_NAME = 'Basic Options'
 KEY_ENABLED = 'Enable Humanized Timing'
+KEY_PRESS_ENABLED = 'Enable Custom Key Press Duration'
+KEY_PRESS_DURATION_MS = 'Base Key Press Duration (ms)'
+KEY_PRESS_DEFAULT_MS = 50
+KEY_PRESS_MIN_MS = 10
+KEY_PRESS_MAX_MS = 150
 
 # down_time 安全区间：围绕框架原值（Task 层 0.02 / interaction 层 0.01）
 # 保持「短按」语义，绝不接近长按阈值（项目里显式长按用 0.55~1.4s）。
@@ -129,6 +134,46 @@ def _maybe_micro_break(self) -> None:
         logger.debug('micro break sleep failed: %s', exc)
 
 
+def _custom_key_down_time(executor) -> float | None:
+    """读取自定义基础按键按压时长（秒）；未启用或不可读返回 None。"""
+    try:
+        gc = _global_config(executor)
+        cfg = gc.get_config(CONFIG_NAME) if gc is not None else None
+        if not cfg or not cfg.get(KEY_PRESS_ENABLED, False):
+            return None
+        raw = cfg.get(KEY_PRESS_DURATION_MS, KEY_PRESS_DEFAULT_MS)
+        if isinstance(raw, bool):
+            ms = KEY_PRESS_DEFAULT_MS
+        else:
+            try:
+                ms = int(round(float(raw)))
+            except (TypeError, ValueError):
+                ms = KEY_PRESS_DEFAULT_MS
+        ms = max(KEY_PRESS_MIN_MS, min(KEY_PRESS_MAX_MS, ms))
+        return ms / 1000.0
+    except Exception:
+        return None
+
+
+def _resolve_key_down_time(down_time, executor, *, threshold=SHORT_PRESS_THRESHOLD):
+    """按开关解析短按按键时长，保留显式长按/蓄力时长。"""
+    if not isinstance(down_time, (int, float)) or isinstance(down_time, bool) or down_time > threshold:
+        return down_time
+    custom = _custom_key_down_time(executor)
+    humanized = _enabled(executor)
+    if custom is not None and humanized:
+        low = max(DOWN_MIN, custom * 0.8)
+        high = min(0.2, custom * 1.2)
+        if low >= high:
+            return custom
+        return random.triangular(low, high, custom)
+    if custom is not None:
+        return custom
+    if humanized:
+        return human_down_time()
+    return down_time
+
+
 def _humanize_down_time(down_time, *, threshold=SHORT_PRESS_THRESHOLD):
     """仅当 down_time 为短按默认值时随机化，保留显式长按/蓄力时长。"""
     if isinstance(down_time, (int, float)) and not isinstance(down_time, bool) and down_time <= threshold:
@@ -143,8 +188,7 @@ def _click_hook(op, x, y, down_time):
 
 
 def _key_hook(op, key, down_time):
-    if _enabled(getattr(op, 'executor', None)):
-        down_time = _humanize_down_time(down_time)
+    down_time = _resolve_key_down_time(down_time, getattr(op, 'executor', None))
     return key, down_time
 
 
@@ -165,8 +209,7 @@ def _patched_click(self, x=-1, y=-1, move_back=False, name=None, interval=-1,
 
 def _patched_send_key(self, key, down_time=0.02, interval=-1, after_sleep=0,
                       *args, **kwargs):
-    if _enabled(getattr(self, 'executor', None)):
-        down_time = _humanize_down_time(down_time)
+    down_time = _resolve_key_down_time(down_time, getattr(self, 'executor', None))
     return _ORIG_SEND_KEY(self, key, down_time, interval, after_sleep,
                           *args, **kwargs)
 

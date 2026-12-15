@@ -307,6 +307,19 @@ _basic_desc.update({
     'Enable Humanized Timing': '开启后按键按住时长改为有界随机分布（8~25ms）、拖拽路径轻微拟人化；不改变等待与技能节奏，默认关闭',
 })
 
+# 自定义基础按键按压时长：单独开关与基础毫秒数，默认关闭（50ms）。
+_KEY_PRESS_KEYS = {
+    'Enable Custom Key Press Duration': False,
+    'Base Key Press Duration (ms)': 50,
+}
+basic_config_option.default_config.update(_KEY_PRESS_KEYS)
+_basic_type['Enable Custom Key Press Duration'] = {'group': 'Tasks'}
+_basic_type['Base Key Press Duration (ms)'] = {'group': 'Tasks', 'min': 10, 'max': 150}
+_basic_desc.update({
+    'Enable Custom Key Press Duration': '开启后将短按按键的基础按压时长替换为下方配置的毫秒数（若同时开启拟人化时序则围绕该值随机波动）；关闭则沿用默认短按时长',
+    'Base Key Press Duration (ms)': '短按按键的基础按压时长（毫秒），范围 10~150，默认 50ms；仅对短按生效，不影响长按/蓄力',
+})
+
 # 死亡处理策略：开启后副本内阵亡一律先退出副本，再去大世界找锚点复活。
 # 默认关闭以保持原有行为（优先原地/信标复活），避免改变存量打法。
 _DEATH_OPTION_KEYS = {

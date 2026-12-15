@@ -69,6 +69,66 @@ class TestMouseResetTask(unittest.TestCase):
 
         self.assertEqual(len(task.handler.posts), 0)
 
+    def test_non_background_interaction_auto_disables(self):
+        class PynputInteraction:
+            pass
+
+        class PyDirectInteraction:
+            pass
+
+        class ForegroundPostMessageInteraction:
+            pass
+
+        for cls in (PynputInteraction, PyDirectInteraction, ForegroundPostMessageInteraction):
+            with self.subTest(interaction=cls.__name__):
+                task = self.make_task()
+                task.executor.device_manager.get_preferred_device.return_value = {'device': 'windows'}
+                task.executor.device_manager.config = {}
+                task.executor.interaction = cls()
+                task.run()
+                self.assertEqual(len(task.handler.posts), 0)
+
+    def test_preferred_device_non_postmessage_auto_disables(self):
+        task = self.make_task()
+        task.executor.device_manager.get_preferred_device.return_value = {
+            'device': 'windows',
+            'interaction': 'Pynput',
+        }
+        task.executor.device_manager.config = {}
+
+        task.run()
+        self.assertEqual(len(task.handler.posts), 0)
+
+    def test_postmessage_background_mode_still_runs(self):
+        class PostMessageInteraction:
+            pass
+
+        task = self.make_task()
+        task.executor.device_manager.get_preferred_device.return_value = {
+            'device': 'windows',
+            'interaction': 'PostMessage',
+        }
+        task.executor.device_manager.config = {'pc_interaction': 'PostMessage'}
+        task.executor.interaction = PostMessageInteraction()
+
+        task.run()
+        self.assertEqual(len(task.handler.posts), 1)
+
+    def test_auto_disable_switch_off_allows_non_background_mode(self):
+        class PynputInteraction:
+            pass
+
+        task = self.make_task()
+        task.config = {'Auto Disable in Non-Background Mode': False}
+        task.executor.device_manager.get_preferred_device.return_value = {
+            'device': 'windows',
+            'interaction': 'Pynput',
+        }
+        task.executor.interaction = PynputInteraction()
+
+        task.run()
+        self.assertEqual(len(task.handler.posts), 1)
+
 
 if __name__ == '__main__':
     unittest.main()
