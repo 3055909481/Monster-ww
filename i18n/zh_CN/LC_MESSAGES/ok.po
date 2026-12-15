@@ -2575,6 +2575,15 @@ msgstr "点击抖动半径（像素）"
 msgid "Enable Humanized Timing"
 msgstr "启用拟人化输入时序"
 
+msgid "Enable Custom Key Press Duration"
+msgstr "启用自定义按键按压时长"
+
+msgid "Base Key Press Duration (ms)"
+msgstr "基础按键按压时长（毫秒）"
+
+msgid "Auto Disable in Non-Background Mode"
+msgstr "非后台模式自动停用"
+
 msgid "Exit Realm on Death"
 msgstr "副本内阵亡先退出副本"
 
