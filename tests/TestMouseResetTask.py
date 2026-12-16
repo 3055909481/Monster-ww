@@ -129,6 +129,23 @@ class TestMouseResetTask(unittest.TestCase):
         task.run()
         self.assertEqual(len(task.handler.posts), 1)
 
+    def test_real_framework_interaction_classes_contract(self):
+        from Mon.device.interaction_methods.post_message import PostMessageInteraction
+        from Mon.device.interaction_methods.pydirect import PyDirectInteraction
+        from Mon.device.interaction_methods.pynput import PynputInteraction
+
+        task = self.make_task()
+        task.executor.device_manager.get_preferred_device.return_value = {'device': 'windows'}
+        task.executor.device_manager.config = {}
+
+        task.executor.interaction = PostMessageInteraction.__new__(PostMessageInteraction)
+        self.assertTrue(task._is_background_mode())
+
+        for cls in (PynputInteraction, PyDirectInteraction):
+            with self.subTest(cls=cls.__name__):
+                task.executor.interaction = cls.__new__(cls)
+                self.assertFalse(task._is_background_mode())
+
 
 if __name__ == '__main__':
     unittest.main()

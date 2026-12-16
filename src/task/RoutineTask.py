@@ -366,20 +366,25 @@ class RoutineTask(WWOneTimeTask, BaseCombatTask):
                 # 加载慢导致整条流水线/账号队列被误判为失败。
                 from Mon.task.exceptions import TaskDisabledException as _TaskDisabled
                 from Mon import CannotFindException as _CannotFind
+                prev_reselect = getattr(self, '_reselect_on_disconnect', False)
+                self._reselect_on_disconnect = True
                 try:
-                    self.ensure_main(time_out=180)
-                except (_TaskDisabled, _CannotFind):
-                    # 用户主动停止 / 卡在登录页(已触发退出), 都不再重试,
-                    # 否则 retry 会把登录超时吞掉继续空转。
-                    raise
-                except AccountBannedException:
-                    raise
-                except Exception as first_error:
-                    _routine_diag('login-world-timeout', level=logging.WARNING,
-                                  target=display_account(account_key),
-                                  error='{}: {}'.format(type(first_error).__name__, first_error))
-                    self.log_warning(self.tr('Login did not reach the game world ({error}); retrying once.').format(error=first_error))
-                    self.ensure_main(time_out=180)
+                    try:
+                        self.ensure_main(time_out=180)
+                    except (_TaskDisabled, _CannotFind):
+                        # 用户主动停止 / 卡在登录页(已触发退出), 都不再重试,
+                        # 否则 retry 会把登录超时吞掉继续空转。
+                        raise
+                    except (AccountBannedException, LoginRestartedException):
+                        raise
+                    except Exception as first_error:
+                        _routine_diag('login-world-timeout', level=logging.WARNING,
+                                      target=display_account(account_key),
+                                      error='{}: {}'.format(type(first_error).__name__, first_error))
+                        self.log_warning(self.tr('Login did not reach the game world ({error}); retrying once.').format(error=first_error))
+                        self.ensure_main(time_out=180)
+                finally:
+                    self._reselect_on_disconnect = prev_reselect
                 # 若在点击登录后的进世界过程中触发了热更新重启，校验当前实际进入的账号，
                 # 防止重启后自动登入旧缓存号并把错误特征码覆盖进 FeatureCodes.json。
                 try:

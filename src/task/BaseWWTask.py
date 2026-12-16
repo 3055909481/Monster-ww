@@ -90,9 +90,18 @@ _BAN_POPUP_TEXT_RE = re.compile(
     re.IGNORECASE,
 )
 _BAN_DURATION_RE = re.compile(
-    r'剩[余餘]时间\s*(?:(\d+)\s*天)?\s*(?:(\d+)\s*小[时時])?\s*(?:(\d+)\s*分(?:[钟鐘])?)?'
+    r'剩[余餘]时间[:：]?\s*(?:(\d+)\s*天)?\s*(?:(\d+)\s*小[时時])?\s*(?:(\d+)\s*分(?:[钟鐘])?)?\s*(?:(\d+)\s*秒)?'
+)
+_BAN_DURATION_EN_RE = re.compile(
+    r'remaining\s*time[:：]?\s*(?:(\d+)\s*d(?:ays?)?)?\s*(?:(\d+)\s*h(?:ours?|rs?)?)?\s*(?:(\d+)\s*m(?:in(?:utes?)?)?)?\s*(?:(\d+)\s*s(?:ec(?:onds?)?)?)?',
+    re.IGNORECASE,
 )
 _BAN_EXIT_TEXT_RE = re.compile(r'^(?:退出游戏|退出遊戲|Exit\s*Game)$', re.IGNORECASE)
+_DISCONNECT_RETURN_LOGIN_RE = re.compile(
+    r'与服务器断开连接|與伺服器斷開連接|点击确认返回登录界面|點擊確認返回登錄界面|disconnected\s*from\s*(?:the\s*)?server|return\s*to\s*(?:the\s*)?login\s*screen',
+    re.IGNORECASE,
+)
+_DISCONNECT_CONFIRM_BTN_RE = re.compile(r'^(?:确认|確認|Confirm|OK)$', re.IGNORECASE)
 
 
 def parse_ban_popup_text(text, now=None):
@@ -104,13 +113,14 @@ def parse_ban_popup_text(text, now=None):
     if not _BAN_POPUP_TEXT_RE.search(compact):
         if not ('封禁' in compact and ('剩余时间' in compact or '剩餘時間' in compact or '退出游戏' in compact or '退出遊戲' in compact)):
             return None
-    days = hours = minutes = 0
+    days = hours = minutes = seconds = 0
     remaining_text = ''
     dur_match = _BAN_DURATION_RE.search(compact)
-    if dur_match:
+    if dur_match and any(dur_match.groups()):
         days = int(dur_match.group(1) or 0)
         hours = int(dur_match.group(2) or 0)
         minutes = int(dur_match.group(3) or 0)
+        seconds = int(dur_match.group(4) or 0)
         parts = []
         if days or ('天' in dur_match.group(0)):
             parts.append(f'{days}天')
@@ -118,8 +128,27 @@ def parse_ban_popup_text(text, now=None):
             parts.append(f'{hours}小时')
         if minutes or ('分' in dur_match.group(0)):
             parts.append(f'{minutes}分钟')
+        if seconds or ('秒' in dur_match.group(0)):
+            parts.append(f'{seconds}秒')
         remaining_text = ''.join(parts)
-    remaining_seconds = days * 86400 + hours * 3600 + minutes * 60
+    else:
+        en_match = _BAN_DURATION_EN_RE.search(raw)
+        if en_match and any(en_match.groups()):
+            days = int(en_match.group(1) or 0)
+            hours = int(en_match.group(2) or 0)
+            minutes = int(en_match.group(3) or 0)
+            seconds = int(en_match.group(4) or 0)
+            parts = []
+            if days:
+                parts.append(f'{days}天')
+            if hours:
+                parts.append(f'{hours}小时')
+            if minutes:
+                parts.append(f'{minutes}分钟')
+            if seconds:
+                parts.append(f'{seconds}秒')
+            remaining_text = ''.join(parts)
+    remaining_seconds = days * 86400 + hours * 3600 + minutes * 60 + seconds
     moment = now or datetime.now().astimezone()
     if getattr(moment, 'tzinfo', None) is None:
         moment = moment.astimezone()
@@ -666,14 +695,15 @@ class BaseWWTask(BaseTask):
         finally:
             self._note_self_f_up(key)
 
-    def click(self, x=-1, y=-1, move_back=False, name=None, interval=-1, move=False, down_time=0.01, after_sleep=0,
+    def click(self, x=-1, y=-1, move_back=False, name=None, interval=-1, move=False, down_time=None, after_sleep=0,
               key="left"):
         if x == -1 and y == -1:
             x = self.width_of_screen(0.5)
             y = self.height_of_screen(0.5)
             move = False
-            down_time = 0.01
-        else:
+            if down_time is None:
+                down_time = 0.01
+        elif down_time is None:
             down_time = 0.2
         return super().click(x, y, move_back, name, interval, move=move, down_time=down_time, after_sleep=after_sleep,
                              key=key)
@@ -2126,6 +2156,9 @@ class BaseWWTask(BaseTask):
                 if callable(sleep_fn):
                     sleep_fn(2)
                 continue
+            handle_disconnect = getattr(self, 'handle_server_disconnect_popup', None)
+            if callable(handle_disconnect) and handle_disconnect(texts, raise_reselect=False):
+                continue
             try:
                 if self.in_team_and_world():
                     if self._account_after_restart_matches(account_key):
@@ -2499,6 +2532,46 @@ class BaseWWTask(BaseTask):
             raw_text=ban_info.get('raw_text', ''),
         )
 
+    def handle_server_disconnect_popup(self, texts=None, *, raise_reselect=None):
+        """处理登录阶段的「与服务器断开连接 / 点击确认返回登录界面」弹窗。"""
+        if texts is None:
+            texts = self.ocr(log=self.debug)
+        if not texts:
+            return False
+        joined = ' '.join(getattr(box, 'name', '') or '' for box in texts)
+        matched = bool(_DISCONNECT_RETURN_LOGIN_RE.search(joined))
+        if not matched:
+            matched = any(_DISCONNECT_RETURN_LOGIN_RE.search(getattr(box, 'name', '') or '') for box in texts)
+        if not matched:
+            return False
+
+        self.log_warning(self.tr('检测到「与服务器断开连接」弹窗，点击确认返回登录界面'))
+        dialog_box = (
+            self.box_of_screen(0.2, 0.25, 0.8, 0.78, hcenter=True, vcenter=True)
+            if hasattr(self, 'box_of_screen') else None
+        )
+        confirm_boxes = []
+        if hasattr(self, 'find_boxes'):
+            confirm_boxes = (
+                self.find_boxes(texts, boundary=dialog_box, match=_DISCONNECT_CONFIRM_BTN_RE)
+                if dialog_box is not None
+                else self.find_boxes(texts, match=_DISCONNECT_CONFIRM_BTN_RE)
+            ) or []
+        if confirm_boxes:
+            self.click(confirm_boxes[0], after_sleep=2)
+        else:
+            self.click_relative(0.66, 0.64, hcenter=True, vcenter=True, after_sleep=2)
+        self.logged_in = False
+        should_raise = (
+            bool(getattr(self, '_reselect_on_disconnect', False))
+            if raise_reselect is None
+            else bool(raise_reselect)
+        )
+        if should_raise:
+            raise LoginRestartedException(
+                self.tr('Disconnected from server; returned to login screen to reselect account'))
+        return True
+
     def wait_login(self):
         self.login_screen_visible = False
         if not self.logged_in:
@@ -2526,6 +2599,12 @@ class BaseWWTask(BaseTask):
             if callable(handle_ban):
                 handle_ban(texts)
 
+            # 检测「与服务器断开连接 / 点击确认返回登录界面」弹窗，点击确认并在多账号切号时触发重选账号。
+            handle_disconnect = getattr(self, 'handle_server_disconnect_popup', None)
+            if callable(handle_disconnect) and handle_disconnect(texts):
+                self.login_screen_visible = True
+                return False
+
             login_box = self.box_of_screen(0.3, 0.3, 0.7, 0.7, hcenter=True, vcenter=True)
             login = [
                 box for box in (self.find_boxes(texts, boundary=login_box, match=LOGIN_TEXTS) or [])
@@ -2539,6 +2618,10 @@ class BaseWWTask(BaseTask):
                     self.sleep(LOGIN_CLICK_SETTLE_TIME)
                     texts = self.ocr(log=self.debug)
                     if self.handle_game_update_restart(texts):
+                        return False
+                    handle_disconnect = getattr(self, 'handle_server_disconnect_popup', None)
+                    if callable(handle_disconnect) and handle_disconnect(texts):
+                        self.login_screen_visible = True
                         return False
                     login = [
                         box for box in (self.find_boxes(texts, boundary=login_box, match=LOGIN_TEXTS) or [])

@@ -38,9 +38,12 @@ CONFIG_NAME = 'Basic Options'
 KEY_ENABLED = 'Enable Humanized Timing'
 KEY_PRESS_ENABLED = 'Enable Custom Key Press Duration'
 KEY_PRESS_DURATION_MS = 'Base Key Press Duration (ms)'
+KEY_PRESS_JITTER_MS = 'Key Press Duration Jitter (ms)'
 KEY_PRESS_DEFAULT_MS = 50
 KEY_PRESS_MIN_MS = 10
 KEY_PRESS_MAX_MS = 150
+KEY_PRESS_DEFAULT_JITTER_MS = 10
+KEY_PRESS_MAX_JITTER_MS = 50
 
 # down_time 安全区间：围绕框架原值（Task 层 0.02 / interaction 层 0.01）
 # 保持「短按」语义，绝不接近长按阈值（项目里显式长按用 0.55~1.4s）。
@@ -76,6 +79,9 @@ _MICRO_LOCK = threading.Lock()
 # 仅对短按默认时长（<= 0.05s）做随机抖动，显式长按/蓄力（如 0.55~1.4s）绝不截断
 SHORT_PRESS_THRESHOLD = 0.05
 PYNPUT_SHORT_PRESS_THRESHOLD = 0.12
+UI_CLICK_DEFAULT = 0.2
+UI_CLICK_MIN = 0.165
+UI_CLICK_MAX = 0.235
 
 
 def human_down_time() -> float:
@@ -118,7 +124,10 @@ def _activity_wait(timeout: float) -> float:
 def _maybe_micro_break(self) -> None:
     """活动点击后的人类式微停顿；用原始 sleep 避免递归进入补丁，绝不吞掉停止信号。"""
     global _MICRO_COUNT, _MICRO_NEXT
-    if not _is_activity(self) or _ORIG_SLEEP is None:
+    if not _is_activity(self):
+        return
+    sleep_fn = _ORIG_SLEEP if _ORIG_SLEEP is not None else getattr(type(self), 'sleep', None)
+    if sleep_fn is None:
         return
     with _MICRO_LOCK:
         _MICRO_COUNT += 1
@@ -127,48 +136,76 @@ def _maybe_micro_break(self) -> None:
         _MICRO_COUNT = 0
         _MICRO_NEXT = random.randint(22, 48)
     try:
-        _ORIG_SLEEP(self, random.uniform(MICRO_BREAK_MIN, MICRO_BREAK_MAX))
+        sleep_fn(self, random.uniform(MICRO_BREAK_MIN, MICRO_BREAK_MAX))
     except Exception as exc:
         if type(exc).__name__ in ('TaskDisabledException', 'FinishedException'):
             raise
         logger.debug('micro break sleep failed: %s', exc)
 
 
-def _custom_key_down_time(executor) -> float | None:
-    """读取自定义基础按键按压时长（秒）；未启用或不可读返回 None。"""
+def _clamp_int(raw, default, minimum, maximum):
+    if isinstance(raw, bool):
+        val = default
+    else:
+        try:
+            val = int(round(float(raw)))
+        except (TypeError, ValueError):
+            val = default
+    return max(minimum, min(maximum, val))
+
+
+def _custom_key_press_params(executor) -> tuple[float, float] | None:
+    """读取自定义基础按键按压时长与波动范围（秒）；未启用或不可读返回 None。"""
     try:
         gc = _global_config(executor)
         cfg = gc.get_config(CONFIG_NAME) if gc is not None else None
         if not cfg or not cfg.get(KEY_PRESS_ENABLED, False):
             return None
-        raw = cfg.get(KEY_PRESS_DURATION_MS, KEY_PRESS_DEFAULT_MS)
-        if isinstance(raw, bool):
-            ms = KEY_PRESS_DEFAULT_MS
-        else:
-            try:
-                ms = int(round(float(raw)))
-            except (TypeError, ValueError):
-                ms = KEY_PRESS_DEFAULT_MS
-        ms = max(KEY_PRESS_MIN_MS, min(KEY_PRESS_MAX_MS, ms))
-        return ms / 1000.0
+        base_ms = _clamp_int(
+            cfg.get(KEY_PRESS_DURATION_MS, KEY_PRESS_DEFAULT_MS),
+            KEY_PRESS_DEFAULT_MS,
+            KEY_PRESS_MIN_MS,
+            KEY_PRESS_MAX_MS,
+        )
+        jitter_ms = _clamp_int(
+            cfg.get(KEY_PRESS_JITTER_MS, KEY_PRESS_DEFAULT_JITTER_MS),
+            KEY_PRESS_DEFAULT_JITTER_MS,
+            0,
+            KEY_PRESS_MAX_JITTER_MS,
+        )
+        return base_ms / 1000.0, jitter_ms / 1000.0
     except Exception:
         return None
+
+
+def _custom_key_down_time(executor) -> float | None:
+    """读取自定义基础按键按压时长（秒）；未启用或不可读返回 None。"""
+    params = _custom_key_press_params(executor)
+    return params[0] if params is not None else None
 
 
 def _resolve_key_down_time(down_time, executor, *, threshold=SHORT_PRESS_THRESHOLD):
     """按开关解析短按按键时长，保留显式长按/蓄力时长。"""
     if not isinstance(down_time, (int, float)) or isinstance(down_time, bool) or down_time > threshold:
         return down_time
-    custom = _custom_key_down_time(executor)
+    params = _custom_key_press_params(executor)
     humanized = _enabled(executor)
-    if custom is not None and humanized:
-        low = max(DOWN_MIN, custom * 0.8)
-        high = min(0.2, custom * 1.2)
-        if low >= high:
-            return custom
-        return random.triangular(low, high, custom)
-    if custom is not None:
-        return custom
+    if params is not None:
+        base, jitter = params
+        if jitter > 0:
+            low = max(DOWN_MIN, base - jitter)
+            high = min(0.2, base + jitter)
+            if low >= high:
+                return base
+            mode = min(high, max(low, base))
+            return random.triangular(low, high, mode)
+        if humanized:
+            low = max(DOWN_MIN, base * 0.8)
+            high = min(0.2, base * 1.2)
+            if low >= high:
+                return base
+            return random.triangular(low, high, base)
+        return base
     if humanized:
         return human_down_time()
     return down_time
@@ -181,9 +218,21 @@ def _humanize_down_time(down_time, *, threshold=SHORT_PRESS_THRESHOLD):
     return down_time
 
 
+def _humanize_click_down_time(down_time, *, threshold=SHORT_PRESS_THRESHOLD):
+    """点击按压时长拟人化：短按走 8~25ms，UI 默认 200ms 围绕 0.2s 小幅波动，保留显式长按。"""
+    if not isinstance(down_time, (int, float)) or isinstance(down_time, bool):
+        return down_time
+    if down_time <= threshold:
+        return human_down_time()
+    if abs(down_time - UI_CLICK_DEFAULT) < 1e-6:
+        return random.triangular(UI_CLICK_MIN, UI_CLICK_MAX, UI_CLICK_DEFAULT)
+    return down_time
+
+
 def _click_hook(op, x, y, down_time):
     if _enabled(getattr(op, 'executor', None)):
-        down_time = _humanize_down_time(down_time)
+        down_time = _humanize_click_down_time(down_time)
+        _maybe_micro_break(op)
     return x, y, down_time
 
 
@@ -199,7 +248,7 @@ def _patched_click(self, x=-1, y=-1, move_back=False, name=None, interval=-1,
                    hcenter=False, vcenter=False, *args, **kwargs):
     enabled = _enabled(getattr(self, 'executor', None))
     if enabled:
-        down_time = _humanize_down_time(down_time)
+        down_time = _humanize_click_down_time(down_time)
     result = _ORIG_CLICK(self, x, y, move_back, name, interval, move, down_time,
                          after_sleep, key, hcenter, vcenter, *args, **kwargs)
     if enabled:
@@ -223,33 +272,54 @@ def _patched_sleep(self, timeout):
 
 
 def _patched_swipe(self, x1, y1, x2, y2, duration=3, settle_time=0):
-    """PostMessage 拖拽轨迹拟人化：缓入缓出 + 轻微法向噪声，起终点不变。"""
+    """PostMessage 拖拽轨迹拟人化：保留原 perform_drag 时序（悬停->按下HOLD->移动->end_hover->按住settle->松手）。"""
     if not _enabled(getattr(self, 'capture', None)):
         return _ORIG_SWIPE(self, x1, y1, x2, y2, duration, settle_time)
 
-    # duration 兼容秒或毫秒传入（<= 30 视为秒，否则毫秒），确保步数与每步耗时匹配
-    duration_ms = duration * 1000.0 if duration <= 30 else float(duration)
-    steps = max(4, min(60, int(duration_ms / 100.0)))
-    step_sleep = max(0.008, min(0.04, (duration_ms / 1000.0) / steps))
+    # duration 兼容秒或毫秒传入（<= 30 视为秒，否则毫秒）
+    duration_sec = float(duration) if duration <= 30 else float(duration) / 1000.0
+    settle_sec = float(settle_time or 0)
+    try:
+        from Mon.device.interaction_methods.drag import HOLD, HOVER, STEP, drag_path, end_hover
+        points = drag_path(x1, y1, x2, y2, duration_sec)
+        hover_end_points = end_hover(x2, y2)
+        hover_sec, hold_sec, step_sec = HOVER, HOLD, STEP
+    except Exception:
+        steps = max(4, min(60, int(duration_sec / 0.01)))
+        points = [
+            (round(x1 + (x2 - x1) * ((i / steps) ** 2 * (3 - 2 * (i / steps)))),
+             round(y1 + (y2 - y1) * ((i / steps) ** 2 * (3 - 2 * (i / steps)))))
+            for i in range(1, steps + 1)
+        ]
+        hover_end_points = [(round(x2), round(y2))]
+        hover_sec, hold_sec, step_sec = 0.05, 0.1, 0.01
+
     dx, dy = x2 - x1, y2 - y1
     length = max(1.0, (dx * dx + dy * dy) ** 0.5)
     nx, ny = -dy / length, dx / length
+    rx1, ry1, rx2, ry2 = round(x1), round(y1), round(x2), round(y2)
 
-    self.move(x1, y1)
-    time.sleep(random.uniform(0.06, 0.16))
-    self.mouse_down(x1, y1)
+    self.move(rx1, ry1)
+    time.sleep(hover_sec * random.uniform(0.85, 1.35))
+    self.mouse_down(rx1, ry1)
     try:
-        for i in range(steps):
-            t = (i + 1) / steps
-            eased = t * t * (3.0 - 2.0 * t)  # smoothstep
-            noise = random.uniform(-SWIPE_NOISE, SWIPE_NOISE) if 0 < i < steps - 1 else 0.0
-            self.move(x1 + int(dx * eased + nx * noise),
-                      y1 + int(dy * eased + ny * noise), down_btn=1)
-            time.sleep(step_sleep * random.uniform(0.85, 1.15))
+        time.sleep(hold_sec * random.uniform(0.9, 1.15))
+        total = len(points)
+        for idx, (px, py) in enumerate(points):
+            if 0 < idx < total - 1:
+                noise = random.uniform(-SWIPE_NOISE, SWIPE_NOISE)
+                px = round(px + nx * noise)
+                py = round(py + ny * noise)
+            self.move(px, py, down_btn=1)
+            time.sleep(step_sec * random.uniform(0.85, 1.15))
+        for px, py in hover_end_points:
+            self.move(px, py, down_btn=1)
+            time.sleep(step_sec)
+        if settle_sec > 0:
+            time.sleep(settle_sec)
+            self.move(rx2, ry2, down_btn=1)
     finally:
         self.mouse_up()
-    if settle_time:
-        time.sleep(settle_time)
 
 
 def _pynput_enabled(self) -> bool:

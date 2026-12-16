@@ -1029,6 +1029,9 @@ class CustomFlowTask(WWOneTimeTask, BaseCombatTask):
             if (self.find_boxes(texts, match=self._LAUNCHER_CONNECT_TEXT)
                     or self.find_boxes(texts, match=self._LOGOUT_CONFIRM_TEXT)):
                 return 'login'
+            from src.task.BaseWWTask import _DISCONNECT_RETURN_LOGIN_RE
+            if self.find_boxes(texts, match=_DISCONNECT_RETURN_LOGIN_RE):
+                return 'login'
             sidebar = self._sidebar_box()
             if sidebar is not None and self.find_boxes(
                 texts, boundary=sidebar,
@@ -1081,6 +1084,8 @@ class CustomFlowTask(WWOneTimeTask, BaseCombatTask):
         texts = self.ocr()
         # 更新重启期间界面随时会被换掉：本轮不点任何按钮，直接让外层继续等。
         if self.check_update_restart_during_login(texts):
+            return True
+        if hasattr(self, 'handle_server_disconnect_popup') and self.handle_server_disconnect_popup(texts, raise_reselect=False):
             return True
         # 若原生账号选择框或居中账号弹窗已经打开，绝不误点居中「登录」按钮。
         if self._login_combo():

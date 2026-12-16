@@ -69,6 +69,31 @@ class TestInCombat(unittest.TestCase):
         ex.scene.in_combat.side_effect = Exception('boom')
         self.assertFalse(ai._in_combat(ex))
 
+    def test_stale_in_combat_on_inactive_or_disabled_tasks_is_ignored(self):
+        disabled_trigger = _combat_task(True)
+        disabled_trigger.enabled = False
+        stale_onetime = _combat_task(True)
+        stale_onetime.running = False
+
+        ex = _executor(
+            in_combat_scene=False,
+            trigger_tasks=[disabled_trigger],
+            onetime_tasks=[stale_onetime],
+        )
+        ex.current_task = None
+        self.assertFalse(ai._in_combat(ex))
+
+        class FakeTask:
+            def __init__(self, in_combat=False):
+                self._in_combat = in_combat
+                self.running = True
+
+        other_task = FakeTask(in_combat=True)
+        active_task = FakeTask(in_combat=False)
+        ex2 = _executor(in_combat_scene=False, onetime_tasks=[other_task, active_task])
+        ex2.current_task = active_task
+        self.assertFalse(ai._in_combat(ex2))
+
 
 class TestResolveInterval(unittest.TestCase):
 

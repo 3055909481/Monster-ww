@@ -72,8 +72,8 @@ class FKeyWatcher:
             return bool(self._thread is not None and self._thread.is_alive() and not self._stop.is_set())
 
     def start(self, is_game_foreground):
-        install_self_f_filter()
         with self._lock:
+            install_self_f_filter()
             self.is_game_foreground = is_game_foreground
             if self._thread is not None and self._thread.is_alive():
                 self._stop.clear()
@@ -93,7 +93,9 @@ class FKeyWatcher:
             self._thread = None
         if thread is not None and thread.is_alive() and threading.current_thread() is not thread:
             thread.join(timeout=0.2)
-        uninstall_self_f_filter()
+        with self._lock:
+            if self._thread is None:
+                uninstall_self_f_filter()
 
     @staticmethod
     def _resolve_key_state():
@@ -111,20 +113,29 @@ class FKeyWatcher:
         return get_key_state
 
     def _watch(self):
+        current = threading.current_thread()
         try:
-            get_key_state = self._resolve_key_state()
-        except Exception as e:
-            logger.error(f'F 开始战斗: 读不了键盘 ({e}), 按 F 开打不可用')
-            return
-        was_down = False
-        while not self._stop.is_set():
             try:
-                down = bool(get_key_state(F_VK) & 0x8000)
-                was_down = self.on_sample(down, was_down)
+                get_key_state = self._resolve_key_state()
             except Exception as e:
-                logger.error(f'F 开始战斗: 读键线程出错, 停止 ({e})')
+                logger.error(f'F 开始战斗: 读不了键盘 ({e}), 按 F 开打不可用')
                 return
-            self._stop.wait(F_POLL_INTERVAL)  # interruptible sleep for prompt stop
+            was_down = False
+            while not self._stop.is_set():
+                try:
+                    down = bool(get_key_state(F_VK) & 0x8000)
+                    was_down = self.on_sample(down, was_down)
+                except Exception as e:
+                    logger.error(f'F 开始战斗: 读键线程出错, 停止 ({e})')
+                    return
+                self._stop.wait(F_POLL_INTERVAL)  # interruptible sleep for prompt stop
+        finally:
+            with self._lock:
+                if self._thread is current:
+                    self._thread = None
+                    self._self_held = False
+                    self._self_until = 0.0
+                    uninstall_self_f_filter()
 
     def on_sample(self, down, was_down):
         """只认上升沿; 返回这次的按键状态给下一轮比较。"""

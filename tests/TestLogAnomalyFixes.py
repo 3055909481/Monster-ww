@@ -162,5 +162,174 @@ class TestCustomFlowLoginStateAndNoSpin(unittest.TestCase):
         task._login_target_account.assert_called_once_with('131*7250')
 
 
+class TestBanPopupDurationParsing(unittest.TestCase):
+    def test_parses_colon_and_english_remaining_time(self):
+        from datetime import datetime, timezone, timedelta
+        from src.task.BaseWWTask import parse_ban_popup_text
+
+        now = datetime(2026, 12, 16, 12, 0, 0, tzinfo=timezone(timedelta(hours=8)))
+        res_cn = parse_ban_popup_text('该账号已经被封禁，剩余时间：0天23小时34分钟', now=now)
+        self.assertIsNotNone(res_cn)
+        self.assertEqual(res_cn['remaining_seconds'], 23 * 3600 + 34 * 60)
+        self.assertEqual(res_cn['remaining_text'], '0天23小时34分钟')
+        self.assertTrue(res_cn['unban_at'])
+
+        res_en = parse_ban_popup_text('Account has been banned, remaining time: 1d 2h 30m', now=now)
+        self.assertIsNotNone(res_en)
+        self.assertEqual(res_en['remaining_seconds'], 86400 + 2 * 3600 + 30 * 60)
+        self.assertEqual(res_en['remaining_text'], '1天2小时30分钟')
+        self.assertTrue(res_en['unban_at'])
+
+
+class TestFKeyStartCleanup(unittest.TestCase):
+    def test_watch_exception_cleans_up_thread_and_uninstalls_filter(self):
+        from src.combat import FKeyStart as fks
+
+        watcher = fks.FKeyWatcher()
+        with patch.object(fks, 'uninstall_self_f_filter') as uninst, \
+                patch.object(watcher, '_resolve_key_state', side_effect=RuntimeError('boom')):
+            watcher._thread = __import__('threading').current_thread()
+            watcher._watch()
+            uninst.assert_called_once()
+            self.assertIsNone(watcher._thread)
+
+
+class TestServerDisconnectPopupHandling(unittest.TestCase):
+    def _make_base_task(self):
+        task = BaseWWTask.__new__(BaseWWTask)
+        task._executor = types.SimpleNamespace(debug=False)
+        task.tr = lambda s: s
+        task.log_info = MagicMock()
+        task.log_warning = MagicMock()
+        task.in_team_and_world = lambda: False
+        task.handle_monthly_card = MagicMock()
+        task.find_one = lambda *a, **k: None
+        task.handle_game_update_restart = lambda texts=None: False
+        task.handle_account_banned = MagicMock()
+        task.box_of_screen = lambda *a, **k: (0, 0, 1280, 720)
+        task.click = MagicMock()
+        task.click_relative = MagicMock()
+        task.sleep = MagicMock()
+
+        def fake_find_boxes(texts, boundary=None, match=None):
+            patterns = match if isinstance(match, (list, tuple)) else [match]
+            hits = []
+            for b in texts:
+                name = getattr(b, 'name', '') or ''
+                for m in patterns:
+                    if m is None:
+                        continue
+                    if isinstance(m, re.Pattern):
+                        if m.search(name):
+                            hits.append(b)
+                            break
+                    elif isinstance(m, str) and m in name:
+                        hits.append(b)
+                        break
+            return hits
+
+        task.find_boxes = fake_find_boxes
+        return task
+
+    def test_wait_login_clicks_confirm_on_disconnect_popup(self):
+        task = self._make_base_task()
+        confirm_btn = types.SimpleNamespace(name='确认')
+        task.ocr = lambda **k: [
+            types.SimpleNamespace(name='与服务器断开连接'),
+            types.SimpleNamespace(name='点击确认返回登录界面'),
+            confirm_btn,
+            types.SimpleNamespace(name='点击连接'),
+        ]
+        with patch('src.task.BaseWWTask.og', types.SimpleNamespace(my_app=types.SimpleNamespace(logged_in=False))):
+            res = task.wait_login()
+        self.assertFalse(res)
+        task.click.assert_called_once_with(confirm_btn, after_sleep=2)
+        task.click_relative.assert_not_called()
+
+    def test_reselect_on_disconnect_raises_login_restarted(self):
+        from src.task.BaseWWTask import LoginRestartedException
+
+        task = self._make_base_task()
+        task._reselect_on_disconnect = True
+        confirm_btn = types.SimpleNamespace(name='确认')
+        task.ocr = lambda **k: [
+            types.SimpleNamespace(name='与服务器断开连接'),
+            types.SimpleNamespace(name='点击确认返回登录界面'),
+            confirm_btn,
+        ]
+        with patch('src.task.BaseWWTask.og', types.SimpleNamespace(my_app=types.SimpleNamespace(logged_in=False))):
+            with self.assertRaises(LoginRestartedException):
+                task.wait_login()
+        task.click.assert_called_once_with(confirm_btn, after_sleep=2)
+
+    def test_routine_login_once_propagates_login_restarted(self):
+        from src.task.BaseWWTask import LoginRestartedException
+
+        task = RoutineTask.__new__(RoutineTask)
+        task.tr = lambda s: s
+        task.log_info = MagicMock()
+        task.log_warning = MagicMock()
+        task._login_combo = lambda: None
+        task._select_target_account = MagicMock()
+        task.find_boxes = lambda *a, **k: []
+        task.box_of_screen = lambda *a, **k: (0, 0, 1280, 720)
+        task.click_relative = MagicMock()
+        task.sleep = MagicMock()
+        task.ensure_main = MagicMock(side_effect=LoginRestartedException('disconnect'))
+        task._executor = types.SimpleNamespace(
+            get_task_by_class=lambda cls: None,
+            config_folder='',
+        )
+        with patch('src.task.BaseWWTask.og', types.SimpleNamespace(my_app=types.SimpleNamespace(logged_in=False))), \
+                patch.object(RoutineTask, 'ocr', return_value=[]):
+            with self.assertRaises(LoginRestartedException):
+                task._login_target_account_once('132****7523')
+        task.ensure_main.assert_called_once()
+        self.assertFalse(getattr(task, '_reselect_on_disconnect', False))
+
+    def test_custom_flow_detects_disconnect_in_state_and_gate(self):
+        task = CustomFlowTask.__new__(CustomFlowTask)
+        task.tr = lambda s: s
+        task.log_info = MagicMock()
+        task.log_warning = MagicMock()
+        task.check_update_restart_during_login = lambda texts=None: False
+        task._login_combo = lambda: None
+        task.in_team_and_world = lambda: False
+        task._sidebar_box = lambda: (0.82, 0.12, 1.0, 0.88)
+        task.box_of_screen = lambda *a, **k: (0, 0, 1280, 720)
+        task.find_one = lambda *a, **k: None
+        task.click = MagicMock()
+        task.click_relative = MagicMock()
+
+        def fake_find_boxes(texts, boundary=None, match=None):
+            patterns = match if isinstance(match, (list, tuple)) else [match]
+            hits = []
+            for b in texts:
+                name = getattr(b, 'name', '') or ''
+                for m in patterns:
+                    if m is None:
+                        continue
+                    if isinstance(m, re.Pattern):
+                        if m.search(name):
+                            hits.append(b)
+                            break
+                    elif isinstance(m, str) and m in name:
+                        hits.append(b)
+                        break
+            return hits
+
+        task.find_boxes = fake_find_boxes
+        confirm_btn = types.SimpleNamespace(name='确认')
+        task.ocr = lambda **k: [
+            types.SimpleNamespace(name='与服务器断开连接'),
+            types.SimpleNamespace(name='点击确认返回登录界面'),
+            confirm_btn,
+        ]
+        with patch('src.task.BaseWWTask.og', types.SimpleNamespace(my_app=types.SimpleNamespace(logged_in=False))):
+            self.assertEqual(task._game_state(), 'login')
+            self.assertTrue(task._handle_launcher_login_gate())
+        task.click.assert_called_once_with(confirm_btn, after_sleep=2)
+
+
 if __name__ == '__main__':
     unittest.main()
