@@ -50,8 +50,6 @@ def _in_combat(executor):
     except Exception:
         pass
     for task in (getattr(executor, 'trigger_tasks', None) or []):
-        if getattr(task, 'running', None) is False:
-            continue
         if getattr(task, 'enabled', None) is False or getattr(task, '_enabled', None) is False:
             continue
         if getattr(task, '_in_combat', False) is True:
