@@ -94,6 +94,13 @@ class TestInCombat(unittest.TestCase):
         ex2.current_task = active_task
         self.assertFalse(ai._in_combat(ex2))
 
+    def test_enabled_trigger_task_with_running_false_still_counts_in_combat(self):
+        trig = _combat_task(True)
+        trig.enabled = True
+        trig.running = False
+        ex = _executor(in_combat_scene=False, trigger_tasks=[trig])
+        self.assertTrue(ai._in_combat(ex))
+
 
 class TestResolveInterval(unittest.TestCase):
 

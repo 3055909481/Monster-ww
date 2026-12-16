@@ -80,7 +80,9 @@ class TestResolveKeyDownTime(unittest.TestCase):
         self.assertEqual(key, 'e')
         self.assertEqual(dt, 0.07)
 
-    def test_click_hook_humanizes_ui_200ms_and_invokes_micro_break(self):
+    def test_click_hook_humanizes_ui_200ms_and_post_click_invokes_micro_break(self):
+        from unittest.mock import patch
+
         op = Mock()
         op.executor = _executor(custom_enabled=False, humanized=True)
         samples = [hp._click_hook(op, 100, 200, 0.2)[2] for _ in range(80)]
@@ -89,14 +91,23 @@ class TestResolveKeyDownTime(unittest.TestCase):
         # Explicit long press untouched
         self.assertEqual(hp._click_hook(op, 100, 200, 0.8)[2], 0.8)
 
+        order = []
+
         class GardenTask:
-            sleep = Mock()
+            pass
 
         act = GardenTask()
         act.executor = _executor(humanized=True)
-        hp._MICRO_COUNT = hp._MICRO_NEXT - 1
-        hp._click_hook(act, 10, 20, 0.2)
-        act.sleep.assert_called_once()
+        with patch.object(hp, '_ORIG_CLICK', side_effect=lambda *a, **k: order.append('click') or True), \
+                patch.object(hp, '_ORIG_SLEEP', side_effect=lambda self_, s: order.append(('sleep', s))):
+            hp._MICRO_COUNT = hp._MICRO_NEXT - 1
+            # _click_hook itself must NOT sleep before the click
+            hp._click_hook(act, 10, 20, 0.2)
+            self.assertEqual(order, [])
+            # _patched_post_click runs click first, then micro-break sleep
+            self.assertTrue(hp._patched_post_click(act, 10, 20, down_time=0.2))
+        self.assertEqual(order[0], 'click')
+        self.assertEqual(order[1][0], 'sleep')
 
     def test_basewwtask_click_preserves_explicit_down_time(self):
         from src.task.BaseWWTask import BaseWWTask
@@ -138,8 +149,8 @@ class TestResolveKeyDownTime(unittest.TestCase):
         self.assertGreater(first_held_move, down_idx)
         # Hold sleep happens between mouse_down and first held move
         self.assertTrue(any(e[0] == 'sleep' for e in events[down_idx:first_held_move]))
-        # settle_time happens before mouse_up
-        self.assertIn(('sleep', 0.5), events[down_idx:up_idx])
+        # settle_time=0.5 happens in 5x 0.1s chunks before mouse_up
+        self.assertEqual(events[down_idx:up_idx].count(('sleep', 0.1)), 5)
         self.assertEqual(events[-1], ('up',))
 
 

@@ -318,8 +318,8 @@ _basic_type['Enable Custom Key Press Duration'] = {'group': 'Tasks'}
 _basic_type['Base Key Press Duration (ms)'] = {'group': 'Tasks', 'min': 10, 'max': 150}
 _basic_type['Key Press Duration Jitter (ms)'] = {'group': 'Tasks', 'min': 0, 'max': 50}
 _basic_desc.update({
-    'Enable Custom Key Press Duration': '开启后将短按按键按压时长替换为下方基础时长并按配置范围微幅波动；关闭则沿用默认短按时长',
-    'Base Key Press Duration (ms)': '短按按键的基础按压时长（毫秒），范围 10~150，默认 50ms；仅对短按生效，不影响长按/蓄力',
+    'Enable Custom Key Press Duration': '开启后将键盘短按按压时长替换为下方基础时长并按配置范围微幅波动（仅作用于键盘短按，不影响鼠标 UI 点击与长按/蓄力）；关闭则沿用默认短按时长',
+    'Base Key Press Duration (ms)': '键盘短按的基础按压时长（毫秒），范围 10~150，默认 50ms；仅作用于键盘短按，不影响鼠标 UI 点击与长按/蓄力',
     'Key Press Duration Jitter (ms)': '按键按压时长的波动范围（±毫秒，0 表示固定时长，默认 ±10ms，最大 ±50ms）；实际按压时长在基础值上下波动并钳制在安全区间内',
 })
 

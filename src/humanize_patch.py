@@ -28,6 +28,7 @@
 from __future__ import annotations
 
 import logging
+import math
 import random
 import threading
 import time
@@ -232,7 +233,6 @@ def _humanize_click_down_time(down_time, *, threshold=SHORT_PRESS_THRESHOLD):
 def _click_hook(op, x, y, down_time):
     if _enabled(getattr(op, 'executor', None)):
         down_time = _humanize_click_down_time(down_time)
-        _maybe_micro_break(op)
     return x, y, down_time
 
 
@@ -242,6 +242,13 @@ def _key_hook(op, key, down_time):
 
 
 # ---- 补丁实现：显式签名，与框架一致，正确处理位置参数 --------------------
+
+def _patched_post_click(self, *args, **kwargs):
+    """Mon.hooks 模式下在点击完成后触发微停顿，避免点击前阻塞限时交互。"""
+    result = _ORIG_CLICK(self, *args, **kwargs)
+    if _enabled(getattr(self, 'executor', None)):
+        _maybe_micro_break(self)
+    return result
 
 def _patched_click(self, x=-1, y=-1, move_back=False, name=None, interval=-1,
                    move=True, down_time=0.02, after_sleep=0, key='left',
@@ -314,10 +321,12 @@ def _patched_swipe(self, x1, y1, x2, y2, duration=3, settle_time=0):
             time.sleep(step_sec * random.uniform(0.85, 1.15))
         for px, py in hover_end_points:
             self.move(px, py, down_btn=1)
-            time.sleep(step_sec)
+            time.sleep(0.03)
         if settle_sec > 0:
-            time.sleep(settle_sec)
-            self.move(rx2, ry2, down_btn=1)
+            n = max(1, math.ceil(settle_sec / 0.1))
+            for _ in range(n):
+                time.sleep(settle_sec / n)
+                self.move(rx2, ry2, down_btn=1)
     finally:
         self.mouse_up()
 
@@ -365,8 +374,10 @@ def install() -> bool:
         from Mon.task.task import BaseTask
         _ORIG_SLEEP = BaseTask.sleep
         BaseTask.sleep = _patched_sleep
-        if not used_hooks:
-            _ORIG_CLICK = BaseTask.click
+        _ORIG_CLICK = BaseTask.click
+        if used_hooks:
+            BaseTask.click = _patched_post_click
+        else:
             _ORIG_SEND_KEY = BaseTask.send_key
             BaseTask.click = _patched_click
             BaseTask.send_key = _patched_send_key

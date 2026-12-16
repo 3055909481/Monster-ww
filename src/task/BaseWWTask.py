@@ -2537,15 +2537,16 @@ class BaseWWTask(BaseTask):
         if texts is None:
             texts = self.ocr(log=self.debug)
         if not texts:
+            self._disconnect_popup_no_btn_hits = 0
             return False
         joined = ' '.join(getattr(box, 'name', '') or '' for box in texts)
         matched = bool(_DISCONNECT_RETURN_LOGIN_RE.search(joined))
         if not matched:
             matched = any(_DISCONNECT_RETURN_LOGIN_RE.search(getattr(box, 'name', '') or '') for box in texts)
         if not matched:
+            self._disconnect_popup_no_btn_hits = 0
             return False
 
-        self.log_warning(self.tr('检测到「与服务器断开连接」弹窗，点击确认返回登录界面'))
         dialog_box = (
             self.box_of_screen(0.2, 0.25, 0.8, 0.78, hcenter=True, vcenter=True)
             if hasattr(self, 'box_of_screen') else None
@@ -2558,8 +2559,22 @@ class BaseWWTask(BaseTask):
                 else self.find_boxes(texts, match=_DISCONNECT_CONFIRM_BTN_RE)
             ) or []
         if confirm_boxes:
+            self._disconnect_popup_no_btn_hits = 0
+            self.log_warning(self.tr('检测到「与服务器断开连接」弹窗，点击确认返回登录界面'))
             self.click(confirm_boxes[0], after_sleep=2)
         else:
+            hits = getattr(self, '_disconnect_popup_no_btn_hits', 0) + 1
+            self._disconnect_popup_no_btn_hits = hits
+            if hits < 2:
+                self.log_info(self.tr('检测到断线弹窗但暂未识别到确认按钮，等待下一帧复核'))
+                return False
+            now = time.monotonic()
+            last_ts = getattr(self, '_disconnect_fallback_last_ts', 0.0)
+            if last_ts and (now - last_ts) < 5.0:
+                return False
+            self._disconnect_fallback_last_ts = now
+            self._disconnect_popup_no_btn_hits = 0
+            self.log_warning(self.tr('检测到「与服务器断开连接」弹窗，未识别到确认按钮，使用兜底坐标点击'))
             self.click_relative(0.66, 0.64, hcenter=True, vcenter=True, after_sleep=2)
         self.logged_in = False
         should_raise = (

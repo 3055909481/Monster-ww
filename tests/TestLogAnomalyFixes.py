@@ -330,6 +330,20 @@ class TestServerDisconnectPopupHandling(unittest.TestCase):
             self.assertTrue(task._handle_launcher_login_gate())
         task.click.assert_called_once_with(confirm_btn, after_sleep=2)
 
+    def test_disconnect_fallback_waits_for_second_frame_before_blind_click(self):
+        task = self._make_base_task()
+        texts = [
+            types.SimpleNamespace(name='与服务器断开连接'),
+            types.SimpleNamespace(name='点击确认返回登录界面'),
+        ]
+        with patch('src.task.BaseWWTask.og', types.SimpleNamespace(my_app=types.SimpleNamespace(logged_in=False))):
+            # First frame without confirm button: wait for next frame, no blind click
+            self.assertFalse(task.handle_server_disconnect_popup(texts, raise_reselect=False))
+            task.click_relative.assert_not_called()
+            # Second consecutive frame without confirm button: use fallback click
+            self.assertTrue(task.handle_server_disconnect_popup(texts, raise_reselect=False))
+            task.click_relative.assert_called_once_with(0.66, 0.64, hcenter=True, vcenter=True, after_sleep=2)
+
 
 if __name__ == '__main__':
     unittest.main()
