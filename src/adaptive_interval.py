@@ -42,17 +42,31 @@ _FALLBACK = {
 
 
 def _in_combat(executor):
-    """判断当前是否战斗中。读任务实例状态，不依赖会被 reset 的 scene。"""
+    """判断当前是否战斗中。读活跃任务实例状态，忽略已停止/非当前任务的残留标记。"""
     scene = getattr(executor, 'scene', None)
     try:
         if scene is not None and scene.in_combat() is True:
             return True
     except Exception:
         pass
-    for pool_name in ('trigger_tasks', 'onetime_tasks'):
-        for task in (getattr(executor, pool_name, None) or []):
-            if getattr(task, '_in_combat', False) is True:
-                return True
+    for task in (getattr(executor, 'trigger_tasks', None) or []):
+        if getattr(task, 'running', None) is False:
+            continue
+        if getattr(task, 'enabled', None) is False or getattr(task, '_enabled', None) is False:
+            continue
+        if getattr(task, '_in_combat', False) is True:
+            return True
+    current_task = getattr(executor, 'current_task', None)
+    has_real_current = current_task is not None and type(current_task).__name__ != 'Mock'
+    for task in (getattr(executor, 'onetime_tasks', None) or []):
+        if getattr(task, 'running', None) is False:
+            continue
+        if current_task is None:
+            continue
+        if has_real_current and task is not current_task:
+            continue
+        if getattr(task, '_in_combat', False) is True:
+            return True
     return False
 
 

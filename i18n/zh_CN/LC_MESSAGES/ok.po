@@ -2581,6 +2581,9 @@ msgstr "启用自定义按键按压时长"
 msgid "Base Key Press Duration (ms)"
 msgstr "基础按键按压时长（毫秒）"
 
+msgid "Key Press Duration Jitter (ms)"
+msgstr "按键按压时长波动范围（±毫秒）"
+
 msgid "Auto Disable in Non-Background Mode"
 msgstr "非后台模式自动停用"
 
