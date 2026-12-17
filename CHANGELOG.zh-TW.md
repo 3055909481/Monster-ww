@@ -1,5 +1,9 @@
 # Changelog
 
+## v1.1.97
+
+- 再次修復 portable 發布建置：slim-tree 原始碼剔除檢查先前仍要求每個 `src/**/*.py` 都有對應 `.pyd`，包括已被排除的開發工具 `src/anti/stealth`。現在該檢查會跳過 `src/anti`，不再因未編譯的診斷模組而失敗。執行時行為不變。
+
 ## v1.1.96
 
 - 修復 portable 發布建置：開發用的 `src/anti/stealth` 工具先前會被 Cython 編譯並打進 slim 發布樹，使其達到 104.97 MB、超過 100 MB 上限。現在工作流程將 `src/anti` 排除出發布樹，`setup.py` 不再編譯 stealth 診斷模組。執行時行為不變。

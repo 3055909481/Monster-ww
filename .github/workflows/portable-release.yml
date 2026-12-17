@@ -377,6 +377,10 @@ jobs:
               $pyFiles = @(Get-ChildItem -Recurse -Filter '*.py' -Path src -ErrorAction SilentlyContinue)
               foreach ($file in $pyFiles) {
                 if ($keepSource -contains $file.Name) { continue }
+                # src/anti is a developer-only toolkit: not compiled by setup.py
+                # and dropped from the slim tree above, so it has no .pyd. Skip its
+                # source-stripping check instead of demanding a compiled module.
+                if ($file.FullName -match '[\\/]anti[\\/]') { continue }
                 $pyd = [System.IO.Path]::ChangeExtension($file.FullName, '.cp312-win_amd64.pyd')
                 if (-not (Test-Path -LiteralPath $pyd)) {
                   throw "No compiled module for $($file.FullName); refusing to ship an uncompiled source."

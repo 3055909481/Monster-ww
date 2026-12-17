@@ -1,5 +1,9 @@
 # Changelog
 
+## v1.1.97
+
+- Se corrigió de nuevo la compilación portable: la comprobación de eliminación de código fuente del árbol reducido seguía exigiendo un `.pyd` compilado para cada `src/**/*.py`, incluido el kit de desarrollo excluido `src/anti/stealth`. Ahora la comprobación omite `src/anti`, por lo que la compilación ya no falla por un módulo de diagnóstico sin compilar. No cambia el comportamiento en tiempo de ejecución.
+
 ## v1.1.96
 
 - Se corrigió la compilación portable: el kit de herramientas de desarrollo `src/anti/stealth` se compilaba con Cython y se incluía en el árbol reducido, llevándolo a 104,97 MB y superando el límite de 100 MB. El flujo de trabajo ahora excluye `src/anti` del árbol de lanzamiento y `setup.py` ya no compila los módulos de diagnóstico stealth. No cambia el comportamiento en tiempo de ejecución.

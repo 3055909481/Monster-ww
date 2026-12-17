@@ -1,5 +1,9 @@
 # Changelog
 
+## v1.1.97
+
+- Fixed the portable release build again: the slim-tree source-stripping check still required a compiled `.pyd` for every `src/**/*.py`, including the excluded developer toolkit `src/anti/stealth`. The check now skips `src/anti`, so the build no longer fails on an uncompiled diagnostic module. No runtime behavior changed.
+
 ## v1.1.96
 
 - Fixed the portable release build: the developer-only `src/anti/stealth` toolkit was being Cython-compiled and shipped in the slim tree, pushing it to 104.97 MB past the 100 MB cap. The workflow now excludes `src/anti` from the release tree and `setup.py` no longer compiles the stealth diagnostic modules. No runtime behavior changed.
