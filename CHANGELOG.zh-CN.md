@@ -1,5 +1,9 @@
 # Changelog
 
+## v1.1.98
+
+- 因 GitHub Actions 并发锁导致此前的发布工作流卡住，重新触发 portable 发布。代码与 v1.1.97 相同，此 tag 仅重跑构建与发布步骤。
+
 ## v1.1.97
 
 - 再次修复 portable 发布构建：slim-tree 源码剔除检查此前仍要求每个 `src/**/*.py` 都有对应 `.pyd`，包括已被排除的开发工具 `src/anti/stealth`。现在该检查会跳过 `src/anti`，不再因未编译的诊断模块而失败。运行时行为不变。

@@ -1,5 +1,9 @@
 # Changelog
 
+## v1.1.98
+
+- Se volvió a lanzar la versión portable después de que un bloqueo de concurrencia de GitHub Actions dejara atascados flujos anteriores. Sin cambios de código respecto a v1.1.97; esta etiqueta vuelve a ejecutar la compilación y la publicación.
+
 ## v1.1.97
 
 - Se corrigió de nuevo la compilación portable: la comprobación de eliminación de código fuente del árbol reducido seguía exigiendo un `.pyd` compilado para cada `src/**/*.py`, incluido el kit de desarrollo excluido `src/anti/stealth`. Ahora la comprobación omite `src/anti`, por lo que la compilación ya no falla por un módulo de diagnóstico sin compilar. No cambia el comportamiento en tiempo de ejecución.
