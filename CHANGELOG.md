@@ -1,5 +1,9 @@
 # Changelog
 
+## v1.1.100
+
+- Fixed the offline release workflow race: it now polls the GitHub API by HTTP status code (instead of the unreliable `gh release view` + `$LASTEXITCODE` through a PowerShell pipe), waits up to 90 minutes for the portable Release, and creates the Release itself as a fallback so the offline asset can never be lost to the race. No runtime behavior changed.
+
 ## v1.1.99
 
 - Re-triggered the portable release. Earlier workflows were cancelled while investigating a slow build; this tag runs a clean, uninterrupted build. No code change from v1.1.98.

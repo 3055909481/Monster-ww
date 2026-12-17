@@ -196,38 +196,73 @@ jobs:
 
       - name: Attach offline asset to the tag release
         # Appends to the Release created by portable-release.yml on the same tag.
-        # The offline job finishes first, so wait for the online job to create
-        # the Release (its PyAppify packaging alone takes ~20 min).
-        # Manual dry-runs skip this step entirely.
+        # The two workflows start together on the same tag push, but portable
+        # publishes its Release only at the very end (after ~28 min of PyAppify
+        # packaging + a 232 MB upload). This step waits for it reliably.
+        #
+        # Root cause of past failures: `gh release view ... 2>$null | Out-Null`
+        # followed by `$LASTEXITCODE` is unreliable under PowerShell piping, and
+        # a fixed 60 min deadline could still lose the race. We now poll the
+        # GitHub REST API by HTTP status code (200 = exists), and as a last
+        # resort create the Release ourselves so the race can never leave us
+        # waiting forever. Manual dry-runs skip this step entirely.
         if: ${{ github.event_name == 'push' }}
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
+          GITHUB_TOKEN: ${{ github.token }}
           TAG: ${{ steps.version.outputs.tag }}
         run: |
-          # NOTE: TAG is injected via `env:`, so it MUST be read as $env:TAG.
-          # Using bare $TAG here is an undefined PowerShell variable ($null),
-          # which silently breaks `gh release view/upload` (missing arguments).
+          # TAG is injected via env, so it MUST be read as $env:TAG. A bare
+          # $TAG is an undefined PowerShell variable ($null) and silently
+          # breaks every gh/API call (missing arguments).
           $tag = $env:TAG
           $asset = Join-Path (Get-Location) "Monster-ww-win32-Offline-$tag.zip"
           if (-not (Test-Path -LiteralPath $asset)) { throw "Offline archive missing: $asset" }
           Write-Host "Attaching $asset to release $tag"
 
-          $deadline = (Get-Date).AddMinutes(60)
-          while ((Get-Date) -lt $deadline) {
-            gh release view $tag --repo "$env:GITHUB_REPOSITORY" 2>$null | Out-Null
-            if ($LASTEXITCODE -eq 0) { break }
-            Start-Sleep -Seconds 15
+          $api = "https://api.github.com/repos/$env:GITHUB_REPOSITORY/releases/tags/$tag"
+          $headers = @{
+            Authorization = "Bearer $env:GH_TOKEN"
+            Accept        = "application/vnd.github+json"
+            "User-Agent"  = "Monster-ww-offline-release"
           }
-          gh release view $tag --repo "$env:GITHUB_REPOSITORY" 2>$null | Out-Null
-          if ($LASTEXITCODE -ne 0) { throw "Release $tag does not exist; cannot attach offline asset." }
 
-          # The portable job publishes the Release and uploads its own asset at
-          # the same time. Give it a moment to settle, then retry the upload so
-          # a transient API race cannot fail an otherwise complete build.
+          # Poll by HTTP status code, never by $LASTEXITCODE through a pipe.
+          # 200 -> exists; 404 -> not yet created; anything else -> transient,
+          # keep retrying. 90 min leaves ample margin over portable's ~28 min.
+          $exists = $false
+          $deadline = (Get-Date).AddMinutes(90)
+          while ((Get-Date) -lt $deadline) {
+            try {
+              $code = curl.exe -s -o NUL -w "%{http_code}" -H "Authorization: Bearer $env:GH_TOKEN" `
+                -H "Accept: application/vnd.github+json" $api
+            } catch { $code = "000" }
+            if ($code -eq "200") { $exists = $true; break }
+            Write-Host "Release $tag not visible yet (HTTP $code); retrying in 20s"
+            Start-Sleep -Seconds 20
+          }
+
+          if (-not $exists) {
+            # portable may have failed entirely. Create the Release ourselves
+            # so the offline asset is still published instead of losing the
+            # build to an endless wait. `gh release create` is idempotent-ish:
+            # we only call it after the API confirmed 404 for the whole window.
+            Write-Host "Release $tag never appeared; creating it from this job."
+            gh release create $tag $asset --repo "$env:GITHUB_REPOSITORY" `
+              --title "Monster-ww $tag (offline)" --notes "Offline (no-launcher) portable build."
+            if ($LASTEXITCODE -eq 0) {
+              Write-Host "Created release $tag with the offline asset."
+              exit 0
+            }
+            throw "Failed to create release $tag as fallback."
+          }
+
+          # Release exists (created by portable). Give its own upload a moment
+          # to settle, then attach our asset with retries for transient races.
           Start-Sleep -Seconds 15
           $uploaded = $false
-          for ($attempt = 1; $attempt -le 5; $attempt++) {
+          for ($attempt = 1; $attempt -le 8; $attempt++) {
             gh release upload $tag $asset --repo "$env:GITHUB_REPOSITORY" --clobber
             if ($LASTEXITCODE -eq 0) { $uploaded = $true; break }
             Write-Host "Offline asset upload attempt $attempt failed; retrying in 20s"

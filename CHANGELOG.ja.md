@@ -1,5 +1,9 @@
 # Changelog
 
+## v1.1.100
+
+- offline リリースの競合を修正：PowerShell パイプ後の不安定な `gh release view` + `$LASTEXITCODE` の代わりに GitHub API の HTTP ステータスコードで Release の有無を確認し、portable Release を最大90分待ち、フォールバックとして自分で Release を作成するため、競合で offline アセットが失われることはありません。ランタイム動作は変更なし。
+
 ## v1.1.99
 
 - portable リリースを再トリガーしました。以前のワークフローは遅いビルドの調査中にキャンセルされたため、このタグで中断のないクリーンなビルドを実行します。v1.1.98 からコード変更はありません。
