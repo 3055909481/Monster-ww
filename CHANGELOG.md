@@ -1,5 +1,25 @@
 # Changelog
 
+## v1.1.97
+
+- Fixed the portable release build again: the slim-tree source-stripping check still required a compiled `.pyd` for every `src/**/*.py`, including the excluded developer toolkit `src/anti/stealth`. The check now skips `src/anti`, so the build no longer fails on an uncompiled diagnostic module. No runtime behavior changed.
+
+## v1.1.96
+
+- Fixed the portable release build: the developer-only `src/anti/stealth` toolkit was being Cython-compiled and shipped in the slim tree, pushing it to 104.97 MB past the 100 MB cap. The workflow now excludes `src/anti` from the release tree and `setup.py` no longer compiles the stealth diagnostic modules. No runtime behavior changed.
+
+## v1.1.95
+
+- Reverted the experimental behavioral humanization module (`src/anti/humanize.py`, `src/anti/session.py` and its tests): it consumed `after_sleep` at the shared input layer, which could inject ~0.2s of delay into zero-delay combat inputs and disturb combo timing. Behavioral timing stays on the project's existing opt-in system (`Enable Click Jitter` / `Enable Humanized Timing`, default off).
+- Kept and continued the environment/identity layer: read-only process feature audit, userland PEB stealth helpers, and the Nuitka / PyInstaller hardening build script.
+
+## v1.1.94
+
+- Added behavioral humanization: randomized click delays (base interval +/-35% plus a log-normal reaction time and occasional pauses), Gaussian click-coordinate jitter, and randomized key/mouse press durations, installed once at the shared `BaseWWTask.click`/`send_key` entry point.
+- Added session pacing: randomized startup offset, inter-account delays, and a forced break after 55 minutes of continuous running; all waits are interruptible by the stop button.
+- Added environment/fingerprint tooling: a read-only self-audit of exposed process features, userland PEB stealth (command-line scrubbing, module unlink/rename, thread-name and environment cleanup), and a hardening build script for Nuitka / PyInstaller.
+- Added 81 unit tests covering the humanization distributions, idempotent installation, session pacing, and PEB structure/stealth logic without touching the real process or requiring the game.
+
 Release history starts at v3.0.0.
 
 ## v1.1.60 (2026-12-06)

@@ -1,5 +1,25 @@
 # Changelog
 
+## v1.1.97
+
+- Se corrigió de nuevo la compilación portable: la comprobación de eliminación de código fuente del árbol reducido seguía exigiendo un `.pyd` compilado para cada `src/**/*.py`, incluido el kit de desarrollo excluido `src/anti/stealth`. Ahora la comprobación omite `src/anti`, por lo que la compilación ya no falla por un módulo de diagnóstico sin compilar. No cambia el comportamiento en tiempo de ejecución.
+
+## v1.1.96
+
+- Se corrigió la compilación portable: el kit de herramientas de desarrollo `src/anti/stealth` se compilaba con Cython y se incluía en el árbol reducido, llevándolo a 104,97 MB y superando el límite de 100 MB. El flujo de trabajo ahora excluye `src/anti` del árbol de lanzamiento y `setup.py` ya no compila los módulos de diagnóstico stealth. No cambia el comportamiento en tiempo de ejecución.
+
+## v1.1.95
+
+- Se revirtió el módulo experimental de humanización de comportamiento (`src/anti/humanize.py`, `src/anti/session.py` y sus pruebas): consumía `after_sleep` en el punto de entrada común, lo que podía inyectar ~0,2 s de retardo en entradas de combate sin retardo y alterar las combinaciones. El ritmo de comportamiento sigue usando el sistema opcional del proyecto (`Enable Click Jitter` / `Enable Humanized Timing`, desactivado por defecto).
+- Se conserva y continúa la capa de entorno/identidad: auditoría de solo lectura de características del proceso, utilidades de sigilo PEB en modo usuario y el script de empaquetado reforzado para Nuitka / PyInstaller.
+
+## v1.1.94
+
+- Se añadió humanización de comportamiento: retardos de clic aleatorizados (intervalo base +/-35% más un tiempo de reacción log-normal y pausas ocasionales), jitter gaussiano de coordenadas y duraciones aleatorizadas de pulsaciones, instalados una sola vez en el punto `BaseWWTask.click`/`send_key`.
+- Se añadió ritmo de sesión: desfase aleatorio de inicio, pausas entre cuentas y una pausa obligatoria tras 55 minutos de ejecución continua; todas las esperas se pueden interrumpir con el botón de detención.
+- Se añadieron herramientas de huellas: auditoría de solo lectura de características del proceso, sigilo PEB en modo usuario (borrado de línea de comandos, desvinculación/renombrado de módulos, limpieza de nombre de hilo y variables de entorno) y script de empaquetado reforzado para Nuitka / PyInstaller.
+- Se añadieron 81 pruebas unitarias que cubren las distribuciones, la instalación idempotente, el ritmo de sesión y la lógica PEB sin tocar el proceso real ni requerir el juego.
+
 El historial comienza en v3.0.0.
 
 ## v1.1.60 (2026-12-06)
