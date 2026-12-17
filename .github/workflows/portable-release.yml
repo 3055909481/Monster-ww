@@ -357,7 +357,10 @@ jobs:
               # Development-only trees. deploy.txt lists the runtime paths;
               # src/ and config.py only ever load assets/, icons/, i18n/,
               # workshop_bundle/, readme/ and the root python files.
-              $drop = @('templates_src', 'tests', 'docs', 'tools', '.github', '.agents', '.codex')
+              # src/anti/stealth is a developer diagnostic/build toolkit, not
+              # runtime logic. Keep it in the repo but out of the shipped slim
+              # tree; its .py files are intentionally not compiled by setup.py.
+              $drop = @('templates_src', 'tests', 'docs', 'tools', '.github', '.agents', '.codex', 'src/anti')
               foreach ($dir in $drop) {
                 & git rm -r --cached -q --ignore-unmatch -- $dir
                 if ($LASTEXITCODE -ne 0) { throw "Removing $dir from the slim tree failed." }

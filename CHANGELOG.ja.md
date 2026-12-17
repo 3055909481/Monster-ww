@@ -1,5 +1,9 @@
 # Changelog
 
+## v1.1.96
+
+- portable リリースビルドを修正：開発用ツール `src/anti/stealth` が Cython でコンパイルされ slim ツリーに同梱され、104.97 MB となり 100 MB 上限を超過していました。ワークフローが `src/anti` をリリースツリーから除外し、`setup.py` は stealth 診断モジュールをコンパイルしないようになりました。ランタイム動作は変更なし。
+
 ## v1.1.95
 
 - 実験的な行動人間化モジュール（`src/anti/humanize.py`、`src/anti/session.py` とそのテスト）を取り消しました。共通入力層で `after_sleep` を消費するため、遅延ゼロの戦闘入力に約0.2秒の遅延を挿入し、コンボのタイミングを乱す可能性がありました。行動タイミングはプロジェクト既存のオプション機能（`Enable Click Jitter` / `Enable Humanized Timing`、既定でオフ）を引き続き使用します。

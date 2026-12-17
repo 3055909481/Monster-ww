@@ -1,5 +1,9 @@
 # Changelog
 
+## v1.1.96
+
+- portable 릴리스 빌드 수정: 개발용 도구 `src/anti/stealth`가 Cython으로 컴파일되어 slim 트리에 포함되어 104.97 MB가 되어 100 MB 제한을 초과했습니다. 이제 워크플로가 `src/anti`를 릴리스 트리에서 제외하고 `setup.py`는 stealth 진단 모듈을 컴파일하지 않습니다. 런타임 동작은 변경되지 않았습니다.
+
 ## v1.1.95
 
 - 실험적 동작 휴먼화 모듈(`src/anti/humanize.py`, `src/anti/session.py` 및 테스트)을 되돌렸습니다. 공통 입력 계층에서 `after_sleep`을 소비하여 지연이 0인 전투 입력에 약 0.2초 지연을 삽입해 콤보 타이밍을 방해할 수 있었습니다. 동작 타이밍은 프로젝트 기존 선택 기능(`Enable Click Jitter` / `Enable Humanized Timing`, 기본 꺼짐)을 계속 사용합니다.

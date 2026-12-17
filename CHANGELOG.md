@@ -1,5 +1,9 @@
 # Changelog
 
+## v1.1.96
+
+- Fixed the portable release build: the developer-only `src/anti/stealth` toolkit was being Cython-compiled and shipped in the slim tree, pushing it to 104.97 MB past the 100 MB cap. The workflow now excludes `src/anti` from the release tree and `setup.py` no longer compiles the stealth diagnostic modules. No runtime behavior changed.
+
 ## v1.1.95
 
 - Reverted the experimental behavioral humanization module (`src/anti/humanize.py`, `src/anti/session.py` and its tests): it consumed `after_sleep` at the shared input layer, which could inject ~0.2s of delay into zero-delay combat inputs and disturb combo timing. Behavioral timing stays on the project's existing opt-in system (`Enable Click Jitter` / `Enable Humanized Timing`, default off).

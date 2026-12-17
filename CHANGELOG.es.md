@@ -1,5 +1,9 @@
 # Changelog
 
+## v1.1.96
+
+- Se corrigió la compilación portable: el kit de herramientas de desarrollo `src/anti/stealth` se compilaba con Cython y se incluía en el árbol reducido, llevándolo a 104,97 MB y superando el límite de 100 MB. El flujo de trabajo ahora excluye `src/anti` del árbol de lanzamiento y `setup.py` ya no compila los módulos de diagnóstico stealth. No cambia el comportamiento en tiempo de ejecución.
+
 ## v1.1.95
 
 - Se revirtió el módulo experimental de humanización de comportamiento (`src/anti/humanize.py`, `src/anti/session.py` y sus pruebas): consumía `after_sleep` en el punto de entrada común, lo que podía inyectar ~0,2 s de retardo en entradas de combate sin retardo y alterar las combinaciones. El ritmo de comportamiento sigue usando el sistema opcional del proyecto (`Enable Click Jitter` / `Enable Humanized Timing`, desactivado por defecto).

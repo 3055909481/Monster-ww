@@ -1,5 +1,9 @@
 # Changelog
 
+## v1.1.96
+
+- 修復 portable 發布建置：開發用的 `src/anti/stealth` 工具先前會被 Cython 編譯並打進 slim 發布樹，使其達到 104.97 MB、超過 100 MB 上限。現在工作流程將 `src/anti` 排除出發布樹，`setup.py` 不再編譯 stealth 診斷模組。執行時行為不變。
+
 ## v1.1.95
 
 - 回退實驗性的行為擬人化模組（`src/anti/humanize.py`、`src/anti/session.py` 及其測試）：它在輸入匯聚層消費 `after_sleep`，會向零延遲的戰鬥輸入注入約 0.2 秒延遲，可能破壞連招時序。行為時序繼續沿用專案自帶的選擇性體系（`Enable Click Jitter` / `Enable Humanized Timing`，預設關閉）。

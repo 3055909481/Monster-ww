@@ -31,7 +31,12 @@ from setuptools import Extension
 os.environ["PYTHONIOENCODING"] = "utf-8"
 
 ROOT = pathlib.Path(__file__).resolve().parent
-EXCLUDE_FILES = {"__init__.py", "identity.py", "schedule_patch.py", "schedule_serials.py", "adaptive_interval.py", "team_overlay.py", "click_jitter.py", "log_crypto.py", "humanize_patch.py", "daily_report.py"}
+EXCLUDE_FILES = {"__init__.py", "identity.py", "schedule_patch.py", "schedule_serials.py", "adaptive_interval.py", "team_overlay.py", "click_jitter.py", "log_crypto.py", "humanize_patch.py", "daily_report.py",
+                 # src/anti/stealth is a developer diagnostic/build toolkit, not
+                 # runtime logic. Compiling it into .pyd bloats the slim release
+                 # tree past the 100 MB cap; the portable-release workflow drops
+                 # the whole src/anti directory from the slim tree.
+                 "fingerprint_audit.py", "userland_stealth.py"}
 
 
 def collect_python_extensions(base_dir):
