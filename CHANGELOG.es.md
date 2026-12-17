@@ -1,5 +1,9 @@
 # Changelog
 
+## v1.1.100
+
+- Se corrigió la carrera del flujo de lanzamiento offline: ahora consulta la API de GitHub por código de estado HTTP (en lugar del poco fiable `gh release view` + `$LASTEXITCODE` tras una tubería de PowerShell), espera hasta 90 minutos al Release portable y lo crea por sí mismo como respaldo, para que el recurso offline nunca se pierda por la carrera. No cambia el comportamiento en tiempo de ejecución.
+
 ## v1.1.99
 
 - Se volvió a lanzar la versión portable. Los flujos anteriores se cancelaron durante la investigación de una compilación lenta; esta etiqueta ejecuta una compilación limpia y sin interrupciones. Sin cambios de código respecto a v1.1.98.

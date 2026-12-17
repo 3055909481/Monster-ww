@@ -1,5 +1,9 @@
 # Changelog
 
+## v1.1.100
+
+- 修复 offline 发布竞态：改用 GitHub API 的 HTTP 状态码判断 Release 是否存在（替代不可靠的 `gh release view` + PowerShell 管道后的 `$LASTEXITCODE`），最长等待 90 分钟，并以自行创建 Release 作为兜底，确保 offline 资产不会再因竞态丢失。运行时行为不变。
+
 ## v1.1.99
 
 - 重新触发 portable 发布。此前的工作流在排查慢构建时被取消；此 tag 运行一次干净、不被中断的构建。代码与 v1.1.98 相同。

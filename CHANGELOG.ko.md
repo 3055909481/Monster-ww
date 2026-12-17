@@ -1,5 +1,9 @@
 # Changelog
 
+## v1.1.100
+
+- offline 릴리스 경쟁 조건 수정: 신뢰할 수 없는 PowerShell 파이프 이후의 `gh release view` + `$LASTEXITCODE` 대신 GitHub API의 HTTP 상태 코드로 Release 존재 여부를 확인하고, portable Release를 최대 90분 대기하며, 폴백으로 직접 Release를 생성해 경쟁 조건으로 offline 자산이 유실되지 않도록 했습니다. 런타임 동작은 변경되지 않았습니다.
+
 ## v1.1.99
 
 - portable 릴스를 다시 실행했습니다. 이전 워크플로는 느린 빌드 조사 중 취소되어, 이 태그로 중단 없는 깨끗한 빌드를 실행합니다. v1.1.98과 코드 변경이 없습니다.
