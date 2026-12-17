@@ -1,5 +1,13 @@
 # Changelog
 
+## v1.1.99
+
+- Re-triggered the portable release. Earlier workflows were cancelled while investigating a slow build; this tag runs a clean, uninterrupted build. No code change from v1.1.98.
+
+## v1.1.98
+
+- Re-triggered the portable release after a GitHub Actions concurrency lock left earlier release workflows stuck. No code change from v1.1.97; this tag re-runs the build and publish steps.
+
 ## v1.1.97
 
 - Fixed the portable release build again: the slim-tree source-stripping check still required a compiled `.pyd` for every `src/**/*.py`, including the excluded developer toolkit `src/anti/stealth`. The check now skips `src/anti`, so the build no longer fails on an uncompiled diagnostic module. No runtime behavior changed.
