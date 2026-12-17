@@ -1,5 +1,9 @@
 # Changelog
 
+## v1.1.99
+
+- Se volvió a lanzar la versión portable. Los flujos anteriores se cancelaron durante la investigación de una compilación lenta; esta etiqueta ejecuta una compilación limpia y sin interrupciones. Sin cambios de código respecto a v1.1.98.
+
 ## v1.1.98
 
 - Se volvió a lanzar la versión portable después de que un bloqueo de concurrencia de GitHub Actions dejara atascados flujos anteriores. Sin cambios de código respecto a v1.1.97; esta etiqueta vuelve a ejecutar la compilación y la publicación.
