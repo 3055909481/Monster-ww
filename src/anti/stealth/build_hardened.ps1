@@ -18,7 +18,7 @@
       - 使用无图标或中性图标
 
     注意：改进程名/图标只能对抗「按名字识别」，对抗不了内核反作弊的
-    行为分析。真正的风险降低来自 behavior humanize + 减少账号并发。
+    行为分析。真正的风险降低来自项目自带的时序拟人化开关 + 减少账号并发。
 
 .PARAMETER Method
     nuitka 或 pyinstaller，默认 nuitka。

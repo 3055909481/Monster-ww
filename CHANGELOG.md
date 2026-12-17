@@ -1,5 +1,10 @@
 # Changelog
 
+## v1.1.95
+
+- Reverted the experimental behavioral humanization module (`src/anti/humanize.py`, `src/anti/session.py` and its tests): it consumed `after_sleep` at the shared input layer, which could inject ~0.2s of delay into zero-delay combat inputs and disturb combo timing. Behavioral timing stays on the project's existing opt-in system (`Enable Click Jitter` / `Enable Humanized Timing`, default off).
+- Kept and continued the environment/identity layer: read-only process feature audit, userland PEB stealth helpers, and the Nuitka / PyInstaller hardening build script.
+
 ## v1.1.94
 
 - Added behavioral humanization: randomized click delays (base interval +/-35% plus a log-normal reaction time and occasional pauses), Gaussian click-coordinate jitter, and randomized key/mouse press durations, installed once at the shared `BaseWWTask.click`/`send_key` entry point.

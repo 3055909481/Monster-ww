@@ -1,5 +1,10 @@
 # Changelog
 
+## v1.1.95
+
+- 回退实验性的行为拟人化模块（`src/anti/humanize.py`、`src/anti/session.py` 及其测试）：它在输入汇聚层消费 `after_sleep`，会向零延时的战斗输入注入约 0.2 秒延迟，可能破坏连招时序。行为时序继续沿用项目自带的可选体系（`Enable Click Jitter` / `Enable Humanized Timing`，默认关闭）。
+- 保留并继续推进环境/身份层：只读的进程特征自查、用户态 PEB 隐藏工具，以及 Nuitka / PyInstaller 打包加固脚本。
+
 ## v1.1.94
 
 - 新增行为拟人化：在操作汇聚点 `BaseWWTask.click`/`send_key` 一次性安装，随机化点击延时（基准间隔 ±35% + 对数正态反应时间 + 偶发停顿）、高斯坐标抖动与随机化的按键/鼠标按下时长。

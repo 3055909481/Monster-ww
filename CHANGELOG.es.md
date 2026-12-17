@@ -1,5 +1,10 @@
 # Changelog
 
+## v1.1.95
+
+- Se revirtió el módulo experimental de humanización de comportamiento (`src/anti/humanize.py`, `src/anti/session.py` y sus pruebas): consumía `after_sleep` en el punto de entrada común, lo que podía inyectar ~0,2 s de retardo en entradas de combate sin retardo y alterar las combinaciones. El ritmo de comportamiento sigue usando el sistema opcional del proyecto (`Enable Click Jitter` / `Enable Humanized Timing`, desactivado por defecto).
+- Se conserva y continúa la capa de entorno/identidad: auditoría de solo lectura de características del proceso, utilidades de sigilo PEB en modo usuario y el script de empaquetado reforzado para Nuitka / PyInstaller.
+
 ## v1.1.94
 
 - Se añadió humanización de comportamiento: retardos de clic aleatorizados (intervalo base +/-35% más un tiempo de reacción log-normal y pausas ocasionales), jitter gaussiano de coordenadas y duraciones aleatorizadas de pulsaciones, instalados una sola vez en el punto `BaseWWTask.click`/`send_key`.

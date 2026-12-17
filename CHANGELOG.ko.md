@@ -1,5 +1,10 @@
 # Changelog
 
+## v1.1.95
+
+- 실험적 동작 휴먼화 모듈(`src/anti/humanize.py`, `src/anti/session.py` 및 테스트)을 되돌렸습니다. 공통 입력 계층에서 `after_sleep`을 소비하여 지연이 0인 전투 입력에 약 0.2초 지연을 삽입해 콤보 타이밍을 방해할 수 있었습니다. 동작 타이밍은 프로젝트 기존 선택 기능(`Enable Click Jitter` / `Enable Humanized Timing`, 기본 꺼짐)을 계속 사용합니다.
+- 환경/신원 계층은 유지·계속: 읽기 전용 프로세스 특징 감사, 사용자 모드 PEB 스텔스 도구, Nuitka / PyInstaller용 빌드 강화 스크립트.
+
 ## v1.1.94
 
 - 동작 휴먼화 추가: 공통 진입점 `BaseWWTask.click`/`send_key`에 한 번만 설치하여 클릭 지연 랜덤화(기준 간격 ±35% + 로그정규 반응 시간 + 가끔 일시 정지), 가우스 좌표 지터, 키/마우스 누름 시간 랜덤화를 적용합니다.
