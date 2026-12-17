@@ -1,5 +1,12 @@
 # Changelog
 
+## v1.1.94
+
+- Added behavioral humanization: randomized click delays (base interval +/-35% plus a log-normal reaction time and occasional pauses), Gaussian click-coordinate jitter, and randomized key/mouse press durations, installed once at the shared `BaseWWTask.click`/`send_key` entry point.
+- Added session pacing: randomized startup offset, inter-account delays, and a forced break after 55 minutes of continuous running; all waits are interruptible by the stop button.
+- Added environment/fingerprint tooling: a read-only self-audit of exposed process features, userland PEB stealth (command-line scrubbing, module unlink/rename, thread-name and environment cleanup), and a hardening build script for Nuitka / PyInstaller.
+- Added 81 unit tests covering the humanization distributions, idempotent installation, session pacing, and PEB structure/stealth logic without touching the real process or requiring the game.
+
 Release history starts at v3.0.0.
 
 ## v1.1.60 (2026-12-06)

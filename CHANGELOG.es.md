@@ -1,5 +1,12 @@
 # Changelog
 
+## v1.1.94
+
+- Se añadió humanización de comportamiento: retardos de clic aleatorizados (intervalo base +/-35% más un tiempo de reacción log-normal y pausas ocasionales), jitter gaussiano de coordenadas y duraciones aleatorizadas de pulsaciones, instalados una sola vez en el punto `BaseWWTask.click`/`send_key`.
+- Se añadió ritmo de sesión: desfase aleatorio de inicio, pausas entre cuentas y una pausa obligatoria tras 55 minutos de ejecución continua; todas las esperas se pueden interrumpir con el botón de detención.
+- Se añadieron herramientas de huellas: auditoría de solo lectura de características del proceso, sigilo PEB en modo usuario (borrado de línea de comandos, desvinculación/renombrado de módulos, limpieza de nombre de hilo y variables de entorno) y script de empaquetado reforzado para Nuitka / PyInstaller.
+- Se añadieron 81 pruebas unitarias que cubren las distribuciones, la instalación idempotente, el ritmo de sesión y la lógica PEB sin tocar el proceso real ni requerir el juego.
+
 El historial comienza en v3.0.0.
 
 ## v1.1.60 (2026-12-06)
