@@ -273,7 +273,7 @@ class ReviewRound3Test(unittest.TestCase):
         # 只校验已跟踪的 requirements.txt 指向重品牌后的 fork tag。
         # 用 TestBrandingResidue 里的最新 tag 断言, 不在这里写死版本号。
         req = Path('requirements.txt').read_text(encoding='utf-8')
-        self.assertRegex(req, r'Mon-script\[ocr,qt\] @ https://github\.com/3055909481/Mon-script/archive/refs/tags/v3\.0\.\d+-mon1\.tar\.gz')
+        self.assertRegex(req, r'Mon-script\[ocr,qt\] @ https://github\.com/3055909481/Mon-script/archive/refs/tags/v3\.0\.\d+-mon\d+\.tar\.gz')
         self.assertNotIn('v3.0.15-mon1', req)
 
 
