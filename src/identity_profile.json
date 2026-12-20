@@ -1,12 +1,12 @@
 {
   "schema": 1,
-  "generated_at": "2026-12-20T01:25:18+00:00",
-  "run_id": "50563753149",
-  "commit": "06a5950bc0f91624c5678d71d3939cd2457f2078",
-  "build_tag": "v1.1.104",
-  "app_slug": "zephyr-fjord",
-  "app_title": "Zephyr-Fjord",
-  "log_basename": "Zephyr-Fjord-runtime",
-  "notifier_app_user_model_id": "Zephyr-Fjord.Shell",
-  "mutex_marker_prefix": "zephyr-fjord-script-"
+  "generated_at": "2026-12-20T06:50:55+00:00",
+  "run_id": "50592084201",
+  "commit": "d32352a35dff1b3a960f961cd109dc189d64b38d",
+  "build_tag": "v1.1.106",
+  "app_slug": "north-cedar",
+  "app_title": "North-Cedar",
+  "log_basename": "North-Cedar-runtime",
+  "notifier_app_user_model_id": "North-Cedar.Shell",
+  "mutex_marker_prefix": "north-cedar-script-"
 }
