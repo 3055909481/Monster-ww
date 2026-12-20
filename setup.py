@@ -61,11 +61,11 @@ def main():
     # re-import this file, so setup() must be guarded by __main__ or the
     # workers recursively start new build pools (RuntimeError: bootstrapping).
     setuptools.setup(
-        name="Monster-ww",
+        name="AppRuntime",
         version="0.0.1",
-        author="Monster-ww maintainers",
+        author="AppRuntime maintainers",
         author_email="",
-        description="Monster-ww automation runtime",
+        description="AppRuntime automation runtime",
         url="https://github.com/3055909481/Monster-ww",
         packages=setuptools.find_packages(),
         include_package_data=True,

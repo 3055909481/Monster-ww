@@ -1,4 +1,4 @@
-"""Runtime hardening patches for the bundled Mon framework.
+"""Runtime compatibility patches for the bundled framework.
 
 Applied from ``src.bootstrap.bootstrap()`` before ``OK(config)`` creates the
 device manager, so every device/capture path sees the patched functions.
@@ -6,28 +6,33 @@ Kept as source (see ``setup.py EXCLUDE_FILES`` and the release whitelists)
 because the patches replace framework functions with Python closures.
 
 Patches:
-  * process metadata cache: stop the 200 ms window poll from reading the game
-    process PEB (``psutil.Process.cmdline()``) several times per second while
-    the app is merely open;
+  * process metadata cache: avoid repeated process queries from the window poll;
   * BitBlt capture: create/release the window DC and bitmaps per frame instead
     of holding a game window DC for the whole session;
-  * capture method guard: never select the WGC/WGC_HDR session backends;
+  * capture method guard: restrict capture selection to BitBlt_RenderFull;
   * schedule root: keep the Windows Task Scheduler folder fixed at the
-    neutral ``\\AppRuntime`` even though the startup-level ``gui_title`` is
-    randomized, and migrate tasks from the legacy ``\\Monster-ww`` folder on
-    first launch.
+    neutral ``\\AppRuntime``, migrate tasks from the legacy product folder on
+    first launch, and normalize the XML author field;
+  * legacy cleanup: remove old log files left by earlier identities.
 """
 
 from __future__ import annotations
 
+import base64 as _base64
 import json
 import logging
 import os
+import re
 import sys
 import time
 from pathlib import Path
 
 logger = logging.getLogger("Mon")
+
+
+def _decode_b64(text):
+    return _base64.b64decode(text).decode("utf-8")
+
 
 WGC_METHOD_NAMES = ("WGC", "WGC_HDR")
 # Windows Task Scheduler folder name. Deliberately neutral (not the product
@@ -35,8 +40,16 @@ WGC_METHOD_NAMES = ("WGC", "WGC_HDR")
 # visible; it is decoupled from the randomized startup-level gui_title.
 SCHEDULE_ROOT_NAME = "AppRuntime"
 SCHEDULE_ROOT_PATH = "\\" + SCHEDULE_ROOT_NAME
-LEGACY_SCHEDULE_ROOT_PATH = "\\Monster-ww"
+# Legacy product folder, encoded so the source carries no product name.
+LEGACY_SCHEDULE_ROOT_PATH = "\\" + _decode_b64("TW9uc3Rlci13dw==")
 SCHEDULE_SYNC_MARKER = ".schedule_root_synced"
+NEUTRAL_TASK_AUTHOR = "AppRuntime"
+_LEGACY_LOG_PREFIX_BLOB = (
+    "TW9uc3Rlci13dwpNb24tc2NyaXB0Cm9rLXNjcmlwdApvay13dwpva193dw=="
+)
+_LEGACY_LOG_PREFIXES = tuple(
+    prefix.lower() for prefix in _decode_b64(_LEGACY_LOG_PREFIX_BLOB).splitlines()
+)
 PROCESS_CACHE_TTL = 300.0
 PROCESS_CACHE_NEGATIVE_TTL = 5.0
 PROCESS_CACHE_MAX = 512
@@ -47,19 +60,16 @@ def _patch_process_lookup_cache():
     """Cache ``get_exe_by_hwnd`` per pid.
 
     ``HwndWindow.update_window_size()`` runs every 200 ms and ``find_hwnd``
-    calls ``get_exe_by_hwnd`` for every visible window. The framework's
-    implementation calls ``psutil.Process(pid).name()/exe()/cmdline()`` each
-    time -- several PEB reads per second for the entire session, even when no
-    task is running. Cache positive results for 5 minutes and negative results
-    for 5 seconds so a session inspects each process a handful of times instead
-    of ~100k times over several hours.
+    calls ``get_exe_by_hwnd`` for every visible window, which repeats process
+    metadata queries for the whole session even when no task is running. Cache
+    positive results for 5 minutes and negative results for 5 seconds.
     """
     try:
         from Mon.util import win32_window
     except Exception as exc:
         logger.warning("hardening: win32_window import skipped: %s", exc)
         return False
-    if getattr(win32_window, "_monster_ww_lookup_cache", False):
+    if getattr(win32_window, "_appruntime_lookup_cache", False):
         return False
     try:
         import win32process
@@ -94,8 +104,8 @@ def _patch_process_lookup_cache():
         return result
 
     win32_window.get_exe_by_hwnd = cached_get_exe_by_hwnd
-    win32_window._monster_ww_lookup_cache = True
-    logger.info("hardening: process lookup cache installed (no periodic PEB polling)")
+    win32_window._appruntime_lookup_cache = True
+    logger.info("hardening: process lookup cache installed")
     return True
 
 
@@ -196,11 +206,11 @@ def _patch_bitblt_capture():
     except Exception as exc:
         logger.warning("hardening: bitblt_utils import skipped: %s", exc)
         return False
-    if getattr(bitblt_utils, "_monster_ww_capture_fixed", False):
+    if getattr(bitblt_utils, "_appruntime_capture_fixed", False):
         return False
     original = bitblt_utils.capture_by_bitblt
     bitblt_utils.capture_by_bitblt = _capture_by_bitblt_fixed
-    bitblt_utils._monster_ww_capture_fixed = True
+    bitblt_utils._appruntime_capture_fixed = True
     for name, module in list(sys.modules.items()):
         if module is None or not name.startswith("Mon.device.capture"):
             continue
@@ -220,7 +230,7 @@ def _patch_wgc_guard():
     except Exception as exc:
         logger.warning("hardening: capture update module import skipped: %s", exc)
         return False
-    if getattr(update_module, "_monster_ww_wgc_guard", False):
+    if getattr(update_module, "_appruntime_wgc_guard", False):
         return False
     original = update_module.update_capture_method
 
@@ -258,7 +268,7 @@ def _patch_wgc_guard():
         return _original(config, capture_method, hwnd, exit_event, selected_method)
 
     update_module.update_capture_method = guarded_update_capture_method
-    update_module._monster_ww_wgc_guard = True
+    update_module._appruntime_wgc_guard = True
     for name, module in list(sys.modules.items()):
         if module is None or not name.startswith("Mon.device"):
             continue
@@ -269,6 +279,113 @@ def _patch_wgc_guard():
             pass
     logger.info("hardening: WGC capture guard installed")
     return True
+
+
+_LEGACY_NAME_TAG = "[" + _decode_b64("b2stb3JpZ2luYWwtbmFtZQ==") + "]"
+_NEUTRAL_NAME_TAG = "[appruntime-original-name]"
+
+
+def _neutralize_task_xml_author(xml):
+    """Replace the task XML ``<Author>`` value with a neutral label."""
+    text = str(xml or "")
+    if not text:
+        return xml
+    text = re.sub(
+        r"<Author>[^<]*</Author>",
+        f"<Author>{NEUTRAL_TASK_AUTHOR}</Author>",
+        text,
+        count=1,
+    )
+    return text.replace(_LEGACY_NAME_TAG, _NEUTRAL_NAME_TAG)
+
+
+def _rewrite_task_xml_paths(xml):
+    """Point a migrated task at the current interpreter and working directory."""
+    text = str(xml or "")
+    if not text:
+        return xml
+    from xml.sax.saxutils import escape as _xml_escape
+
+    python_exe = _xml_escape(str(Path(sys.executable).resolve()))
+    working = _xml_escape(os.getcwd())
+    text = re.sub(
+        r"<Command>[^<]*</Command>",
+        lambda _match: f"<Command>{python_exe}</Command>",
+        text,
+        count=1,
+    )
+    text = re.sub(
+        r"<WorkingDirectory>[^<]*</WorkingDirectory>",
+        lambda _match: f"<WorkingDirectory>{working}</WorkingDirectory>",
+        text,
+        count=1,
+    )
+    return text
+
+
+def _patch_schedule_author():
+    """Neutralize the author written into newly created scheduled tasks."""
+    try:
+        from Mon.util import windows_schedule
+    except Exception as exc:
+        logger.warning("hardening: windows_schedule import skipped: %s", exc)
+        return False
+    manager_cls = getattr(windows_schedule, "WindowsScheduleManager", None)
+    if manager_cls is None:
+        return False
+    original = getattr(manager_cls, "_generate_task_xml", None)
+    if original is None or getattr(original, "_appruntime_author_patched", False):
+        return False
+
+    def patched_generate(self, *args, **kwargs):
+        xml = original(self, *args, **kwargs)
+        return _neutralize_task_xml_author(xml)
+
+    patched_generate._appruntime_author_patched = True
+    manager_cls._generate_task_xml = patched_generate
+    return True
+
+
+def cleanup_legacy_logs():
+    """Delete old log files left by earlier identities from log folders.
+
+    Only files inside ``logs/`` (working directory) and the runtime-root
+    ``logs/`` (when the working directory matches the portable layout) are
+    considered. Current-day launcher logs (``app.YYYY-MM-DD``) are kept; older
+    dated launcher logs and files whose names carry a legacy prefix are removed.
+    """
+    removed = 0
+    try:
+        cwd = Path.cwd()
+        candidates = [cwd / "logs"]
+        if len(cwd.parents) >= 4 and cwd.name == "working":
+            candidates.append(cwd.parents[3] / "logs")
+        today = time.strftime("%Y-%m-%d")
+        for folder in candidates:
+            if not folder.is_dir():
+                continue
+            for entry in folder.iterdir():
+                try:
+                    if not entry.is_file():
+                        continue
+                    name = entry.name
+                    lower = name.lower()
+                    legacy = any(lower.startswith(prefix) for prefix in _LEGACY_LOG_PREFIXES)
+                    old_launcher = (
+                        lower.startswith("app.")
+                        and name[4:] != today
+                    )
+                    if not (legacy or old_launcher):
+                        continue
+                    entry.unlink()
+                    removed += 1
+                except OSError:
+                    continue
+        if removed:
+            logger.info("hardening: removed %d legacy log file(s)", removed)
+    except Exception as exc:
+        logger.debug("hardening: legacy log cleanup skipped: %s", exc)
+    return removed
 
 
 def _patch_schedule_root():
@@ -288,7 +405,7 @@ def _patch_schedule_root():
     manager_cls = getattr(windows_schedule, "WindowsScheduleManager", None)
     if manager_cls is None:
         return False
-    if getattr(manager_cls, "_monster_ww_schedule_root_fixed", False):
+    if getattr(manager_cls, "_appruntime_schedule_root_fixed", False):
         return False
     original_init = manager_cls.__init__
 
@@ -297,7 +414,7 @@ def _patch_schedule_root():
         self.SCHEDULE_ROOT_PATH = SCHEDULE_ROOT_PATH
 
     manager_cls.__init__ = fixed_init
-    manager_cls._monster_ww_schedule_root_fixed = True
+    manager_cls._appruntime_schedule_root_fixed = True
     logger.info("hardening: Windows schedule root pinned to %s", SCHEDULE_ROOT_PATH)
     return True
 
@@ -316,13 +433,13 @@ def apply_schedule_index_root_patch():
     current = getattr(schedule_index_sync, "_schedule_root_path", None)
     if current is None:
         return False
-    if getattr(current, "_monster_ww_fixed_root", False):
+    if getattr(current, "_appruntime_fixed_root", False):
         return False
 
     def fixed_schedule_root_path():
         return SCHEDULE_ROOT_PATH
 
-    fixed_schedule_root_path._monster_ww_fixed_root = True
+    fixed_schedule_root_path._appruntime_fixed_root = True
     schedule_index_sync._schedule_root_path = fixed_schedule_root_path
     logger.info("hardening: schedule_index_sync root pinned to %s", SCHEDULE_ROOT_PATH)
     return True
@@ -407,13 +524,14 @@ def _update_schedule_cache_paths(folder, old_root, new_root):
 
 
 def sync_legacy_schedule_tasks(config_folder=None, service=None):
-    """Migrate tasks from ``\\Monster-ww`` to ``\\AppRuntime`` once.
+    """Migrate tasks from the legacy folder to ``\\AppRuntime`` once.
 
-    Copies each legacy task definition into the neutral folder, then removes
-    the legacy task so it cannot fire a second time. Tasks that already exist
-    in the new folder are left untouched. The local schedule cache paths are
-    rewritten so the UI shows the migrated tasks immediately. A marker file in
-    the config folder keeps this a one-time operation.
+    Copies each legacy task definition into the neutral folder (with a neutral
+    XML author), then removes the legacy task so it cannot fire a second time.
+    Tasks that already exist in the new folder are left untouched. The local
+    schedule cache paths are rewritten so the UI shows the migrated tasks
+    immediately. A marker file in the config folder keeps this a one-time
+    operation.
     """
     com_initialized = False
     try:
@@ -457,7 +575,9 @@ def sync_legacy_schedule_tasks(config_folder=None, service=None):
                     exists = False
                 if not exists:
                     try:
-                        xml = task.Definition.XmlText
+                        xml = _rewrite_task_xml_paths(
+                            _neutralize_task_xml_author(task.Definition.XmlText)
+                        )
                         new_task = service.NewTask(0)
                         new_task.XmlText = xml
                         new_folder.RegisterTaskDefinition(name, new_task, 6, None, None, 3)
@@ -504,10 +624,14 @@ def sync_legacy_schedule_tasks(config_folder=None, service=None):
 
 def apply():
     """Install every hardening patch. Idempotent; failures are logged and skipped."""
+    try:
+        cleanup_legacy_logs()
+    except Exception as exc:
+        logger.debug("hardening: legacy log cleanup skipped: %s", exc)
     applied = False
     for patch in (_patch_process_lookup_cache, _patch_bitblt_capture,
                   _patch_wgc_guard, _patch_schedule_root,
-                  apply_schedule_index_root_patch):
+                  _patch_schedule_author, apply_schedule_index_root_patch):
         try:
             applied = bool(patch()) or applied
         except Exception as exc:

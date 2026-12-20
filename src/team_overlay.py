@@ -1,10 +1,10 @@
 """项目层补丁：在主界面顶部 RunBar 显示「识别到的当前队伍」。
 
-框架 Mon-script 是 pip 包，不随本项目打包，因此不改框架源码。这里在
-main.py 启动早期 monkeypatch ``RunBar.__init__``：原始构造完成后，在连接
+框架以 pip 包形式提供，不随本项目打包，因此不改框架源码。这里在
+启动早期 monkeypatch ``RunBar.__init__``：原始构造完成后，在连接
 状态胶囊右侧插入一条紧凑的队伍条（3 个圆头像 + 中文名），随刷新定时器更新。
 
-识别数据与 Monster-ww 一致：来自 executor 任务实例上的 ``task.chars``（战斗中
+识别数据来自 executor 任务实例上的 ``task.chars``（战斗中
 由 CharFactory 模板匹配认出的 3 个角色），不依赖 OCR、不额外截图，零性能开销。
 未识别到队伍时保留队伍条：头像显示空圈、名字显示「未识别」。
 
@@ -229,7 +229,7 @@ def install():
         return False
     try:
         from Mon.hooks import hooks
-        hooks.register_run_bar_widget_factory(_create_team_strip, name='monster_ww.team_overlay', order=10)
+        hooks.register_run_bar_widget_factory(_create_team_strip, name='appruntime.team_overlay', order=10)
         _INSTALLED = True
         return True
     except ImportError:

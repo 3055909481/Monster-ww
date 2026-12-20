@@ -1,7 +1,7 @@
 """项目层补丁：空闲时降低触发轮询占用，战斗时保持原节奏。
 
-框架 Mon-script 是 pip 包，不随本项目打包，因此不改框架源码。这里在
-main.py 启动早期 monkeypatch ``TaskExecutor.trigger_sleep``：
+框架以 pip 包形式提供，不随本项目打包，因此不改框架源码。这里在
+启动早期 monkeypatch ``TaskExecutor.trigger_sleep``：
 
 - 战斗中：在配置的战斗范围内取值（默认 1~1ms，即固定 1ms = 框架原值），
   AutoCombatTask 自身的 0.1s trigger_interval 完全不动，战斗效率不受影响。
@@ -148,7 +148,7 @@ def install():
         return False
     try:
         from Mon.hooks import hooks
-        hooks.register_trigger_sleep(_adaptive_sleep_hook, name='monster_ww.adaptive_interval', order=10)
+        hooks.register_trigger_sleep(_adaptive_sleep_hook, name='appruntime.adaptive_interval', order=10)
         _INSTALLED = True
         return True
     except ImportError:

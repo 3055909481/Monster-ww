@@ -1,15 +1,15 @@
-"""PyInstaller spec for the Monster-ww full-update portable build.
+"""PyInstaller spec for the AppRuntime full-update portable build.
 
 The GUI window belongs to this exe directly (unlike the old pyappify layout
 where pythonw.exe hosted it), so Windows taskbar grouping reads our VERSIONINFO
-(ProductName=Monster-ww) instead of "Python". This is the same approach xjtu-ww
+(ProductName=AppRuntime) instead of "Python". This is the same approach xjtu-ww
 uses; the difference is our framework package is ``Mon`` (a fork of ``ok``),
 and we run elevated because we control the game window.
 
 Build steps (see portable-release.yml):
   1. Cython-compile src/**/*.py + config.py into .pyd (source obfuscation).
   2. build_char_sources.py snapshots built-in character code.
-  3. PyInstaller bundles everything into dist/Monster-ww/.
+  3. PyInstaller bundles everything into dist/AppRuntime/.
 """
 from pathlib import Path
 import os
@@ -24,7 +24,7 @@ root = Path(SPECPATH)
 
 # Static resources the runtime reads relative to the executable directory.
 datas = [(str(root / name), name) for name in ('assets', 'icons', 'i18n', 'workshop_bundle')]
-datas += [(str(root / name), '.') for name in ('LICENSE.txt', 'README.md')]
+datas += [(str(root / name), '.') for name in ('LICENSE.txt',)]
 
 # Character-source snapshots for the workshop "edit built-in character" feature.
 char_sources = root / 'build' / 'char_sources'
@@ -127,13 +127,13 @@ version_info = VSVersionInfo(
     ffi=FixedFileInfo(filevers=file_version, prodvers=file_version),
     kids=[
         StringFileInfo([StringTable('040904B0', [
-            StringStruct('FileDescription', 'Monster-ww'),
+            StringStruct('FileDescription', 'AppRuntime'),
             StringStruct('FileVersion', app_version),
-            StringStruct('InternalName', 'monsterww'),
-            StringStruct('OriginalFilename', 'Monster-ww.exe'),
-            StringStruct('ProductName', 'Monster-ww'),
+            StringStruct('InternalName', 'appruntime'),
+            StringStruct('OriginalFilename', 'AppRuntime.exe'),
+            StringStruct('ProductName', 'AppRuntime'),
             StringStruct('ProductVersion', app_version),
-            StringStruct('Comments', 'Monster-ww portable build.'),
+            StringStruct('Comments', 'AppRuntime portable build.'),
         ])]),
         VarFileInfo([VarStruct('Translation', [0x0409, 1200])]),
     ],
@@ -156,7 +156,7 @@ exe = EXE(
     # Keep Chinese logs readable on Windows installations using other code pages.
     [('X utf8', None, 'OPTION')],
     exclude_binaries=True,
-    name='Monster-ww',
+    name='AppRuntime',
     console=False,
     icon=str(root / 'icons' / 'icon.ico') if (root / 'icons' / 'icon.ico').is_file()
          else str(root / 'icons' / 'icon.png'),
@@ -170,5 +170,5 @@ coll = COLLECT(
     exe,
     analysis.binaries,
     analysis.datas,
-    name='Monster-ww',
+    name='AppRuntime',
 )

@@ -83,7 +83,7 @@ def install():
         return False
     try:
         from Mon.hooks import hooks
-        hooks.register_click_transform(_click_hook, name='monster_ww.click_jitter', order=10)
+        hooks.register_click_transform(_click_hook, name='appruntime.click_jitter', order=10)
         _INSTALLED = True
         return True
     except ImportError:
