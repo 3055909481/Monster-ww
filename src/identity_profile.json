@@ -1,0 +1,12 @@
+{
+  "schema": 1,
+  "generated_at": "2026-12-20T01:25:18+00:00",
+  "run_id": "50563753149",
+  "commit": "06a5950bc0f91624c5678d71d3939cd2457f2078",
+  "build_tag": "v1.1.104",
+  "app_slug": "zephyr-fjord",
+  "app_title": "Zephyr-Fjord",
+  "log_basename": "Zephyr-Fjord-runtime",
+  "notifier_app_user_model_id": "Zephyr-Fjord.Shell",
+  "mutex_marker_prefix": "zephyr-fjord-script-"
+}
