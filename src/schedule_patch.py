@@ -688,6 +688,47 @@ def _patch_modify_dialog():
     mod.ModifyScheduleTaskDialog.on_modify = patched_modify
 
 
+def _is_admin():
+    """Return True when the current process runs elevated."""
+    try:
+        import ctypes
+        return bool(ctypes.windll.shell32.IsUserAnAdmin())
+    except Exception:
+        return False
+
+
+def _cache_task_paths(tab, task_name):
+    """Return the cached scheduler paths registered for ``task_name``."""
+    paths = set()
+    try:
+        manager = getattr(tab, 'schedule_manager', None)
+        cache = getattr(manager, 'cache', None)
+        entries = cache.get_all() if cache is not None else None
+        for info in entries or ():
+            if getattr(info, 'name', '') == task_name:
+                paths.add(str(getattr(info, 'path', '') or ''))
+    except Exception:
+        pass
+    return paths
+
+
+def _hint_admin_required(tab, task_name, before_paths):
+    """Show an actionable hint when a non-elevated create_task call failed.
+
+    Registering a task with ``<RunLevel>HighestAvailable</RunLevel>`` requires
+    an elevated caller; Task Scheduler rejects it with access denied and the
+    stock UI only reports a generic "Failed to create task".
+    """
+    if _is_admin():
+        return
+    if _cache_task_paths(tab, task_name) - set(before_paths or ()):
+        return
+    try:
+        tab.show_error(_tr('创建计划任务需要管理员权限，请关闭后右键以管理员身份运行'))
+    except Exception:
+        pass
+
+
 def _patch_task_created():
     from Mon.ui.qt.tasks import ScheduleTaskTab as mod
 
@@ -698,9 +739,13 @@ def _patch_task_created():
         # on_create 已把本次选择写入模块变量（signal 不带这两个值）
         manager = getattr(self, 'schedule_manager', None)
         _set_manager_extras(manager, _take_extras())
+        display_name = name or f"AutoTask_{task_index}"
+        before_paths = _cache_task_paths(self, display_name)
         try:
-            return original(self, name, task_index, trigger_type, timeout_hours, start_hour,
-                            start_minute, auto_exit, interval_days, interval_hours)
+            result = original(self, name, task_index, trigger_type, timeout_hours, start_hour,
+                              start_minute, auto_exit, interval_days, interval_hours)
+            _hint_admin_required(self, display_name, before_paths)
+            return result
         finally:
             _clear_manager_extras(manager)
 
