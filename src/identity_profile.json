@@ -1,12 +1,12 @@
 {
   "schema": 1,
-  "generated_at": "2026-12-20T08:26:41+00:00",
-  "run_id": "50600723938",
-  "commit": "6540ccaed357410fb8befa411490589e9d0f97e1",
-  "build_tag": "v1.1.109",
-  "app_slug": "cinder-north",
-  "app_title": "Cinder-North",
-  "log_basename": "Cinder-North-runtime",
-  "notifier_app_user_model_id": "Cinder-North.Shell",
-  "mutex_marker_prefix": "cinder-north-script-"
+  "generated_at": "2026-12-20T11:31:03+00:00",
+  "run_id": "50618154298",
+  "commit": "7856c115c31190b6ba3515afae7c725889a4d943",
+  "build_tag": "v1.1.110",
+  "app_slug": "flint-ember",
+  "app_title": "Flint-Ember",
+  "log_basename": "Flint-Ember-runtime",
+  "notifier_app_user_model_id": "Flint-Ember.Shell",
+  "mutex_marker_prefix": "flint-ember-script-"
 }
