@@ -200,7 +200,7 @@ class PyAppifyLauncherTest(unittest.TestCase):
         self.assertNotIn('Monster-ww.spec', workflow)
 
     def test_workflow_auto_releases_on_version_tag(self):
-        """推 v* tag 自动发布；归一化 inputs 默认值供 push 事件使用。"""
+        """推 v* tag 自动构建 artifact（默认不发布 Release）；归一化 inputs 默认值供 push 事件使用。"""
         workflow = Path('.github/workflows/portable-release.yml').read_text(encoding='utf-8')
         # push tag 触发器
         self.assertIn('  push:', workflow)
@@ -208,10 +208,10 @@ class PyAppifyLauncherTest(unittest.TestCase):
         # 版本解析用 push 的 tag 名
         self.assertIn("PUSH_TAG: ${{ github.ref_type == 'tag' && github.ref_name || '' }}", workflow)
         self.assertIn("$isPushTag = ($env:EVENT_NAME -eq 'push'", workflow)
-        # inputs 归一化（push 无 inputs），且没有自引用
+        # inputs 归一化（push 无 inputs），且没有自引用；默认只上传 artifact，不发布 Release
         self.assertIn("PKG_FORMAT: ${{ inputs.package_format || '7z' }}", workflow)
         self.assertIn("LAUNCHER: ${{ inputs.launcher || 'updater' }}", workflow)
-        self.assertIn("PUBLISH_RELEASE: ${{ github.event_name == 'push' || inputs.publish_release }}", workflow)
+        self.assertIn("PUBLISH_RELEASE: ${{ github.event_name == 'workflow_dispatch' && inputs.publish_release }}", workflow)
         # 下游用归一化变量，而不是裸 inputs.*
         self.assertIn('package_zip_format: ${{ env.PKG_FORMAT }}', workflow)
         self.assertIn('if: ${{ env.LAUNCHER == \'updater\' }}', workflow)
