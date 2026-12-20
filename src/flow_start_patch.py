@@ -166,7 +166,7 @@ def install():
     try:
         from Mon.hooks import hooks
         hooks.register_should_start_device(
-            _should_start_device_hook, name='monster_ww.flow_start', order=10
+            _should_start_device_hook, name='appruntime.flow_start', order=10
         )
         _INSTALLED = True
         logger.info('flow start hook registered via Mon.hooks')

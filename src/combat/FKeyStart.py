@@ -141,7 +141,7 @@ class FKeyWatcher:
         """只认上升沿; 返回这次的按键状态给下一轮比较。"""
         if down and not was_down and self._foreground():
             if self._self_pressing():
-                logger.debug('F pressed by Monster-ww itself, ignored')
+                logger.debug('F pressed by the app itself, ignored')
             else:
                 self.last_press = time.time()
                 logger.debug('physical F pressed')

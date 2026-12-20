@@ -23,7 +23,7 @@ RUN_FAILED = 'failed'
 RUN_STOPPED = 'stopped'
 
 DEFAULT_LIMIT = 50
-# Stored next to DailyReport.json under %APPDATA%/Monster-ww/configs so a full
+# Stored next to DailyReport.json under %APPDATA%/AppRuntime/configs so a full
 # package swap (including the offline build) never drops finished-task history.
 HISTORY_NAME = 'TaskHistory.json'
 

@@ -51,7 +51,7 @@ def install():
         current = tasks_page.set_trigger_enabled
         if getattr(current, '_mon_persists_trigger_switch', False):
             _INSTALLED = True
-            logger.info('trigger switch persistence handled natively by Mon-script')
+            logger.info('trigger switch persistence handled natively by framework')
             return
         # 幂等：已装过就不再包第二层。用模块级 _PATCHED 比对，不依赖函数属性
         # （Cython 编译后函数是 builtin_function_or_method，无法 setattr）。

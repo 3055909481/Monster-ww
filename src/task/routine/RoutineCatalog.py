@@ -1,7 +1,7 @@
 """Read-only access to the domain catalog shipped with the app.
 
 The catalog maps game UI names (regions, weapon types, bosses, zones) to the
-1-based serial numbers used by Monster-ww's F2 book navigation. Keeping the
+1-based serial numbers used by the F2 book navigation. Keeping the
 mapping in JSON means new bosses/zones can be added without touching code.
 """
 

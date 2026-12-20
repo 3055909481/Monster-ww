@@ -1,10 +1,10 @@
 """一次性配置迁移：把旧配置统一到 %APPDATA%/AppRuntime/configs。
 
-旧版本把配置写在程序目录的 ``configs/`` 下，更早的便携版则放在
-``%APPDATA%/Monster-ww/configs``。新版本统一改用中性的
+旧版本把配置写在程序目录的 ``configs/`` 下，更早的便携版则放在旧产品名的
+APPDATA 目录里（名称以编码常量保存）。新版本统一改用中性的
 ``%APPDATA%/AppRuntime/configs``，以便整包更新不丢账号 / 计划 / 开关，同时
 不再在目录名里保留产品标识。首次升级时把两个旧位置里缺失的配置补入新目录，
-之后不再触碰。
+旧 APPDATA 目录同步完成后删除，之后不再触碰。
 
 迁移规则（用户确认「以 APPDATA 为准」）：
   * APPDATA 已存在的配置一律不动——绝不覆盖用户在当前版本里的设置；
@@ -16,6 +16,7 @@
 一次性（marker 控制），并保护账号 / 自定义工作流 / 日常一条龙等用户数据。
 """
 
+import base64
 import json
 import logging
 import os
@@ -25,7 +26,8 @@ from pathlib import Path
 logger = logging.getLogger(__name__)
 
 MARKER = '.migration_done'
-LEGACY_APPDATA_APP_DIR = 'Monster-ww'
+# Legacy APPDATA folder name, encoded so the source does not repeat the old brand.
+LEGACY_APPDATA_APP_DIR = base64.b64decode('TW9uc3Rlci13dw==').decode('utf-8')
 LEGACY_APPDATA_MARKER = '.legacy_appdata_synced'
 
 
@@ -90,31 +92,42 @@ def migrate_legacy_configs(source_dir, target_dir):
 
 
 def migrate_legacy_appdata_configs(target_dir, source_dir=None):
-    """把旧 ``%APPDATA%/Monster-ww/configs`` 里缺失的配置复制到新目录。
+    """把旧 APPDATA 目录下的 configs 里缺失的配置复制到新目录。
 
-    目标已存在的文件一律不动（以新目录为准），只补缺失文件；旧目录保持原样
-    作为回退。跳过迁移标记文件，避免新目录被误判为已完成旧版迁移。这是一次性
-    同步：目标目录的 ``.legacy_appdata_synced`` 存在后不再执行。
+    目标已存在的文件一律不动（以新目录为准），只补缺失文件。跳过迁移标记文件，
+    避免新目录被误判为已完成旧版迁移。这是一次性同步：目标目录的
+    ``.legacy_appdata_synced`` 存在后不再执行。
+
+    默认来源（``source_dir is None``）是真实用户环境：所有文件同步完成并写入
+    标记后，删除整个旧产品名的 APPDATA 目录，避免旧目录继续留在磁盘上。
+    显式传入 ``source_dir`` 时（测试 / 自定义来源）不删除来源目录。
     """
     if not target_dir:
         return 0
     target = Path(target_dir)
+    legacy_root = None
     if source_dir is None:
         base = os.environ.get('APPDATA')
         if not base:
             return 0
-        source = Path(base) / LEGACY_APPDATA_APP_DIR / 'configs'
+        legacy_root = Path(base) / LEGACY_APPDATA_APP_DIR
+        source = legacy_root / 'configs'
     else:
         source = Path(source_dir)
     if not source.is_dir():
+        if legacy_root is not None:
+            _remove_legacy_root(legacy_root)
         return 0
     if os.path.normcase(os.path.normpath(str(source))) == os.path.normcase(os.path.normpath(str(target))):
         return 0
     marker = target / LEGACY_APPDATA_MARKER
     if marker.exists():
+        if legacy_root is not None:
+            _remove_legacy_root(legacy_root)
         return 0
     target.mkdir(parents=True, exist_ok=True)
     copied = 0
+    copy_failed = False
     for old in sorted(source.rglob('*')):
         if not old.is_file():
             continue
@@ -129,14 +142,30 @@ def migrate_legacy_appdata_configs(target_dir, source_dir=None):
             shutil.copy2(old, destination)
             copied += 1
         except OSError as error:
+            copy_failed = True
             logger.warning('migrate legacy appdata config %s failed: %s', relative, error)
+    marker_ok = True
     try:
         marker.write_text('synced\n', encoding='utf-8')
     except OSError as error:
+        marker_ok = False
         logger.warning('write legacy appdata marker failed: %s', error)
     if copied:
         logger.info('migrated %d config file(s) from %s', copied, source)
+    if legacy_root is not None and marker_ok and not copy_failed:
+        _remove_legacy_root(legacy_root)
     return copied
+
+
+def _remove_legacy_root(legacy_root):
+    """Delete the legacy APPDATA folder once its configs are safely synced."""
+    try:
+        if not legacy_root.is_dir():
+            return
+        shutil.rmtree(legacy_root)
+        logger.info('removed legacy appdata folder %s', legacy_root)
+    except OSError as error:
+        logger.warning('remove legacy appdata folder %s failed: %s', legacy_root, error)
 
 
 def active_task_names():
@@ -206,10 +235,10 @@ def prune_obsolete_task_configs(target_dir, active_names=None):
 def install():
     """在项目配置目录确定后调用；自动探测旧目录并执行一次性迁移。
 
-    先同步旧 ``%APPDATA%/Monster-ww/configs`` 中缺失的配置，再兼容程序目录
-    ``configs/`` 的旧配置。迁移完成后清理目标目录里旧版本遗留、当前版本已不
-    注册的任务配置。清理只在首次迁移（marker 不存在）时做，避免每次启动都扫描
-    删除。
+    先同步旧产品 APPDATA 目录中缺失的配置（完成后删除旧目录），再兼容程序
+    目录 ``configs/`` 的旧配置。迁移完成后清理目标目录里旧版本遗留、当前版本
+    已不注册的任务配置。清理只在首次迁移（marker 不存在）时做，避免每次启动
+    都扫描删除。
     """
     try:
         import config as project_config

@@ -1,6 +1,6 @@
 """Ensure UI defaults to Simplified Chinese and load valid Qt .qm catalogs.
 
-Two issues caused the Monster-ww Qt UI to display English by default:
+Two issues caused the Qt UI to display English by default:
 1. ``Mon.ui.qt.common.config.UiConfig`` defaults an unconfigured ``language``
    to ``Language.AUTO``, which falls back to English on non-Chinese systems.
 2. ``Mon/ui/qt/resources.py`` in the upstream framework package has corrupted

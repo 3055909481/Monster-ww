@@ -6,7 +6,9 @@
 """
 
 import json
+import os
 import tempfile
+import time
 import types
 import unittest
 from pathlib import Path
@@ -175,6 +177,43 @@ class TestLegacyScheduleSync(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             self.assertEqual(0, rh.sync_legacy_schedule_tasks(config_folder=td, service=service))
             self.assertTrue((Path(td) / rh.SCHEDULE_SYNC_MARKER).exists())
+
+    def test_migrated_task_xml_author_is_neutral(self):
+        old = _FakeFolder("\\Monster-ww", [
+            _FakeTask("T0001", "<Task><RegistrationInfo><Author>Monster-ww</Author>"
+                               "</RegistrationInfo><Principal id=\"Author\">u</Principal></Task>"),
+        ])
+        service = _FakeService({"\\Monster-ww": old, "\\AppRuntime": _FakeFolder("\\AppRuntime")})
+        with tempfile.TemporaryDirectory() as td:
+            self.assertEqual(1, rh.sync_legacy_schedule_tasks(config_folder=td, service=service))
+            xml = service.folders["\\AppRuntime"].tasks["T0001"].Definition.XmlText
+            self.assertIn("<Author>AppRuntime</Author>", xml)
+            self.assertNotIn("Monster-ww", xml)
+            self.assertIn('<Principal id="Author">', xml)
+
+
+class TestLegacyLogCleanup(unittest.TestCase):
+    def test_removes_legacy_and_old_launcher_logs_only(self):
+        with tempfile.TemporaryDirectory() as td:
+            logs = Path(td) / "logs"
+            logs.mkdir()
+            legacy = logs / "Monster-ww-runtime.2026-12-01.log"
+            old_app = logs / "app.2020-01-01"
+            keep_today = logs / ("app." + time.strftime("%Y-%m-%d"))
+            keep_other = logs / "custom.log"
+            for path in (legacy, old_app, keep_today, keep_other):
+                path.write_text("x", encoding="utf-8")
+            cwd = os.getcwd()
+            try:
+                os.chdir(td)
+                removed = rh.cleanup_legacy_logs()
+            finally:
+                os.chdir(cwd)
+            self.assertEqual(2, removed)
+            self.assertFalse(legacy.exists())
+            self.assertFalse(old_app.exists())
+            self.assertTrue(keep_today.exists())
+            self.assertTrue(keep_other.exists())
 
 
 if __name__ == "__main__":

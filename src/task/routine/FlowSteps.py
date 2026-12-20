@@ -375,7 +375,7 @@ ENTRIES = [
     FlowEntry(
         'exit_app', '退出程序',
         {}, {}, {},
-        description='任务流结束后关闭鸣潮客户端并退出 Monster-ww（无需再配置「任务完成后退出」）。',
+        description='任务流结束后关闭鸣潮客户端并退出程序（无需再配置「任务完成后退出」）。',
         icon='stop',
     ),
 ]

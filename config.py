@@ -14,9 +14,9 @@ from src.task.task_icons import task_icon
 
 # The framework enables its update card when this launcher API is callable.
 # Disable it so the portable build never probes the upstream update endpoint:
-# updates are handled by the PyAppify launcher itself (Monster-ww.exe reads
-# pyappify.yml and incrementally fetches new release tags), same as upstream
-# ok-wuthering-waves. The app's own "About -> update" card stays hidden.
+# updates are handled by the launcher itself (AppRuntime.exe reads
+# pyappify.yml and incrementally fetches new release tags). The app's own
+# "About -> update" card stays hidden.
 pyappify.get_version_list = None
 
 version = "dev"
@@ -24,7 +24,7 @@ version = "dev"
 
 # Neutral app data folder name. Kept stable across builds/launches (not tied to
 # the product name or the randomized runtime identity) so user data survives
-# full package replacement. Existing data under %APPDATA%/Monster-ww/configs is
+# full package replacement. Existing data under the legacy product folder is
 # copied over once by src.config_migration.
 APPDATA_APP_DIR = "AppRuntime"
 
@@ -469,7 +469,7 @@ config = {
     'global_configs': [basic_config_option, key_config_option, char_config_option, monthly_card_config_option],
     # Team / character-code editor. Upstream unregistered this page (commits
     # 8979325e / aa543c43) but still ships its implementation, tests and i18n,
-    # so re-enable it here for the Monster-ww build.
+    # so re-enable it here for this build.
     'custom_tabs': [
         ["src.gui.CharacterCodeTab", "CharacterCodeTab"],
         ["src.gui.RoutineTab", "RoutineTab"],
@@ -529,9 +529,8 @@ config = {
         # window messages, which Unreal Engine games usually honour more reliably.
         # Foreground modes require the game window to stay in front and admin rights.
         'interaction': ['PostMessage', 'Pynput', 'PyDirect'],
-        # anti-ban: WGC/WGC_HDR create a system-level GraphicsCapture session on the
-        # game window, which is the only behavior that correlated with the 24h ban in
-        # E2/E3. BitBlt_RenderFull uses PrintWindow(PW_RENDERFULLCONTENT), same path as WWA.
+        # Keep only BitBlt_RenderFull: it uses PrintWindow(PW_RENDERFULLCONTENT)
+        # and avoids creating a system GraphicsCapture session on the game window.
         'capture_method': ['BitBlt_RenderFull'],  # 仅保留 PrintWindow 捕获, 不再建立 WGC 会话
         'check_hdr': False,
         'force_no_hdr': False,
@@ -551,7 +550,7 @@ config = {
     'browser': {
         'url': 'https://mc.kurogames.com/cloud/#/',
         'resolution': (1920, 1080),
-        # Edge first: existing Monster-ww cloud-game users have Edge profiles in cache/playwright
+        # Edge first: existing cloud-game users have Edge profiles in cache/playwright
         # (Chrome cannot decrypt Edge App-Bound cookies). Chrome stays as the fallback.
         'channels': ['msedge', 'chrome', 'chromium'],
         'args': ['--webrtc-ip-handling-policy=default', '--force-color-profile=srgb'],
@@ -590,11 +589,11 @@ config = {
     </p>
 """,
     'screenshots_folder': "screenshots",
-    'gui_title': 'Monster-ww',  # Optional
+    'gui_title': 'AppRuntime',  # Optional
     'game_name': 'Wuthering Waves',
     # 'coco_feature_folder': get_path(__file__, 'assets/coco_feature'),  # required if using feature detection
-    'log_file': 'logs/Monster-ww.log',  # Optional, auto rotating every day
-    'error_log_file': 'logs/Monster-ww_error.log',
+    'log_file': 'logs/AppRuntime.log',  # Optional, auto rotating every day
+    'error_log_file': 'logs/AppRuntime_error.log',
     'launcher_log_file': 'logs/launcher.log',
     'launcher_error_log_file': 'logs/launcher_error.log',
     'version': version,

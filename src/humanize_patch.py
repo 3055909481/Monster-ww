@@ -362,8 +362,8 @@ def install() -> bool:
     used_hooks = False
     try:
         from Mon.hooks import hooks
-        hooks.register_click_transform(_click_hook, name='monster_ww.humanize.click', order=20)
-        hooks.register_key_transform(_key_hook, name='monster_ww.humanize.key', order=20)
+        hooks.register_click_transform(_click_hook, name='appruntime.humanize.click', order=20)
+        hooks.register_key_transform(_key_hook, name='appruntime.humanize.key', order=20)
         used_hooks = True
     except ImportError:
         pass

@@ -9,7 +9,9 @@ from unittest.mock import Mock
 
 from Mon.util.windows_schedule import WindowsScheduleManager
 
-from src.schedule_patch import _safe_com_datetime, schedule_delete_candidates
+from src.schedule_patch import (
+    _display_name_from_description, _safe_com_datetime, schedule_delete_candidates,
+)
 from src.schedule_serials import encode_original_name
 
 
@@ -67,6 +69,10 @@ class TestScheduleDeleteFallback(unittest.TestCase):
         candidates = schedule_delete_candidates(
             'MONSTER-WW 1', None, entries, '\\Monster-ww')
         self.assertIn('\\Monster-ww\\T0001', candidates)
+
+    def test_neutral_description_marker_supported(self):
+        desc = 'daily\n[appruntime-original-name]' + encode_original_name('MONSTER-WW 1')
+        self.assertEqual('MONSTER-WW 1', _display_name_from_description(desc))
 
     def test_serial_candidate_from_mapping(self):
         candidates = schedule_delete_candidates(

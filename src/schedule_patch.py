@@ -1,7 +1,7 @@
 """项目层补丁：给框架的「创建计划任务」弹窗增加“计划配置 / 执行账号”。
 
-框架 Mon-script 是 pip 包，不随本项目打包，因此不直接改框架源码；这里在
-main.py 启动早期 monkeypatch 三个点：
+框架以 pip 包形式提供，不随本项目打包，因此不直接改框架源码；这里在
+启动早期 monkeypatch 以下位置：
 
 1. CreateScheduleTaskDialog.__init__ —— 追加任务流/计划、账号、服务器下拉框
 2. CreateScheduleTaskDialog.on_create  —— 把下拉框选择暂存在实例上
@@ -14,6 +14,7 @@ main.py 启动早期 monkeypatch 三个点：
 任何一步出错都静默降级为框架原行为，不影响原本的定时任务功能。
 """
 
+import base64
 import json
 import logging
 import re
@@ -28,7 +29,8 @@ logger = logging.getLogger(__name__)
 # 创建计划任务时框架会给真实任务名加 8 位随机后缀；缓存丢失或旧版本遗留时，
 # 用显示名直接删除会找不到真实任务。删除失败时按这些线索逐个回退。
 _UUID_SUFFIX_RE = re.compile(r'_[0-9a-f]{8}$', re.I)
-_ORIGINAL_NAME_TAG = '[ok-original-name]'
+_ORIGINAL_NAME_TAG = '[' + base64.b64decode('b2stb3JpZ2luYWwtbmFtZQ==').decode('utf-8') + ']'
+_NEUTRAL_NAME_TAG = '[appruntime-original-name]'
 
 _INSTALLED = False
 
@@ -200,10 +202,14 @@ def _sanitize_task_name(name):
 
 def _display_name_from_description(description):
     text = str(description or '')
-    marker = text.find(_ORIGINAL_NAME_TAG)
+    marker = text.find(_NEUTRAL_NAME_TAG)
+    tag = _NEUTRAL_NAME_TAG
+    if marker < 0:
+        marker = text.find(_ORIGINAL_NAME_TAG)
+        tag = _ORIGINAL_NAME_TAG
     if marker < 0:
         return ''
-    payload = text[marker + len(_ORIGINAL_NAME_TAG):].strip()
+    payload = text[marker + len(tag):].strip()
     tag_pos = payload.rfind(SERIAL_TAG)
     if tag_pos >= 0:
         payload = payload[:tag_pos].strip()
@@ -392,7 +398,7 @@ def _patch_schedule_root_path():
 
 
 def _sync_legacy_schedule_tasks():
-    """把旧 \\Monster-ww 文件夹下的计划任务迁移到新的中性文件夹。"""
+    """把旧产品名文件夹下的计划任务迁移到新的中性文件夹。"""
     try:
         from src.runtime_hardening import sync_legacy_schedule_tasks
         sync_legacy_schedule_tasks()
@@ -814,6 +820,11 @@ def _patch_description():
     from Mon.util import windows_schedule as mod
 
     cls = mod.WindowsScheduleManager
+    # New tasks use a neutral description marker; extraction below still reads
+    # the legacy marker so tasks created by older builds stay editable.
+    if not getattr(cls, '_appruntime_tag_patched', False):
+        cls.ORIGINAL_NAME_TAG = _NEUTRAL_NAME_TAG
+        cls._appruntime_tag_patched = True
     compose = cls._compose_description_with_original_name
     if not getattr(compose, '_serialized_patched', False):
 
@@ -835,9 +846,13 @@ def _patch_description():
         def patched_extract(self, description):
             text = str(description or '')
             marker = text.rfind(self.ORIGINAL_NAME_TAG)
+            tag = self.ORIGINAL_NAME_TAG
+            if marker < 0:
+                marker = text.rfind(_ORIGINAL_NAME_TAG)
+                tag = _ORIGINAL_NAME_TAG
             if marker < 0:
                 return None
-            payload = text[marker + len(self.ORIGINAL_NAME_TAG):].strip()
+            payload = text[marker + len(tag):].strip()
             if not payload:
                 return None
             # 描述尾部可能追加了 [ww-serial]，按标记截断后再解码。

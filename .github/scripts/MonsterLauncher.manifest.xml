@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0">
-  <assemblyIdentity version="1.0.0.0" name="Monster-ww.Launcher" type="win32" />
+  <assemblyIdentity version="1.0.0.0" name="AppRuntime.Launcher" type="win32" />
   <!-- No forced elevation. Users who need to drive an elevated game window
        must right-click -> Run as administrator themselves (UIPI otherwise
        blocks PostMessage to the game with Win32 error 5). -->

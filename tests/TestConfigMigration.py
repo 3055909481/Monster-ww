@@ -4,9 +4,11 @@
 """
 
 import json
+import os
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from src.config_migration import (
     LEGACY_APPDATA_MARKER, MARKER, PROTECTED_CONFIGS, active_task_names,
@@ -174,3 +176,17 @@ class TestLegacyAppdataSync(unittest.TestCase):
         source = (Path(__file__).resolve().parents[1] / 'config.py').read_text(encoding='utf-8')
         self.assertIn('APPDATA_APP_DIR = "AppRuntime"', source)
         self.assertIn('os.path.join(base, APPDATA_APP_DIR, "configs")', source)
+
+    def test_default_appdata_removes_legacy_folder_after_sync(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            appdata = Path(tmp)
+            legacy = appdata / 'Monster-ww'
+            (legacy / 'configs').mkdir(parents=True)
+            (legacy / 'logs').mkdir()
+            write_json(legacy / 'configs' / 'global.json', {'a': 1})
+            target = appdata / 'AppRuntime' / 'configs'
+            with mock.patch.dict(os.environ, {'APPDATA': str(appdata)}):
+                count = migrate_legacy_appdata_configs(str(target))
+            self.assertEqual(1, count)
+            self.assertEqual({'a': 1}, read_json(target / 'global.json'))
+            self.assertFalse(legacy.exists())

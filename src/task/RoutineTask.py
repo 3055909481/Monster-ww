@@ -93,7 +93,7 @@ class RoutineTask(WWOneTimeTask, BaseCombatTask):
         self.support_schedule_task = True
         self.default_config[PLAN_SELECTOR] = DEFAULT_PLAN_NAME
         self.config_description[PLAN_SELECTOR] = '计划名称，保存在 configs/RoutinePlans.json。'
-        # 用框架解析后的 config_folder（便携版是 %APPDATA%/Monster-ww/configs），
+        # 用框架解析后的 config_folder（便携版是 %APPDATA%/AppRuntime/configs），
         # 不能用相对 'configs'：那样会读到程序目录下的空/旧配置，导致计划
         # 下拉只显示「默认」，看不到用户实际添加的计划（如「国际默认」）。
         from Mon import Config as _Config

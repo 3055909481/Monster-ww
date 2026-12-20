@@ -253,7 +253,7 @@ class TestInstall(unittest.TestCase):
         try:
             with mock_patch.object(ai, '_INSTALLED', False):
                 self.assertTrue(ai.install())
-                self.assertTrue(hooks.unregister_trigger_sleep('monster_ww.adaptive_interval'))
+                self.assertTrue(hooks.unregister_trigger_sleep('appruntime.adaptive_interval'))
                 self.assertFalse(ai.install())
         finally:
             hooks.reset()

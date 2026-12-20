@@ -20,7 +20,7 @@ import src.log_crypto as crypto  # noqa: E402
 
 IDENTITY_SRC = (ROOT / 'src' / 'identity.py').read_text(encoding='utf-8')
 SETUP_SRC = (ROOT / 'setup.py').read_text(encoding='utf-8')
-SPEC_SRC = (ROOT / 'Monster-ww.spec').read_text(encoding='utf-8')
+SPEC_SRC = (ROOT / 'AppRuntime.spec').read_text(encoding='utf-8')
 
 
 def _method(src, name):

@@ -2,7 +2,7 @@
 
 新增 patch 模块（必须保留 .py 不能编译成 .pyd）时，要同时更新：
   * setup.py 的 EXCLUDE_FILES（不编译）
-  * Monster-ww.spec 的源码名单 + hiddenimports（离线包带源码）
+  * AppRuntime.spec 的源码名单 + hiddenimports（离线包带源码）
   * portable-release.yml 的 $keepSource / $required / mustHave / $sourceLeak
   * offline-release.yml 的 $keep / Verify 名单
 
@@ -17,7 +17,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 SETUP = (ROOT / 'setup.py').read_text(encoding='utf-8')
-SPEC = (ROOT / 'Monster-ww.spec').read_text(encoding='utf-8')
+SPEC = (ROOT / 'AppRuntime.spec').read_text(encoding='utf-8')
 ONLINE = (ROOT / '.github' / 'workflows' / 'portable-release.yml').read_text(encoding='utf-8')
 OFFLINE = (ROOT / '.github' / 'workflows' / 'offline-release.yml').read_text(encoding='utf-8')
 SMOKE = (ROOT / '.github' / 'scripts' / 'test_portable.ps1').read_text(encoding='utf-8')
@@ -75,7 +75,7 @@ class TestSourceWhitelist(unittest.TestCase):
         for name, mode in DYNAMIC_IMPORTS.items():
             if mode == 'explicit':
                 self.assertIn(f"'{name}'", SPEC,
-                              f'Monster-ww.spec hiddenimports 缺动态依赖 {name}')
+                              f'AppRuntime.spec hiddenimports 缺动态依赖 {name}')
 
     def test_collect_all_roots_cover_collect_all_deps(self):
         """collect_all 覆盖的依赖，其根包必须在 spec 的 collect_all 列表里。

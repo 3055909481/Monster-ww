@@ -1,6 +1,6 @@
 """守卫：自定义脚本目录改名后，旧目录自动迁移到 canonical 名。
 
-Mon-script fork v3.0.17+ 把 ok_tasks / ok_import 改成了 monster-ww_*。
+脚本目录沿用框架期望的规范名（源码中以编码常量保存）。
 本测试确保 identity.py 的迁移逻辑：
   * 把旧 ok_* 目录合并进新目录；
   * 两个旧目录同名文件冲突时报错而不覆盖；

@@ -1,5 +1,5 @@
 param(
-  [string]$PackageRoot = 'pyappify_dist/Monster-ww',
+  [string]$PackageRoot = 'pyappify_dist/AppRuntime',
   [int]$TimeoutSeconds = 90
 )
 
@@ -11,9 +11,9 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path -LiteralPath $PackageRoot).Path
-$pythonw = Join-Path $root 'data/apps/Monster-ww/python/pythonw.exe'
-$python = Join-Path $root 'data/apps/Monster-ww/python/python.exe'
-$working = Join-Path $root 'data/apps/Monster-ww/working'
+$pythonw = Join-Path $root 'data/apps/AppRuntime/python/pythonw.exe'
+$python = Join-Path $root 'data/apps/AppRuntime/python/python.exe'
+$working = Join-Path $root 'data/apps/AppRuntime/working'
 $mainScript = Join-Path $working 'main.py'
 
 if (-not (Test-Path -LiteralPath $pythonw)) { throw "Bundled pythonw.exe missing: $pythonw" }

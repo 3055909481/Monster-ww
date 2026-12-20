@@ -174,7 +174,7 @@ class TestInstall(unittest.TestCase):
         try:
             with mock_patch.object(to, '_INSTALLED', False):
                 self.assertTrue(to.install())
-                self.assertTrue(hooks.unregister_run_bar_widget_factory('monster_ww.team_overlay'))
+                self.assertTrue(hooks.unregister_run_bar_widget_factory('appruntime.team_overlay'))
                 self.assertFalse(to.install())
         finally:
             hooks.reset()

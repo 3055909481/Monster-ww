@@ -1,4 +1,4 @@
-name: "Monster-ww"
+name: "AppRuntime"
 icon: "icons/icon.png"
 # The launcher keeps only the newest release tag, so both the bundled clone
 # and every later fetch stay small: an update transfers only the changed
@@ -14,7 +14,7 @@ keep_releases: 1
 profiles:
   - name: "Portable"
     # UPDATE SOURCE. This is our own fork, i.e. the slim release tags published
-    # by the "Monster-ww Portable Release" workflow. The launcher (Monster-ww.exe)
+    # by the "AppRuntime Portable Release" workflow. The launcher (AppRuntime.exe)
     # fetches new versions from here. Change this URL to point updates at another
     # repository you publish; that repo must carry the same version tags with
     # the same runtime-only files (main.py, config.py, src/, assets/, icons/,

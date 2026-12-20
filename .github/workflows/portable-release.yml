@@ -1,4 +1,4 @@
-# Portable-archive-only release for Monster-ww.
+# Portable-archive-only release for AppRuntime.
 # Triggered manually (workflow_dispatch) or automatically by pushing a v* tag.
 # Pushing a tag such as `git tag v1.0.74 && git push origin v1.0.74` starts a
 # release of that exact version. The slim tags this workflow creates with the
@@ -14,8 +14,8 @@
 #
 # SLIM RELEASE TAG (why the archive is small):
 #   PyAppify bundles the checked-out release tag TWICE: as the bare git object
-#   database (data/apps/Monster-ww/repo/objects) and as the checkout
-#   (data/apps/Monster-ww/working). A normal master tag contains 894 MB of
+#   database (data/apps/AppRuntime/repo/objects) and as the checkout
+#   (data/apps/AppRuntime/working). A normal master tag contains 894 MB of
 #   templates_src screenshots and 124 MB of tests, so BOTH copies are ~1.1 GB
 #   and the 7z ends up at 2.2 GiB. None of those files are read at runtime
 #   (deploy.txt does not list them; only tests/ and docs/ reference them).
@@ -36,9 +36,9 @@
 #   pyappify-action always emits a launcher-only "<App>-win32.zip" next to the
 #   portable archive. That zip contains PyAppify's real Tauri launcher. In
 #   "updater" mode this workflow extracts it and puts it back into the archive
-#   as Monster-ww/Monster-ww.exe. The launcher reads data/apps/Monster-ww/app.json,
+#   as AppRuntime/AppRuntime.exe. The launcher reads data/apps/AppRuntime/app.json,
 #   fetches only NEW release tags from pyappify.yml's git_url (our own fork),
-#   and checks them out into data/apps/Monster-ww/working. Python, pip packages
+#   and checks them out into data/apps/AppRuntime/working. Python, pip packages
 #   and configs/ are NOT tracked by that repository, so they survive every
 #   update. Only changed source files are transferred.
 #   In "cmd-only" mode a tiny icon-only exe wrapper is shipped instead, with no
@@ -49,8 +49,8 @@
 #   right-click -> Run as administrator themselves: UIPI otherwise blocks
 #   PostMessage with Win32 error 5 ("Access is denied") and clicks/keys fail.
 
-name: Monster-ww Portable Release
-run-name: Monster-ww portable · ${{ github.ref_type == 'tag' && github.ref_name || inputs.version || format('auto run {0}', github.run_number) }}
+name: AppRuntime Portable Release
+run-name: AppRuntime portable · ${{ github.ref_type == 'tag' && github.ref_name || inputs.version || format('auto run {0}', github.run_number) }}
 
 on:
   push:
@@ -72,7 +72,7 @@ on:
           - 7z
           - zip
       launcher:
-        description: 'updater = ship PyAppify''s real launcher (incremental updates, configs/ preserved, needs network for updates). cmd-only = ship the offline icon-only wrapper around Monster-ww.cmd, no update logic.'
+        description: 'updater = ship PyAppify''s real launcher (incremental updates, configs/ preserved, needs network for updates). cmd-only = ship the offline icon-only wrapper around AppRuntime.cmd, no update logic.'
         required: true
         default: 'updater'
         type: choice
@@ -131,8 +131,8 @@ jobs:
         run: |
           # PyAppify checks out the application repository with libgit2. Several
           # templates_src/*.jpg names are ~170 characters; combined with the deep
-          # runner path (D:\a\<repo>\<repo>\pyappify_dist\Monster-ww\data\apps\
-          # Monster-ww\working\...) they exceed MAX_PATH (260) and libgit2 aborts
+          # runner path (D:\a\<repo>\<repo>\pyappify_dist\AppRuntime\data\apps\
+          # AppRuntime\working\...) they exceed MAX_PATH (260) and libgit2 aborts
           # the checkout with "path too long: ...; class=Filesystem (30)".
           # libgit2 honours core.longpaths; the registry flag helps Win32 APIs
           # that do not use the \\?\ prefix.
@@ -369,7 +369,9 @@ jobs:
               # src/anti/stealth is a developer diagnostic/build toolkit, not
               # runtime logic. Keep it in the repo but out of the shipped slim
               # tree; its .py files are intentionally not compiled by setup.py.
-              $drop = @('templates_src', 'tests', 'docs', 'tools', '.github', '.agents', '.codex', 'src/anti')
+              $drop = @('templates_src', 'tests', 'docs', 'tools', '.github', '.agents', '.codex', 'src/anti',
+                'README.md', 'CHANGELOG.md', 'CHANGELOG.zh-CN.md', 'CHANGELOG.zh-TW.md',
+                'CHANGELOG.es.md', 'CHANGELOG.ja.md', 'CHANGELOG.ko.md')
               foreach ($dir in $drop) {
                 & git rm -r --cached -q --ignore-unmatch -- $dir
                 if ($LASTEXITCODE -ne 0) { throw "Removing $dir from the slim tree failed." }
@@ -488,7 +490,7 @@ jobs:
               Write-Host 'First slim release: creating an orphan commit.'
             }
 
-            $message = "Monster-ww portable release $tag (runtime files only)"
+            $message = "AppRuntime portable release $tag (runtime files only)"
             if ($parent) {
               $commit = (& git commit-tree $tree -p $parent -m $message | Out-String).Trim()
             } else {
@@ -500,7 +502,7 @@ jobs:
             # object, then tag that exact commit.
             & git push origin ("{0}:refs/heads/portable" -f $commit)
             if ($LASTEXITCODE -ne 0) { throw 'Publishing the slim release commit failed.' }
-            & git tag -a $tag $commit -m "Monster-ww portable release $tag"
+            & git tag -a $tag $commit -m "AppRuntime portable release $tag"
             if ($LASTEXITCODE -ne 0) { throw 'git tag failed.' }
             # Force is required: this tag already exists on the remote (it was
             # just pushed as a full commit) and must be replaced by the slim
@@ -555,7 +557,7 @@ jobs:
           # tag gets pruned and setup dies with "Setup version ... is no longer
           # available". That is why upstream's update repos were replaced here.
           $lines = @(
-            'name: "Monster-ww"'
+            'name: "AppRuntime"'
             'icon: "icons/icon.png"'
             # Only the build tag's history is bundled. Without this the archive
             # carried 1000+ inherited tags (~2.6 GB) and exceeded GitHub's
@@ -575,13 +577,13 @@ jobs:
           [System.IO.File]::WriteAllLines($target, $lines, (New-Object System.Text.UTF8Encoding($false)))
           Get-Content $target
 
-      # cmd-only mode: package_zip ships Monster-ww.cmd instead of PyAppify's
+      # cmd-only mode: package_zip ships AppRuntime.cmd instead of PyAppify's
       # Tauri launcher. A .cmd has no icon and cannot be pinned nicely, so
-      # compile a tiny Win32 GUI wrapper that only invokes Monster-ww.cmd. It has
+      # compile a tiny Win32 GUI wrapper that only invokes AppRuntime.cmd. It has
       # no update/network logic. Compile before packaging: it only needs tracked
       # assets, so a compiler problem fails fast instead of after a 20 min build.
       # updater mode skips this and uses the real launcher extracted later.
-      - name: Build offline icon-only Monster-ww.exe wrapper
+      - name: Build offline icon-only AppRuntime.exe wrapper
         if: ${{ env.LAUNCHER == 'cmd-only' }}
         run: |
           $compiler = @(
@@ -597,10 +599,10 @@ jobs:
           }
           $outDir = Join-Path (Get-Location) 'launcher'
           New-Item -ItemType Directory -Path $outDir -Force | Out-Null
-          $out = Join-Path $outDir 'Monster-ww.exe'
+          $out = Join-Path $outDir 'AppRuntime.exe'
           & $compiler /nologo /target:winexe /optimize+ "/out:$out" "/win32icon:$icon" "/win32manifest:$manifest" $source
-          if ($LASTEXITCODE -ne 0) { throw "Compiling Monster-ww.exe failed (exit $LASTEXITCODE)." }
-          if (-not (Test-Path $out)) { throw 'Compiler reported success but Monster-ww.exe is missing.' }
+          if ($LASTEXITCODE -ne 0) { throw "Compiling AppRuntime.exe failed (exit $LASTEXITCODE)." }
+          if (-not (Test-Path $out)) { throw 'Compiler reported success but AppRuntime.exe is missing.' }
           Write-Host ("Built {0} ({1} bytes)" -f $out, (Get-Item -LiteralPath $out).Length)
 
       - name: Build portable archive (no installers, no online setup)
@@ -625,8 +627,8 @@ jobs:
               Write-Host "--- $($_.FullName) ---"
               Get-Content -LiteralPath $_.FullName -Tail 60 -ErrorAction SilentlyContinue
             }
-          $py = Join-Path (Get-Location) 'pyappify_dist/Monster-ww/data/apps/Monster-ww/python/python.exe'
-          $req = Join-Path (Get-Location) 'pyappify_dist/Monster-ww/data/apps/Monster-ww/working/requirements.txt'
+          $py = Join-Path (Get-Location) 'pyappify_dist/AppRuntime/data/apps/AppRuntime/python/python.exe'
+          $req = Join-Path (Get-Location) 'pyappify_dist/AppRuntime/data/apps/AppRuntime/working/requirements.txt'
           Write-Host "bundled python exists: $(Test-Path $py)"
           Write-Host "bundled requirements exists: $(Test-Path $req)"
           if ((Test-Path $py) -and (Test-Path $req)) {
@@ -640,12 +642,12 @@ jobs:
       # the package. Extract the REAL Tauri launcher and stage it at the same
       # path the wrapper uses, so the embed step below is mode-agnostic. This
       # exe is the "startup + update program" from the original project: it
-      # reads data/apps/Monster-ww/app.json, fetches new tags from git_url and
+      # reads data/apps/AppRuntime/app.json, fetches new tags from git_url and
       # checks them out into working/, keeping configs/ and the Python env.
       - name: Extract PyAppify updater launcher
         if: ${{ env.LAUNCHER == 'updater' }}
         run: |
-          $zip = Join-Path (Get-Location) 'pyappify_dist/Monster-ww-win32.zip'
+          $zip = Join-Path (Get-Location) 'pyappify_dist/AppRuntime-win32.zip'
           if (-not (Test-Path $zip)) {
             Write-Host 'pyappify_dist contents:'
             Get-ChildItem -Path pyappify_dist -File | ForEach-Object { Write-Host $_.Name }
@@ -654,14 +656,14 @@ jobs:
           $extract = Join-Path (Get-Location) 'launcher_extract'
           New-Item -ItemType Directory -Path $extract -Force | Out-Null
           Expand-Archive -LiteralPath $zip -DestinationPath $extract -Force
-          $exe = Join-Path $extract 'Monster-ww/Monster-ww.exe'
-          if (-not (Test-Path $exe)) { throw "Monster-ww/Monster-ww.exe not found inside $zip." }
+          $exe = Join-Path $extract 'AppRuntime/AppRuntime.exe'
+          if (-not (Test-Path $exe)) { throw "AppRuntime/AppRuntime.exe not found inside $zip." }
           $size = (Get-Item -LiteralPath $exe).Length
           # The offline icon-only wrapper is ~100 KB; the Tauri launcher is MBs.
           if ($size -lt 1MB) { throw "Extracted launcher is only $size bytes; expected PyAppify's Tauri binary." }
           $outDir = Join-Path (Get-Location) 'launcher'
           New-Item -ItemType Directory -Path $outDir -Force | Out-Null
-          Copy-Item -LiteralPath $exe -Destination (Join-Path $outDir 'Monster-ww.exe') -Force
+          Copy-Item -LiteralPath $exe -Destination (Join-Path $outDir 'AppRuntime.exe') -Force
           Write-Host ("Using PyAppify updater launcher ({0} bytes)" -f $size)
 
       # No forced elevation. The launcher ships asInvoker; users who need to
@@ -670,13 +672,13 @@ jobs:
       - name: Verify updater launcher present
         if: ${{ env.LAUNCHER == 'updater' }}
         run: |
-          $exe = Join-Path (Get-Location) 'launcher/Monster-ww.exe'
+          $exe = Join-Path (Get-Location) 'launcher/AppRuntime.exe'
           if (-not (Test-Path $exe)) { throw 'Extracted updater launcher is missing.' }
           Write-Host ("Updater launcher present ({0} bytes, asInvoker)" -f (Get-Item -LiteralPath $exe).Length)
 
-      # Whichever mode was selected, launcher/Monster-ww.exe now holds the binary
-      # to place next to Monster-ww.cmd inside Monster-ww/.
-      - name: Embed Monster-ww.exe in the portable archive
+      # Whichever mode was selected, launcher/AppRuntime.exe now holds the binary
+      # to place next to AppRuntime.cmd inside AppRuntime/.
+      - name: Embed AppRuntime.exe in the portable archive
         env:
           PACKAGE_FORMAT: ${{ env.PKG_FORMAT }}
         run: |
@@ -686,28 +688,28 @@ jobs:
             if (Test-Path $fallback) { $seven = $fallback }
           }
           if (-not $seven) { throw '7-Zip is not available on this runner.' }
-          $archive = @(Get-ChildItem -Path pyappify_dist -Filter "Monster-ww-win32-Portable-*.$env:PACKAGE_FORMAT" -File)
+          $archive = @(Get-ChildItem -Path pyappify_dist -Filter "AppRuntime-win32-Portable-*.$env:PACKAGE_FORMAT" -File)
           if ($archive.Count -ne 1) { throw "Expected one portable archive, found $($archive.Count)." }
-          $exe = Join-Path (Get-Location) 'launcher/Monster-ww.exe'
-          if (-not (Test-Path $exe)) { throw 'Compiled Monster-ww.exe is missing.' }
+          $exe = Join-Path (Get-Location) 'launcher/AppRuntime.exe'
+          if (-not (Test-Path $exe)) { throw 'Compiled AppRuntime.exe is missing.' }
 
           # 7z stores whatever relative path it is given, so stage the exe at
-          # Monster-ww/Monster-ww.exe to match Monster-ww/Monster-ww.cmd inside the archive.
-          $stage = Join-Path (Get-Location) 'launcher_stage/Monster-ww'
+          # AppRuntime/AppRuntime.exe to match AppRuntime/AppRuntime.cmd inside the archive.
+          $stage = Join-Path (Get-Location) 'launcher_stage/AppRuntime'
           New-Item -ItemType Directory -Path $stage -Force | Out-Null
-          Copy-Item -LiteralPath $exe -Destination (Join-Path $stage 'Monster-ww.exe') -Force
+          Copy-Item -LiteralPath $exe -Destination (Join-Path $stage 'AppRuntime.exe') -Force
           $root = Join-Path (Get-Location) 'launcher_stage'
           $target = $archive[0].FullName
           Push-Location $root
           try {
-            & $seven a "-t$env:PACKAGE_FORMAT" -y $target 'Monster-ww/Monster-ww.exe'
-            if ($LASTEXITCODE -ne 0) { throw "Adding Monster-ww.exe to the archive failed (exit $LASTEXITCODE)." }
+            & $seven a "-t$env:PACKAGE_FORMAT" -y $target 'AppRuntime/AppRuntime.exe'
+            if ($LASTEXITCODE -ne 0) { throw "Adding AppRuntime.exe to the archive failed (exit $LASTEXITCODE)." }
           } finally { Pop-Location }
           $listing = (& $seven l $target | Out-String)
-          if ($listing -notmatch 'Monster-ww\\Monster-ww\.exe' -or $listing -notmatch 'Monster-ww\\Monster-ww\.cmd') {
-            throw 'The archive must contain both Monster-ww.exe and Monster-ww.cmd.'
+          if ($listing -notmatch 'AppRuntime\\AppRuntime\.exe' -or $listing -notmatch 'AppRuntime\\AppRuntime\.cmd') {
+            throw 'The archive must contain both AppRuntime.exe and AppRuntime.cmd.'
           }
-          Write-Host "Embedded Monster-ww.exe next to Monster-ww.cmd in $($archive[0].Name)."
+          Write-Host "Embedded AppRuntime.exe next to AppRuntime.cmd in $($archive[0].Name)."
 
       # Acceptance check for the slim release tag. pyappify-action DELETES
       # pyappify_dist/<App>/data after creating the archive (index.js removes
@@ -723,13 +725,13 @@ jobs:
             if (Test-Path $fallback) { $seven = $fallback }
           }
           if (-not $seven) { throw '7-Zip is not available on this runner.' }
-          $archives = @(Get-ChildItem -Path pyappify_dist -Filter "Monster-ww-win32-Portable-*.$env:PACKAGE_FORMAT" -File)
+          $archives = @(Get-ChildItem -Path pyappify_dist -Filter "AppRuntime-win32-Portable-*.$env:PACKAGE_FORMAT" -File)
           if ($archives.Count -ne 1) { throw "Expected one portable archive, found $($archives.Count)." }
           $archive = $archives[0]
           $listing = (& $seven l $archive.FullName | Out-String)
           if ($LASTEXITCODE -ne 0) { throw "7z l failed for $($archive.Name)." }
 
-          $prefix = 'Monster-ww\data\apps\Monster-ww\working\'
+          $prefix = 'AppRuntime\data\apps\AppRuntime\working\'
           $heavy = @('templates_src', 'tests', 'docs', 'tools', '.github', '.agents', '.codex')
           $leaked = @($heavy | Where-Object {
             $listing -match [regex]::Escape($prefix + $_ + '\')
@@ -795,15 +797,15 @@ jobs:
             if (Test-Path $fallback) { $seven = $fallback }
           }
           if (-not $seven) { throw '7-Zip is not available on this runner.' }
-          $archive = @(Get-ChildItem -Path pyappify_dist -Filter "Monster-ww-win32-Portable-*.$env:PACKAGE_FORMAT" -File)[0]
+          $archive = @(Get-ChildItem -Path pyappify_dist -Filter "AppRuntime-win32-Portable-*.$env:PACKAGE_FORMAT" -File)[0]
           if (-not $archive) { throw 'Portable archive not found for smoke test.' }
           $extract = Join-Path (Get-Location) 'build/smoke-extract'
           if (Test-Path -LiteralPath $extract) { Remove-Item -LiteralPath $extract -Recurse -Force }
           New-Item -ItemType Directory -Path $extract -Force | Out-Null
           & $seven x $archive.FullName "-o$extract" -y | Out-Null
           if ($LASTEXITCODE -ne 0) { throw "Failed to extract archive for smoke test." }
-          $root = Join-Path $extract 'Monster-ww'
-          if (-not (Test-Path -LiteralPath $root)) { throw "Archive has no Monster-ww/ root at $root." }
+          $root = Join-Path $extract 'AppRuntime'
+          if (-not (Test-Path -LiteralPath $root)) { throw "Archive has no AppRuntime/ root at $root." }
           Write-Host "Smoke-testing packaged tree: $root"
           & ./.github/scripts/test_portable.ps1 -PackageRoot $root -TimeoutSeconds 90
           if ($LASTEXITCODE -ne 0) { throw 'Portable smoke test failed.' }
@@ -818,7 +820,7 @@ jobs:
         env:
           TAG: ${{ steps.version.outputs.tag }}
         run: |
-          $repo = Join-Path (Get-Location) 'pyappify_dist/Monster-ww/data/apps/Monster-ww/repo'
+          $repo = Join-Path (Get-Location) 'pyappify_dist/AppRuntime/data/apps/AppRuntime/repo'
           if (Test-Path $repo) {
             try {
               $remoteUrl = (& git "--git-dir=$repo" remote get-url origin 2>$null | Out-String).Trim()
@@ -845,7 +847,7 @@ jobs:
           CUSTOM_UPDATE_REPO: ${{ env.UPDATE_REPO }}
         run: |
           New-Item -ItemType Directory -Path release_assets -Force | Out-Null
-          $pattern = "Monster-ww-win32-Portable-*.$env:PACKAGE_FORMAT"
+          $pattern = "AppRuntime-win32-Portable-*.$env:PACKAGE_FORMAT"
           $files = @(Get-ChildItem -Path pyappify_dist -Filter $pattern -File)
           if ($files.Count -eq 0) {
             Write-Host 'pyappify_dist contents:'
@@ -890,23 +892,23 @@ jobs:
           if ($env:LAUNCHER_MODE -eq 'updater') {
             $launcherSummary = @(
               ''
-              'Launcher: PyAppify Tauri updater (Monster-ww/Monster-ww.exe).'
+              'Launcher: PyAppify Tauri updater (AppRuntime/AppRuntime.exe).'
               "Update source (pyappify.yml git_url): $repoUrl"
-              'Updates fetch only the new slim tag''s changed git objects into data/apps/Monster-ww/working; the Python env, pip packages and configs/ are not tracked there and survive intact.'
+              'Updates fetch only the new slim tag''s changed git objects into data/apps/AppRuntime/working; the Python env, pip packages and configs/ are not tracked there and survive intact.'
               'The release tag carries runtime files only (no templates_src/, tests/, docs/ or build sources), which keeps both the bundled git database and the checkout small.'
               'The first download is the full archive; later updates transfer only changed source files.'
-              'Monster-ww/Monster-ww.cmd remains available for command-line or fully offline starts (it sets PYAPPIFY_UPGRADEABLE=0).'
+              'AppRuntime/AppRuntime.cmd remains available for command-line or fully offline starts (it sets PYAPPIFY_UPGRADEABLE=0).'
             )
           } else {
             $launcherSummary = @(
               ''
-              'Launcher: offline icon-only wrapper around Monster-ww.cmd, no update or network logic.'
+              'Launcher: offline icon-only wrapper around AppRuntime.cmd, no update or network logic.'
               'Re-run this workflow with launcher=updater to get incremental updates.'
             )
           }
 
           $summary = @(
-            "## Monster-ww portable package ($env:LAUNCHER_MODE)"
+            "## AppRuntime portable package ($env:LAUNCHER_MODE)"
             ''
             "- Archive: $($files[0].Name) ($sizeMB MB)"
             "- SHA256: $hash"
@@ -914,10 +916,10 @@ jobs:
             "- Update source: $repoUrl"
             ''
             'Only the portable archive is published; PyAppify''s launcher-only zip, hash file and any installer are discarded.'
-            'Extract (7z needs 7-Zip or Windows 11 23H2+) and double-click Monster-ww/Monster-ww.exe; Monster-ww/Monster-ww.cmd remains available for command-line arguments.'
+            'Extract (7z needs 7-Zip or Windows 11 23H2+) and double-click AppRuntime/AppRuntime.exe; AppRuntime/AppRuntime.cmd remains available for command-line arguments.'
             'The team workshop is fully offline: 49 teams / 69 configurations ship in workshop_bundle/, so no CDN access is needed.'
-            'Custom scripts use the canonical ok_tasks/ and ok_import/ folders; legacy Monster-ww_scripts/ and Monster-ww_drop/ are migrated on first start (a conflicting file aborts startup instead of being overwritten). Runtime logs use Monster-ww-runtime.log.'
-            'The bundled framework is Mon-script 3.0.5b8-mon1 (upstream v3.8.1: CLI -t/-e tasks and smoother dropdowns / task filtering).'
+            'Custom scripts use the canonical appruntime_tasks/ and appruntime_import/ folders; legacy folders are migrated on first start (a conflicting file aborts startup instead of being overwritten). Runtime logs use a per-build randomized basename.'
+            'The bundled framework provides CLI -t/-e tasks and smoother dropdowns / task filtering.'
             'No entry point forces elevation (both are asInvoker, no UAC prompt). If the game runs elevated, a non-elevated script gets Win32 error 5 (Access is denied) on every PostMessage; right-click -> Run as administrator in that case.'
             'Slim release tag: templates_src/, tests/, docs/ and build tooling are excluded, so the archive is ~205 MB (measured 205.6 MB) instead of 2.2 GiB while still supporting incremental updates.'
           ) + $launcherSummary
@@ -925,7 +927,7 @@ jobs:
             $summary += @(
               ''
               "The archive is $([math]::Round($largest / 1GB, 2)) GiB, above GitHub's 2 GiB per-asset limit; the Release will use split 7z volumes instead."
-              'The complete single-file archive is always downloadable from this run''s Actions artifact (Monster-ww-portable-<version>).'
+              'The complete single-file archive is always downloadable from this run''s Actions artifact (AppRuntime-portable-<version>).'
             )
           }
           Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value $summary
@@ -933,7 +935,7 @@ jobs:
       - name: Upload portable archive
         uses: actions/upload-artifact@v4
         with:
-          name: Monster-ww-portable-${{ steps.version.outputs.number }}
+          name: AppRuntime-portable-${{ steps.version.outputs.number }}
           path: release_assets/*
           if-no-files-found: error
           retention-days: 30
@@ -941,7 +943,7 @@ jobs:
       # GitHub caps a single Release asset at 2 GiB, but the portable 7z is
       # ~2.2 GiB. A 7z volume set is simply the archive split by bytes: 7-Zip
       # reads .001/.002/... as one continuous stream, so users still extract
-      # the complete Monster-ww folder in a single step. Verified locally with
+      # the complete AppRuntime folder in a single step. Verified locally with
       # 7z l / t / x against a multi-volume set with the original removed.
       - name: Split oversized 7z into release parts
         id: split
@@ -954,7 +956,7 @@ jobs:
           $source = @(Get-ChildItem -Path release_assets -Filter '*.7z' -File)
           if ($source.Count -ne 1) { throw "Expected exactly one 7z archive in release_assets, found $($source.Count)." }
           New-Item -ItemType Directory -Path release_parts -Force | Out-Null
-          $base = "Monster-ww-win32-Portable-$env:VERSION_NUMBER.7z"
+          $base = "AppRuntime-win32-Portable-$env:VERSION_NUMBER.7z"
           $total = $source[0].Length
           $inStream = [System.IO.File]::OpenRead($source[0].FullName)
           $buffer = New-Object byte[] 4194304
@@ -996,7 +998,7 @@ jobs:
             '## GitHub Release split volumes'
             ''
             "The archive is $([math]::Round($total / 1GB, 2)) GiB, above GitHub's 2 GiB per-asset limit, so the Release uses $($parts.Count) split parts."
-            'Download every .7z.001 / .7z.002 / ... part into one folder and open the .001 part with 7-Zip; it extracts the full Monster-ww folder in one step.'
+            'Download every .7z.001 / .7z.002 / ... part into one folder and open the .001 part with 7-Zip; it extracts the full AppRuntime folder in one step.'
             'The complete single-file archive is also available as this run''s Actions artifact.'
           )
           Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value $notes
@@ -1030,7 +1032,7 @@ jobs:
           VERSION_NUMBER: ${{ steps.version.outputs.number }}
         run: |
           Write-Host "::warning::No Release-safe asset was produced; only the Actions artifact was published."
-          Write-Host "Download the full archive from this run's artifact: Monster-ww-portable-$env:VERSION_NUMBER (retention: 30 days)."
+          Write-Host "Download the full archive from this run's artifact: AppRuntime-portable-$env:VERSION_NUMBER (retention: 30 days)."
           Write-Host 'Use the default 7z format so an oversized archive can be split into sub-2-GiB Release parts.'
 
       - name: Publish GitHub release
@@ -1038,34 +1040,34 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.version.outputs.tag }}
-          name: Monster-ww ${{ steps.version.outputs.number }} (portable)
+          name: AppRuntime ${{ steps.version.outputs.number }} (portable)
           draft: false
           prerelease: false
           # Chinese text stays in YAML (GitHub handles UTF-8 here); the two
           # expressions keep the notes in sync with the selected mode / source.
           body: |
-            ### Monster-ww 便携版
+            ### AppRuntime 便携版
 
-            解压后双击 `Monster-ww/Monster-ww.exe` 启动；需要命令行参数或完全离线启动时可运行 `Monster-ww/Monster-ww.cmd`。
+            解压后双击 `AppRuntime/AppRuntime.exe` 启动；需要命令行参数或完全离线启动时可运行 `AppRuntime/AppRuntime.cmd`。
 
             - **本版自动战斗修复**：战斗结束识别的 OCR/帧切片异常不再被误判为脱战；Lily 梦状态 50 秒内不会被饿死保护强切进来；副本「重新挑战」改用 OCR 找按钮（找不到才用旧坐标）；脚本自按的 F 不再误触发「按 F 开战」；登录卡在登录页会退出任务而非无限重试；内置框架同步到 Mon-script 3.0.15-mon1（对应 ok-script 3.0.15b1）。
 
             - **需要控制游戏窗口时请右键「以管理员身份运行」**：程序不再内置强制提权清单，双击直接启动、无 UAC 弹窗。鸣潮客户端以管理员权限运行，若脚本用普通权限启动，`PostMessage` 会被 UIPI 拦截并报 `(5, 'PostMessage', '拒绝访问。')`，表现为点击、按键完全无反应；遇到这种情况请右键 exe/cmd 选择以管理员身份运行
             - 本次启动器模式：`${{ env.LAUNCHER }}`
             - 更新源（`pyappify.yml` 的 `git_url`）：`${{ env.UPDATE_REPO || format('{0}/{1}.git', github.server_url, github.repository) }}`
-            - `updater` 模式：`Monster-ww.exe` 是 PyAppify 官方启动器，也就是原项目那个「启动 + 更新」程序。它只从上面的更新源 fetch 新版本 tag 的差异对象，再 checkout 到 `data/apps/Monster-ww/working`；Python 环境、pip 依赖和 `configs/` 都不在这个仓库里，因此不会被重新下载或覆盖。首次仍需完整包，之后每次更新只传变化的源码文件，用户配置与队伍配置全部保留
+            - `updater` 模式：`AppRuntime.exe` 是 PyAppify 官方启动器，也就是原项目那个「启动 + 更新」程序。它只从上面的更新源 fetch 新版本 tag 的差异对象，再 checkout 到 `data/apps/AppRuntime/working`；Python 环境、pip 依赖和 `configs/` 都不在这个仓库里，因此不会被重新下载或覆盖。首次仍需完整包，之后每次更新只传变化的源码文件，用户配置与队伍配置全部保留
             - **本版使用精简发布 tag**：发布 tag 只包含运行时文件，不含 `templates_src/`（894 MB 测试截图）、`tests/`、`docs/` 和构建脚本。PyAppify 会把 tag 同时打包成 git 对象库和 `working/` 检出目录，两份一起缩小，因此压缩包从原来的 2.2 GiB 降到约 205 MB（v22.0.22 实测 205.6 MB），且**增量更新能力完全保留**。运行时只读 `assets/`、`icons/`、`i18n/`、`src/` 和根目录的 Python 文件，功能不受影响
             - **队伍创意工坊已完全离线**：`workshop_bundle/` 内置 49 个队伍、69 个共享配置（约 3 MB），浏览和导入工坊配置不再访问外部 CDN；也可继续用「导入队伍」导入本地 ZIP
-            - **自定义脚本目录改用框架规范名**：`ok_tasks/` 与 `ok_import/`。旧版 `Monster-ww_scripts/`、`Monster-ww_drop/` 会在首次启动时自动迁移；若同名文件内容不同，启动会中止并提示手动处理，绝不覆盖用户文件
+            - **自定义脚本目录改用框架规范名**：`ok_tasks/` 与 `ok_import/`。旧版 `AppRuntime_scripts/`、`AppRuntime_drop/` 会在首次启动时自动迁移；若同名文件内容不同，启动会中止并提示手动处理，绝不覆盖用户文件
             - 内置框架升级到 Mon-script 3.0.7-mon1（对应 ok-script 3.0.7）：OCR 升级到 PP-OCRv6、恢复云游戏支持；`requirements.txt` 变化会触发 PyAppify 重装依赖，增量更新同样生效
             - 从旧版（`templates_src/` 尚在包内）通过 updater 升级时，切换 tag 会自动移除 `working/` 里的开发素材，`configs/`、日志和自定义脚本目录不受影响；但旧包已有的 git 对象库不会自动回收，想彻底减小磁盘占用建议下载本包全新解压
-            - `cmd-only` 模式：`Monster-ww.exe` 只是带图标和管理员权限清单的轻量包装器，不含更新或联网逻辑
-            - `Monster-ww.cmd` 设置了 `PYAPPIFY_UPGRADEABLE=0`，适合命令行参数或完全离线启动
+            - `cmd-only` 模式：`AppRuntime.exe` 只是带图标和管理员权限清单的轻量包装器，不含更新或联网逻辑
+            - `AppRuntime.cmd` 设置了 `PYAPPIFY_UPGRADEABLE=0`，适合命令行参数或完全离线启动
             - 仅提供便携压缩包，不含安装程序，也不含在线安装包
             - 默认 7z 格式，请用 7-Zip 或 Windows 11 23H2+ 解压
             - 若资产为 `.7z.001`、`.7z.002` 等分卷：把全部分卷下载到同一目录，用 7-Zip 打开第一个（`.001`）解压即可，无需手动合并（精简版正常情况下不会出现分卷）
             - Python 环境与依赖已随包提供，首次运行无需联网下载
-            - 由手动触发的 `Monster-ww Portable Release` 工作流构建
+            - 由手动触发的 `AppRuntime Portable Release` 工作流构建
           files: ${{ steps.release.outputs.pattern }}
         env:
           GITHUB_TOKEN: ${{ github.token }}

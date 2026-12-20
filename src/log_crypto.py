@@ -16,9 +16,9 @@ import hashlib
 import logging
 import os
 
-_KEY_DOMAIN = b'Monster-ww/log-file/machine-bound/v1'
+_KEY_DOMAIN = b'AppRuntime/log-file/machine-bound/v1'
 # 拿不到机器码时的兜底种子：仍加密，不降级明文。
-_FALLBACK_SEED = b'Monster-ww/log-file/fallback/v1'
+_FALLBACK_SEED = b'AppRuntime/log-file/fallback/v1'
 _CIPHER = None
 _UNAVAILABLE = object()
 

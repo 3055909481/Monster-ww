@@ -536,7 +536,7 @@ def install():
         try:
             from Mon.hooks import hooks
             hooks.register_before_start(
-                _before_start_hook, name='monster_ww.device_selection.before_start', order=10
+                _before_start_hook, name='appruntime.device_selection.before_start', order=10
             )
             registered_hook = True
         except ImportError:

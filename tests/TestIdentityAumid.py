@@ -7,6 +7,19 @@ from unittest.mock import Mock, MagicMock, patch as mock_patch
 from src import identity as ident
 
 
+class TestNeutralDefaults(unittest.TestCase):
+
+    def test_identity_defaults_are_neutral(self):
+        self.assertEqual(ident.APP_SLUG, 'appruntime')
+        self.assertEqual(ident.APP_TITLE, 'AppRuntime')
+        self.assertEqual(ident.LOG_BASENAME, 'AppRuntime')
+        self.assertEqual(ident.SCRIPTS_FOLDER, 'monster-ww_tasks')
+        self.assertEqual(ident.IMPORT_FOLDER, 'monster-ww_import')
+        self.assertEqual(ident.OVERLAY_WINDOW_CLASS, 'AppRuntime.Overlay')
+        self.assertEqual(ident.NOTIFIER_APP_USER_MODEL_ID, 'AppRuntime.Shell')
+        self.assertEqual(ident.MUTEX_MARKER_PREFIX, 'AppRuntime-script-')
+
+
 class TestProcessAumid(unittest.TestCase):
 
     def test_sets_expected_aumid(self):
@@ -106,27 +119,32 @@ class TestMutexOwnerFile(unittest.TestCase):
         self.mp = mon_process
         self.orig_retain = mon_process._retain_mutex
         self.orig_terminate = mon_process._terminate_previous_instances
-        self.orig_flag = getattr(mon_process, '_monster_ww_mutex_patched', None)
+        self.orig_flag = getattr(mon_process, '_appruntime_mutex_patched', None)
         self.addCleanup(self._restore)
 
     def _restore(self):
         self.mp._retain_mutex = self.orig_retain
         self.mp._terminate_previous_instances = self.orig_terminate
         if self.orig_flag is None:
-            if hasattr(self.mp, '_monster_ww_mutex_patched'):
-                del self.mp._monster_ww_mutex_patched
+            if hasattr(self.mp, '_appruntime_mutex_patched'):
+                del self.mp._appruntime_mutex_patched
         else:
-            self.mp._monster_ww_mutex_patched = self.orig_flag
+            self.mp._appruntime_mutex_patched = self.orig_flag
 
     def _unmark(self):
-        if hasattr(self.mp, '_monster_ww_mutex_patched'):
-            del self.mp._monster_ww_mutex_patched
+        if hasattr(self.mp, '_appruntime_mutex_patched'):
+            del self.mp._appruntime_mutex_patched
 
     def test_renames_framework_marker(self):
         src = os.path.join(tempfile.gettempdir(), 'Mon-script-abc123.pid')
         dst = ident._mutex_owner_file(src)
-        self.assertEqual(os.path.basename(dst), 'Monster-ww-script-abc123.pid')
+        self.assertEqual(os.path.basename(dst), 'AppRuntime-script-abc123.pid')
         self.assertEqual(os.path.dirname(dst), os.path.dirname(src))
+
+    def test_renames_legacy_product_marker(self):
+        src = os.path.join(tempfile.gettempdir(), 'Monster-ww-abc123.pid')
+        dst = ident._mutex_owner_file(src)
+        self.assertEqual(os.path.basename(dst), 'AppRuntime-script-abc123.pid')
 
     def test_other_files_untouched(self):
         for name in ('Mon-script-abc.txt', 'Mon-other-abc.pid', 'random.pid'):
@@ -163,7 +181,7 @@ class TestMutexOwnerFile(unittest.TestCase):
         self._unmark()
         with tempfile.TemporaryDirectory() as d:
             old = os.path.join(d, 'Mon-script-abc.pid')
-            new = os.path.join(d, 'Monster-ww-script-abc.pid')
+            new = os.path.join(d, 'AppRuntime-script-abc.pid')
             for path in (old, new):
                 with open(path, 'w', encoding='ascii') as f:
                     f.write('{}')
@@ -236,7 +254,7 @@ class TestThreadNameSanitizing(unittest.TestCase):
         record = logging.LogRecord('Mon', logging.INFO, __file__, 1, 'hello', (), None)
         record.threadName = 'ok-mcp'
         ident._SanitizingFilter().filter(record)
-        self.assertEqual(record.threadName, 'monster-ww-mcp')
+        self.assertEqual(record.threadName, 'appruntime-mcp')
 
     def test_unbranded_thread_name_untouched(self):
         import logging
@@ -257,8 +275,8 @@ class TestThreadNameSanitizing(unittest.TestCase):
         thread = threading.Thread(target=target, name='ok-mcp', daemon=True)
         thread.start()
         thread.join(timeout=5)
-        self.assertEqual(thread.name, 'monster-ww-mcp')
-        self.assertEqual(observed, ['monster-ww-mcp'])
+        self.assertEqual(thread.name, 'appruntime-mcp')
+        self.assertEqual(observed, ['appruntime-mcp'])
 
 
 if __name__ == '__main__':

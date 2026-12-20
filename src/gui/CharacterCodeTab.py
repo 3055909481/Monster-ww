@@ -47,7 +47,7 @@ UPLOAD_TEAM_URL = "https://github.com/3055909481/Monster-ww"
 WORKSHOP_BUNDLE_DIR = Path(__file__).resolve().parent.parent.parent / "workshop_bundle"
 WORKSHOP_INDEX = WORKSHOP_BUNDLE_DIR / "teams.json"
 WORKSHOP_CODES_DIR = WORKSHOP_BUNDLE_DIR / "codes"
-WORKSHOP_USER_AGENT = "Monster-ww"
+WORKSHOP_USER_AGENT = "AppRuntime"
 # Online-refresh cache. Kept under the working tree's configs folder so it
 # survives app updates (updater preserves configs/) and needs no admin rights.
 WORKSHOP_CACHE_DIR = Path("configs") / "workshop_cache"
@@ -155,7 +155,7 @@ def translate_ui(message):
         if translated and translated != message:
             return translated
 
-    # Fallback dictionaries for all officially supported locales in Monster-ww:
+    # Fallback dictionaries for all officially supported locales in this app:
     # zh_CN (Simplified Chinese), zh_TW (Traditional Chinese), ja_JP (Japanese), ko_KR (Korean), es_ES (Spanish)
     _locale_fallbacks = {
         "zh_CN": {

@@ -1,6 +1,6 @@
 """持宏者队伍代码共用的两个监视线程。
 
-原来每份持宏者代码都自带一份逐字相同的实现(20 多份), Monster-ww 收到这里, 队伍代码优先从这里导入:
+原来每份持宏者代码都自带一份逐字相同的实现(20 多份), 本程序收到这里, 队伍代码优先从这里导入:
     try:
         from src.combat.AxisWatch import f_settings, start_enable_watch, start_f_watch
     except ImportError:
@@ -88,7 +88,7 @@ def start_enable_watch(task, logger=None):
             except Exception:
                 return
 
-    threading.Thread(target=watch, name='monster_ww_enable_watch', daemon=True).start()
+    threading.Thread(target=watch, name='appruntime_enable_watch', daemon=True).start()
 
 
 def start_f_watch(task, logger=None):
@@ -140,4 +140,4 @@ def start_f_watch(task, logger=None):
             except Exception:
                 return
 
-    threading.Thread(target=watch, name='monster_ww_f_watch', daemon=True).start()
+    threading.Thread(target=watch, name='appruntime_f_watch', daemon=True).start()

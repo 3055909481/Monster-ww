@@ -27,7 +27,7 @@ INDEX_TIMEOUT = 12
 ARCHIVE_TIMEOUT = 30
 MAX_INDEX_BYTES = 2 * 1024 * 1024
 MAX_ARCHIVE_BYTES = 20 * 1024 * 1024
-USER_AGENT = "Monster-ww-Workshop/1.0"
+USER_AGENT = "AppRuntime-Workshop/1.0"
 
 _SCENE_RE = re.compile(r"场景[:：]?\s*([^\n。;；]+)")
 _DIFFICULTY_RE = re.compile(r"(?:复现)?难度[:：]?\s*([^\n。;；,，]+)")

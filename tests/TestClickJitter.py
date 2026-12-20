@@ -104,7 +104,7 @@ class TestInstall(unittest.TestCase):
         try:
             cj._INSTALLED = False
             self.assertTrue(cj.install())
-            self.assertTrue(hooks.unregister_click_transform('monster_ww.click_jitter'))
+            self.assertTrue(hooks.unregister_click_transform('appruntime.click_jitter'))
             self.assertFalse(cj.install())
         finally:
             cj._INSTALLED = real_installed

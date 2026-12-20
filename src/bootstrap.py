@@ -1,4 +1,4 @@
-"""Unified runtime bootstrap for Monster-ww entrypoints.
+"""Unified runtime bootstrap for application entrypoints.
 
 Consolidates identity setup, config migration, and Mon.hooks extensions so
 ``main.py``, ``main_debug.py``, and ``main_web.py`` execute the same runtime
@@ -57,12 +57,12 @@ def _register_core_hooks():
         if hasattr(hooks, "register_should_exit_on_game_exit"):
             hooks.register_should_exit_on_game_exit(
                 _on_should_exit_on_game_exit,
-                name="monster_ww.suppress_auto_exit",
+                name="appruntime.suppress_auto_exit",
                 order=10,
             )
         hooks.register_task_finish(
             _on_task_finish_consume_schedule,
-            name="monster_ww.schedule_consume",
+            name="appruntime.schedule_consume",
             order=90,
         )
     except Exception as exc:

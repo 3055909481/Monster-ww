@@ -24,8 +24,8 @@ PYPROJECT = (ROOT / 'pyproject.toml').read_text(encoding='utf-8')
 class TestBrandingResidue(unittest.TestCase):
 
     def test_dynamic_module_names_use_product_prefix(self):
-        self.assertIn('monster_ww_team_', LOADER)
-        self.assertIn('monster_ww_custom_char_', LOADER)
+        self.assertIn('appruntime_team_', LOADER)
+        self.assertIn('appruntime_custom_char_', LOADER)
         self.assertNotIn('ok_ww_team_', LOADER)
         self.assertNotIn('ok_ww_custom_char_', LOADER)
 
@@ -58,14 +58,25 @@ class TestBrandingResidue(unittest.TestCase):
     def test_sanitize_text_behavior_unchanged_after_obfuscation(self):
         import src.identity as ident
         cases = {
-            'ok-mcp': 'monster-ww-mcp',
-            'ok-ww-char-code': 'monster-ww',
-            'ok-oldking/ok-script': 'monster-ww/monster-ww',
-            'ok_ww custom char': 'monster-ww custom char',
+            'ok-mcp': 'appruntime-mcp',
+            'ok-ww-char-code': 'appruntime',
+            'ok-oldking/ok-script': 'appruntime/appruntime',
+            'ok_ww custom char': 'appruntime custom char',
             'Monster-ww already clean': 'Monster-ww already clean',
         }
         for raw, expected in cases.items():
             self.assertEqual(expected, ident.sanitize_text(raw), raw)
+
+
+    def test_kept_source_modules_have_no_plaintext_branding(self):
+        kept = ('identity.py', 'runtime_hardening.py', 'schedule_patch.py',
+                'schedule_serials.py', 'adaptive_interval.py', 'team_overlay.py',
+                'click_jitter.py', 'log_crypto.py', 'humanize_patch.py',
+                'daily_report.py', 'bootstrap.py', 'config_migration.py')
+        for name in kept:
+            src = (ROOT / 'src' / name).read_text(encoding='utf-8')
+            for needle in ('Monster-ww', 'monster-ww', 'Mon-script', 'monster_ww'):
+                self.assertNotIn(needle, src, f'{name} 仍含明文标识 {needle}')
 
 
 if __name__ == '__main__':

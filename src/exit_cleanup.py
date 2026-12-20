@@ -82,7 +82,7 @@ def install():
         return
     try:
         from Mon.hooks import hooks
-        hooks.register_app_about_to_quit(stop_all_manual_tasks, name='monster_ww.exit_cleanup', order=10)
+        hooks.register_app_about_to_quit(stop_all_manual_tasks, name='appruntime.exit_cleanup', order=10)
         _INSTALLED = True
         logger.info('exit cleanup registered via Mon.hooks')
         return

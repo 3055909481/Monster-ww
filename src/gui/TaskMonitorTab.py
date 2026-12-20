@@ -681,7 +681,7 @@ class TaskMonitorTab(CustomTab):
         # MainWindow assigns this right after constructing the tab; build the
         # controls on first assignment (showEvent alone is too late for _refresh).
         self._executor = value
-        # 执行历史与每日统计共用 %APPDATA%/Monster-ww/configs。executor 在
+        # 执行历史与每日统计共用 %APPDATA%/AppRuntime/configs。executor 在
         # 构造之后才注入，拿到 config_folder 时再切换到持久化存储。
         folder = getattr(value, 'config_folder', None) if value is not None else None
         if folder and folder != self._history_folder:

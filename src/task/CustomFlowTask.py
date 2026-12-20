@@ -1002,7 +1002,7 @@ class CustomFlowTask(WWOneTimeTask, BaseCombatTask):
     def _exit_app_step(self):
         """Close the game and mark the flow to exit cleanly after recording summary/history."""
         self._stop_client()
-        self.log_info(self.tr('Exiting Monster-ww'))
+        self.log_info(self.tr('Exiting application'))
         self.exit_after_task = True
         self._early_exit = True
 

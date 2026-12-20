@@ -114,10 +114,10 @@ class CharFactoryTest(unittest.TestCase):
         builtin_lily_cls = CharFactory.char_dict['char_lily']['cls']
         builtin_mornye_cls = CharFactory.char_dict['char_moning_new']['cls']
         team = normalize_team([builtin_hsin_cls, builtin_lily_cls, builtin_mornye_cls])
-        same_mod = f'monster_ww_team_{get_team_key(team)}_Mornye_100'
+        same_mod = f'appruntime_team_{get_team_key(team)}_Mornye_100'
 
         OldCustomMornye = type('Mornye', (BaseChar,), {'__module__': same_mod})
-        NewCustomMornye = type('Mornye', (BaseChar,), {'__module__': f'monster_ww_team_{get_team_key(team)}_Mornye_200'})
+        NewCustomMornye = type('Mornye', (BaseChar,), {'__module__': f'appruntime_team_{get_team_key(team)}_Mornye_200'})
 
         old_c2 = OldCustomMornye(task, 2, char_name='char_moning_new', confidence=0.95)
         old_c2.is_current_char = True
@@ -144,7 +144,7 @@ class CharFactoryTest(unittest.TestCase):
         builtin_lily_cls = CharFactory.char_dict['char_lily']['cls']
         builtin_mornye_cls = CharFactory.char_dict['char_moning_new']['cls']
         team = normalize_team([builtin_hsin_cls, builtin_lily_cls, builtin_mornye_cls])
-        same_mod = f'monster_ww_team_{get_team_key(team)}_Mornye_100'
+        same_mod = f'appruntime_team_{get_team_key(team)}_Mornye_100'
 
         OldCustomMornye = type('Mornye', (BaseChar,), {'__module__': same_mod})
         old_c2 = OldCustomMornye(task, 2, char_name='char_moning_new', confidence=0.95)

@@ -95,7 +95,7 @@ class LoaderOverrideTest(TempConfigCase):
         # 存档里没有的人用内置代码, 不会回头去拿生效那份
         self.assertIs(type(chars[1]), builtin('Lily')[1])
         self.assertIs(type(chars[2]), builtin('Suoming')[1])
-        self.assertTrue(type(chars[0]).__module__.startswith(f'monster_ww_team_{KEY}_'))
+        self.assertTrue(type(chars[0]).__module__.startswith(f'appruntime_team_{KEY}_'))
         self.assertEqual(self.snapshot(), self.live_bytes)
 
     def test_builtin_override(self):

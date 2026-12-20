@@ -213,9 +213,9 @@ def install():
         return
     try:
         from Mon.hooks import hooks
-        hooks.register_before_start(_on_before_start, name='monster_ww.ak_accel.before_start', order=5)
-        hooks.register_task_prepare(_on_task_prepare, name='monster_ww.ak_accel.prepare', order=10)
-        hooks.register_task_finish(_on_task_finish, name='monster_ww.ak_accel.finish', order=10)
+        hooks.register_before_start(_on_before_start, name='appruntime.ak_accel.before_start', order=5)
+        hooks.register_task_prepare(_on_task_prepare, name='appruntime.ak_accel.prepare', order=10)
+        hooks.register_task_finish(_on_task_finish, name='appruntime.ak_accel.finish', order=10)
         _INSTALLED = True
         logger.info('AK accelerator hooks registered via Mon.hooks')
         return

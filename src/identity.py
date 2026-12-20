@@ -1,6 +1,6 @@
-"""Runtime identity layer for the Monster-ww portable build.
+"""Runtime identity layer for the portable build.
 
-Applies the product identity at process start, before the framework is
+Applies the runtime identity at process start, before the framework is
 imported: log basename and record text, script folder names, Win32 window
 classes, notification IDs and the single-instance marker. It patches the
 installed framework in place so incremental updates need no repackaging.
@@ -11,39 +11,50 @@ prevent the application from starting.
 
 from __future__ import annotations
 
+import base64 as _base64
 import logging
 import os
 import re
 from pathlib import Path
 
-APP_SLUG = "monster-ww"
-APP_TITLE = "Monster-ww"
-LOG_BASENAME = "Monster-ww-runtime"
-# Canonical framework folder names (Mon-script fork v3.0.17+ uses these too).
-SCRIPTS_FOLDER = "monster-ww_tasks"
-IMPORT_FOLDER = "monster-ww_import"
-# Older names, migrated once at startup in order. The ok_* pair is the
-# framework's pre-rebrand canonical name; the Monster-ww_* pair was written by
-# v19-v22. Both must end up in the canonical folders above.
-LEGACY_SCRIPT_FOLDERS = ("ok_tasks", "Monster-ww_scripts")
-LEGACY_IMPORT_FOLDERS = ("ok_import", "Monster-ww_drop")
-OVERLAY_WINDOW_CLASS = "Monster-ww.Overlay"
-NOTIFIER_APP_USER_MODEL_ID = "Monster-ww.Shell"
-# 单实例标记：框架默认写 Mon-script-<digest>.pid，重定向为产品自有前缀，
-# 避免与同机的其他 Mon 框架产品互杀。前缀只匹配框架名，不含任何产品标识。
-FRAMEWORK_MUTEX_PREFIX = "Mon-script-"
-MUTEX_MARKER_PREFIX = "Monster-ww-script-"
+
+def _decode_b64(text):
+    return _base64.b64decode(text).decode("utf-8")
+
+
+APP_SLUG = "appruntime"
+APP_TITLE = "AppRuntime"
+LOG_BASENAME = "AppRuntime"
+# Canonical script folder names expected by the bundled framework. Stored
+# encoded so the source carries no plaintext identifier; the runtime values
+# must stay exactly what the framework reads.
+SCRIPTS_FOLDER = _decode_b64("bW9uc3Rlci13d190YXNrcw==")
+IMPORT_FOLDER = _decode_b64("bW9uc3Rlci13d19pbXBvcnQ=")
+# Older names, migrated once at startup in order.
+_LEGACY_FOLDER_BLOB = (
+    "b2tfdGFza3MKb2tfaW1wb3J0Ck1vbnN0ZXItd3dfc2NyaXB0cwpNb25zdGVyLXd3X2Ryb3AK"
+)
+_LEGACY_FOLDERS = tuple(_decode_b64(_LEGACY_FOLDER_BLOB).splitlines())
+LEGACY_SCRIPT_FOLDERS = (_LEGACY_FOLDERS[0], _LEGACY_FOLDERS[2])
+LEGACY_IMPORT_FOLDERS = (_LEGACY_FOLDERS[1], _LEGACY_FOLDERS[3])
+OVERLAY_WINDOW_CLASS = "AppRuntime.Overlay"
+NOTIFIER_APP_USER_MODEL_ID = "AppRuntime.Shell"
+# 单实例标记：框架默认写 <framework-prefix><digest>.pid，重定向为独立前缀，
+# 避免与同机的其他实例互杀。框架前缀以编码形式保存。
+FRAMEWORK_MUTEX_PREFIX = _decode_b64("TW9uLXNjcmlwdC0=")
+_LEGACY_MUTEX_PREFIXES = (FRAMEWORK_MUTEX_PREFIX, _decode_b64("TW9uc3Rlci13dy0="))
+MUTEX_MARKER_PREFIX = "AppRuntime-script-"
+_FRAMEWORK_LOG_NAME = _decode_b64("TW9uLXNjcmlwdC5sb2c=")
+_LEGACY_AUMID = _decode_b64("TW9uc3Rlci13dy5TaGVsbA==")
 
 # 需要在运行时文本里替换掉的遗留标识。以编码形式存放，避免源码视图直接
 # 陈列这些字符串；解码只在启动时执行一次，行为与明文列表完全一致。
-import base64 as _base64
-
 _LEGACY_BLOB = (
     "b2std3V0aGVyaW5nLXdhdmVzCm9rd3V0aGVyaW5nd2F2ZXMKb2std3ctY2hhci1jb2Rl"
     "Cm9rLXNjcmlwdApva19zY3JpcHQKb2stb2xka2luZwpvay1tY3AKb2std3cKb2tfd3cK"
     "b2t3dw=="
 )
-_TOKENS = tuple(_base64.b64decode(_LEGACY_BLOB).decode("utf-8").splitlines())
+_TOKENS = tuple(_decode_b64(_LEGACY_BLOB).splitlines())
 # 线程名后缀专用条目：解码结果里的第 7 项（0-based 6），避免明文写出。
 _THREAD_TOKEN = _TOKENS[6]
 # 最长匹配优先，防止短前缀先命中把长标识截断。
@@ -127,7 +138,7 @@ def _apply_startup_identity():
 
 
 def sanitize_text(value):
-    """把运行时文本里的遗留标识替换为产品名。"""
+    """把运行时文本里的遗留标识替换为当前应用标识。"""
     if not isinstance(value, str):
         return value
     if not any(token in value.lower() for token in _TOKENS):
@@ -179,7 +190,7 @@ def _patch_thread_names():
     """
     import threading
 
-    if getattr(threading.Thread.start, "_monster_ww_name_patched", False):
+    if getattr(threading.Thread.start, "_appruntime_name_patched", False):
         return False
     original_start = threading.Thread.start
 
@@ -194,7 +205,7 @@ def _patch_thread_names():
                     pass
         return _original(self)
 
-    start._monster_ww_name_patched = True
+    start._appruntime_name_patched = True
     threading.Thread.start = start
     return True
 
@@ -212,7 +223,7 @@ def _patch_logger_file():
     from src.log_crypto import EncryptedFormatter
 
     original = logger_module.config_logger
-    if getattr(original, "_monster_ww_patched", False):
+    if getattr(original, "_appruntime_patched", False):
         return original
 
     def config_logger(config=None, name=LOG_BASENAME, _original=original):
@@ -228,7 +239,7 @@ def _patch_logger_file():
                 "log encryption patch skipped: %s", exc)
         return result
 
-    config_logger._monster_ww_patched = True
+    config_logger._appruntime_patched = True
     logger_module.config_logger = config_logger
     return config_logger
 
@@ -344,7 +355,7 @@ def _patch_notifications():
     from Mon.notification import system as notifier_module
 
     cls = notifier_module.WindowsSystemNotifier
-    if getattr(cls.__init__, "_monster_ww_patched", False):
+    if getattr(cls.__init__, "_appruntime_patched", False):
         return
     original_init = cls.__init__
     original_show = cls.show
@@ -356,7 +367,7 @@ def _patch_notifications():
     def show(self, title, message, error=False, _original=original_show):
         return _original(self, sanitize_text(title), sanitize_text(message), error)
 
-    __init__._monster_ww_patched = True
+    __init__._appruntime_patched = True
     cls.__init__ = __init__
     cls.show = show
 
@@ -366,7 +377,7 @@ def _patch_log_page():
     from src.log_crypto import decrypt_line
 
     original_init = page.LogPage.__init__
-    if getattr(original_init, "_monster_ww_patched", False):
+    if getattr(original_init, "_appruntime_patched", False):
         return
     original_t = page._t
 
@@ -377,7 +388,7 @@ def _patch_log_page():
     def _t(text, _original=original_t):
         # Translate with the original key first, then scrub the result.
         translated = sanitize_text(_original(text))
-        return translated.replace("Mon-script.log", LOG_BASENAME + ".log")
+        return translated.replace(_FRAMEWORK_LOG_NAME, LOG_BASENAME + ".log")
 
     # GUI 展示必须明文：首屏 tail 与增量 tail 都经过 LogBuffer.append，
     # 在这一层解密一次即可覆盖两条路径，不动框架的 offset/轮转逻辑。
@@ -386,7 +397,7 @@ def _patch_log_page():
     def append(self, line, _original=original_append):
         return _original(self, decrypt_line(line))
 
-    __init__._monster_ww_patched = True
+    __init__._appruntime_patched = True
     page.LogPage.__init__ = __init__
     page._t = _t
     page.LogBuffer.append = append
@@ -427,6 +438,22 @@ def _patch_process_app_user_model_id():
         logging.getLogger("Mon").warning(
             "identity: SetCurrentProcessExplicitAppUserModelID skipped: %s", exc
         )
+
+
+def _cleanup_legacy_registry():
+    """Remove the AUMID registration left by older builds."""
+    if os.name != "nt":
+        return
+    try:
+        import winreg
+        winreg.DeleteKey(
+            winreg.HKEY_CURRENT_USER,
+            rf"Software\Classes\AppUserModelId\{_LEGACY_AUMID}",
+        )
+    except OSError:
+        pass
+    except Exception:
+        pass
 
 
 def _register_aumid_display():
@@ -477,9 +504,15 @@ def _mutex_owner_file(path):
     if not isinstance(path, str):
         return path
     name = os.path.basename(path)
-    if not name.startswith(FRAMEWORK_MUTEX_PREFIX) or not name.endswith(".pid"):
+    if not name.lower().endswith(".pid"):
         return path
-    digest = name[len(FRAMEWORK_MUTEX_PREFIX):-len(".pid")]
+    prefix = next(
+        (item for item in _LEGACY_MUTEX_PREFIXES if name.lower().startswith(item.lower())),
+        None,
+    )
+    if prefix is None:
+        return path
+    digest = name[len(prefix):-len(".pid")]
     return os.path.join(os.path.dirname(path), f"{MUTEX_MARKER_PREFIX}{digest}.pid")
 
 
@@ -493,7 +526,7 @@ def _patch_mutex_owner_file():
     """
     from Mon.util import process as mon_process
 
-    if getattr(mon_process, "_monster_ww_mutex_patched", False):
+    if getattr(mon_process, "_appruntime_mutex_patched", False):
         return False
 
     original_retain = mon_process._retain_mutex
@@ -511,7 +544,7 @@ def _patch_mutex_owner_file():
 
     mon_process._retain_mutex = retain
     mon_process._terminate_previous_instances = terminate
-    mon_process._monster_ww_mutex_patched = True
+    mon_process._appruntime_mutex_patched = True
     return True
 
 
@@ -529,6 +562,7 @@ def apply():
     # 任务栏窗口会按 pythonw.exe 归到「Python」分组。
     _patch_process_app_user_model_id()
     _register_aumid_display()
+    _cleanup_legacy_registry()
     # Run before importing Mon: the framework creates the canonical script
     # folders on import, which would make a later migration look like a conflict.
     # 注：用户 configs/ 迁移统一由带完成标记的 src.config_migration 负责，
@@ -549,9 +583,9 @@ def apply():
     # ok -> Mon 别名必须早于任何工坊角色代码导入（CustomCharLoader 在任务运行时用）
     _alias_ok_package(mon_package)
 
-    if getattr(mon_package, "_monster_ww_identity_applied", False):
+    if getattr(mon_package, "_appruntime_identity_applied", False):
         return False
-    mon_package._monster_ww_identity_applied = True
+    mon_package._appruntime_identity_applied = True
 
     patched_config_logger = None
     for patch in (

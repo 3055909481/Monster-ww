@@ -248,7 +248,7 @@ def apply_team_char_classes(task, chars):
     except ValueError:
         return chars
     team_key = get_team_key(team)
-    same_team_prefix = f'monster_ww_team_{team_key}_'
+    same_team_prefix = f'appruntime_team_{team_key}_'
     overrides = getattr(task, 'team_code_overrides', None)
     folder = overrides.get(team_key) if isinstance(overrides, dict) else None
     for index, (char, builtin_cls) in enumerate(zip(chars, builtin_classes)):

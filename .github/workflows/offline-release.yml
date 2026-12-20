@@ -7,13 +7,13 @@
 # from the workflow run's Artifacts section.
 # Runtime identity (app/thread/window names, log name, AUMID, mutex marker)
 # is rebranded by src/identity.py at process start, exactly like the online
-# build, so both packages expose the same Monster-ww identity.
+# build, so both packages expose the same AppRuntime identity.
 #
 # No forced elevation: the exe is asInvoker. Users who need to drive an
 # elevated game window must right-click -> Run as administrator themselves
 # (UIPI otherwise blocks PostMessage with Access is denied).
 
-name: Monster-ww Offline Release
+name: AppRuntime Offline Release
 
 on:
   push:
@@ -157,16 +157,16 @@ jobs:
       - name: Build offline portable app
         env:
           APP_VERSION: ${{ steps.version.outputs.tag }}
-        run: python -m PyInstaller --noconfirm Monster-ww.spec
+        run: python -m PyInstaller --noconfirm AppRuntime.spec
 
       - name: Verify offline exe identity
         shell: pwsh
         run: |
-          $exe = 'dist/Monster-ww/Monster-ww.exe'
+          $exe = 'dist/AppRuntime/AppRuntime.exe'
           if (-not (Test-Path $exe)) { throw "Offline exe missing: $exe" }
           $info = (Get-Item $exe).VersionInfo
-          if ($info.ProductName -ne 'Monster-ww') { throw "Unexpected ProductName: $($info.ProductName)" }
-          if ($info.OriginalFilename -ne 'Monster-ww.exe') { throw "Unexpected OriginalFilename: $($info.OriginalFilename)" }
+          if ($info.ProductName -ne 'AppRuntime') { throw "Unexpected ProductName: $($info.ProductName)" }
+          if ($info.OriginalFilename -ne 'AppRuntime.exe') { throw "Unexpected OriginalFilename: $($info.OriginalFilename)" }
           Write-Host "Offline exe identity OK: $($info.ProductName) / $($info.OriginalFilename) / $($info.ProductVersion)"
 
       - name: Package offline archive
@@ -183,9 +183,9 @@ jobs:
             updater = 'none'
             elevation = 'asInvoker (run as administrator manually if needed)'
           }
-          $metadata | ConvertTo-Json | Set-Content 'dist/Monster-ww/build-info.json' -Encoding utf8
-          $archive = "Monster-ww-win32-Offline-$env:APP_VERSION.zip"
-          python -m zipfile -c $archive dist/Monster-ww
+          $metadata | ConvertTo-Json | Set-Content 'dist/AppRuntime/build-info.json' -Encoding utf8
+          $archive = "AppRuntime-win32-Offline-$env:APP_VERSION.zip"
+          python -m zipfile -c $archive dist/AppRuntime
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $hash = (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash.ToLowerInvariant()
           "$hash  $archive" | Set-Content "$archive.sha256" -Encoding ascii
@@ -198,10 +198,10 @@ jobs:
       - name: Upload offline archive artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Monster-ww-offline-${{ steps.version.outputs.number }}
+          name: AppRuntime-offline-${{ steps.version.outputs.number }}
           path: |
-            Monster-ww-win32-Offline-*.zip
-            Monster-ww-win32-Offline-*.sha256
+            AppRuntime-win32-Offline-*.zip
+            AppRuntime-win32-Offline-*.sha256
           if-no-files-found: error
           retention-days: 30
 
@@ -218,7 +218,7 @@ jobs:
         # resort create the Release ourselves so the race can never leave us
         # waiting forever. Manual dry-runs skip this step entirely.
         # Release publishing is disabled: builds are delivered through the
-        # Actions artifact only (Monster-ww-offline-<version>). This step is
+        # Actions artifact only (AppRuntime-offline-<version>). This step is
         # kept for reference but never runs.
         if: ${{ false }}
         shell: pwsh
@@ -231,7 +231,7 @@ jobs:
           # $TAG is an undefined PowerShell variable ($null) and silently
           # breaks every gh/API call (missing arguments).
           $tag = $env:TAG
-          $asset = Join-Path (Get-Location) "Monster-ww-win32-Offline-$tag.zip"
+          $asset = Join-Path (Get-Location) "AppRuntime-win32-Offline-$tag.zip"
           if (-not (Test-Path -LiteralPath $asset)) { throw "Offline archive missing: $asset" }
           Write-Host "Attaching $asset to release $tag"
 
@@ -239,7 +239,7 @@ jobs:
           $headers = @{
             Authorization = "Bearer $env:GH_TOKEN"
             Accept        = "application/vnd.github+json"
-            "User-Agent"  = "Monster-ww-offline-release"
+            "User-Agent"  = "AppRuntime-offline-release"
           }
 
           # Poll by HTTP status code, never by $LASTEXITCODE through a pipe.
@@ -264,7 +264,7 @@ jobs:
             # we only call it after the API confirmed 404 for the whole window.
             Write-Host "Release $tag never appeared; creating it from this job."
             gh release create $tag $asset --repo "$env:GITHUB_REPOSITORY" `
-              --title "Monster-ww $tag (offline)" --notes "Offline (no-launcher) portable build."
+              --title "AppRuntime $tag (offline)" --notes "Offline (no-launcher) portable build."
             if ($LASTEXITCODE -eq 0) {
               Write-Host "Created release $tag with the offline asset."
               exit 0
