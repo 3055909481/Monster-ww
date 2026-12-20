@@ -12,25 +12,31 @@ Patches:
   * BitBlt capture: create/release the window DC and bitmaps per frame instead
     of holding a game window DC for the whole session;
   * capture method guard: never select the WGC/WGC_HDR session backends;
-  * schedule root: keep the Windows Task Scheduler folder fixed at
-    ``\\Monster-ww`` even though the startup-level ``gui_title`` is randomized.
+  * schedule root: keep the Windows Task Scheduler folder fixed at the
+    neutral ``\\AppRuntime`` even though the startup-level ``gui_title`` is
+    randomized, and migrate tasks from the legacy ``\\Monster-ww`` folder on
+    first launch.
 """
 
 from __future__ import annotations
 
+import json
 import logging
+import os
 import sys
 import time
+from pathlib import Path
 
 logger = logging.getLogger("Mon")
 
 WGC_METHOD_NAMES = ("WGC", "WGC_HDR")
-# Windows Task Scheduler folder name. Like %APPDATA%/Monster-ww and the config
-# folder, this must stay stable across builds and launches so existing scheduled
-# tasks remain visible; it is intentionally decoupled from the randomized
-# startup-level gui_title / window title.
-SCHEDULE_ROOT_NAME = "Monster-ww"
+# Windows Task Scheduler folder name. Deliberately neutral (not the product
+# name) and stable across builds/launches so existing scheduled tasks remain
+# visible; it is decoupled from the randomized startup-level gui_title.
+SCHEDULE_ROOT_NAME = "AppRuntime"
 SCHEDULE_ROOT_PATH = "\\" + SCHEDULE_ROOT_NAME
+LEGACY_SCHEDULE_ROOT_PATH = "\\Monster-ww"
+SCHEDULE_SYNC_MARKER = ".schedule_root_synced"
 PROCESS_CACHE_TTL = 300.0
 PROCESS_CACHE_NEGATIVE_TTL = 5.0
 PROCESS_CACHE_MAX = 512
@@ -266,7 +272,7 @@ def _patch_wgc_guard():
 
 
 def _patch_schedule_root():
-    """Pin the Windows Task Scheduler root folder to ``\\Monster-ww``.
+    """Pin the Windows Task Scheduler root folder to ``\\AppRuntime``.
 
     ``WindowsScheduleManager.__init__`` derives ``SCHEDULE_ROOT_PATH`` from
     ``config["gui_title"]``. Since identity.py replaces ``gui_title`` with the
@@ -320,6 +326,180 @@ def apply_schedule_index_root_patch():
     schedule_index_sync._schedule_root_path = fixed_schedule_root_path
     logger.info("hardening: schedule_index_sync root pinned to %s", SCHEDULE_ROOT_PATH)
     return True
+
+
+def _resolve_config_folder():
+    """Resolve the active config folder even before ``Mon.og`` is initialized."""
+    try:
+        from Mon import og
+
+        cfg = getattr(og, "config", None) or {}
+        folder = cfg.get("config_folder") if hasattr(cfg, "get") else None
+        if folder:
+            return str(folder)
+    except Exception:
+        pass
+    try:
+        import config as project_config
+
+        folder = getattr(project_config, "CONFIG_FOLDER", None)
+        if folder:
+            return str(folder)
+        cfg = getattr(project_config, "config", None) or {}
+        folder = cfg.get("config_folder") if hasattr(cfg, "get") else None
+        if folder:
+            return str(folder)
+    except Exception:
+        pass
+    return "configs"
+
+
+def _write_sync_marker(marker):
+    try:
+        marker.parent.mkdir(parents=True, exist_ok=True)
+        marker.write_text("synced\n", encoding="utf-8")
+    except OSError as exc:
+        logger.warning("hardening: write schedule sync marker failed: %s", exc)
+
+
+def _update_schedule_cache_paths(folder, old_root, new_root):
+    """Rewrite cached task paths from the legacy root to the new root."""
+    path = Path(folder) / "schedule_tasks_cache.json"
+    if not path.is_file():
+        return 0
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        logger.warning("hardening: read schedule cache failed: %s", exc)
+        return 0
+    if not isinstance(data, dict):
+        return 0
+    old_prefix = old_root.rstrip("\\") + "\\"
+    new_prefix = new_root.rstrip("\\") + "\\"
+    changed = 0
+
+    def rewrite(value):
+        if isinstance(value, str) and value.lower().startswith(old_prefix.lower()):
+            return new_prefix + value[len(old_prefix):]
+        return value
+
+    for key in list(data.keys()):
+        item = data.get(key)
+        if not isinstance(item, dict):
+            continue
+        old_path = item.get("path")
+        new_path = rewrite(old_path)
+        if new_path != old_path:
+            item["path"] = new_path
+            changed += 1
+        new_key = rewrite(key) if isinstance(key, str) else key
+        if new_key != key:
+            data[new_key] = data.pop(key)
+            changed += 1
+    if changed:
+        try:
+            tmp = path.with_name(path.name + ".tmp")
+            tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+            os.replace(tmp, path)
+        except OSError as exc:
+            logger.warning("hardening: write schedule cache failed: %s", exc)
+    return changed
+
+
+def sync_legacy_schedule_tasks(config_folder=None, service=None):
+    """Migrate tasks from ``\\Monster-ww`` to ``\\AppRuntime`` once.
+
+    Copies each legacy task definition into the neutral folder, then removes
+    the legacy task so it cannot fire a second time. Tasks that already exist
+    in the new folder are left untouched. The local schedule cache paths are
+    rewritten so the UI shows the migrated tasks immediately. A marker file in
+    the config folder keeps this a one-time operation.
+    """
+    com_initialized = False
+    try:
+        folder = Path(config_folder or _resolve_config_folder())
+        marker = folder / SCHEDULE_SYNC_MARKER
+        if marker.exists():
+            return 0
+        if service is None:
+            import pythoncom
+            import win32com.client
+
+            pythoncom.CoInitialize()
+            com_initialized = True
+            service = win32com.client.Dispatch("Schedule.Service")
+            service.Connect()
+        try:
+            try:
+                old_folder = service.GetFolder(LEGACY_SCHEDULE_ROOT_PATH)
+            except Exception:
+                # No legacy folder: nothing to migrate, never retry on every start.
+                _write_sync_marker(marker)
+                return 0
+            root_folder = service.GetFolder("\\")
+            try:
+                new_folder = service.GetFolder(SCHEDULE_ROOT_PATH)
+            except Exception:
+                root_folder.CreateFolder(SCHEDULE_ROOT_PATH)
+                new_folder = service.GetFolder(SCHEDULE_ROOT_PATH)
+
+            tasks = old_folder.GetTasks(0)
+            migrated = 0
+            failed = 0
+            for index in range(1, tasks.Count + 1):
+                task = tasks.Item(index)
+                name = str(task.Name)
+                exists = False
+                try:
+                    new_folder.GetTask(name)
+                    exists = True
+                except Exception:
+                    exists = False
+                if not exists:
+                    try:
+                        xml = task.Definition.XmlText
+                        new_task = service.NewTask(0)
+                        new_task.XmlText = xml
+                        new_folder.RegisterTaskDefinition(name, new_task, 6, None, None, 3)
+                        exists = True
+                        migrated += 1
+                    except Exception as exc:
+                        failed += 1
+                        logger.warning(
+                            "hardening: migrate schedule task %s failed: %s", name, exc
+                        )
+                if exists:
+                    try:
+                        old_folder.DeleteTask(name, 0)
+                    except Exception:
+                        try:
+                            old_folder.GetTask(name).Enabled = False
+                        except Exception:
+                            pass
+            try:
+                if old_folder.GetTasks(0).Count == 0:
+                    root_folder.DeleteFolder(LEGACY_SCHEDULE_ROOT_PATH, 0)
+            except Exception:
+                pass
+            changed = _update_schedule_cache_paths(
+                folder, LEGACY_SCHEDULE_ROOT_PATH, SCHEDULE_ROOT_PATH
+            )
+            if failed == 0:
+                _write_sync_marker(marker)
+            logger.info(
+                "hardening: legacy schedule sync migrated=%s failed=%s cache=%s",
+                migrated, failed, changed,
+            )
+            return migrated
+        finally:
+            if com_initialized:
+                try:
+                    pythoncom.CoUninitialize()
+                except Exception:
+                    pass
+    except Exception as exc:
+        logger.warning("hardening: legacy schedule sync skipped: %s", exc)
+        return 0
 
 
 def apply():

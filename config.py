@@ -22,16 +22,24 @@ pyappify.get_version_list = None
 version = "dev"
 
 
+# Neutral app data folder name. Kept stable across builds/launches (not tied to
+# the product name or the randomized runtime identity) so user data survives
+# full package replacement. Existing data under %APPDATA%/Monster-ww/configs is
+# copied over once by src.config_migration.
+APPDATA_APP_DIR = "AppRuntime"
+
+
 def _appdata_config_folder():
-    """User data lives under %APPDATA%/Monster-ww so full package replacement
-    never touches accounts, schedules or run history. Falls back to the legacy
-    in-app "configs" folder on non-Windows or when APPDATA is unavailable."""
+    """User data lives under %APPDATA%/AppRuntime/configs so full package
+    replacement never touches accounts, schedules or run history. Falls back to
+    the legacy in-app "configs" folder on non-Windows or when APPDATA is
+    unavailable."""
     try:
         base = os.environ.get("APPDATA")
         if not base:
             import tempfile
-            base = os.path.join(tempfile.gettempdir(), "Monster-ww-data")
-        path = os.path.join(base, "Monster-ww", "configs")
+            base = tempfile.gettempdir()
+        path = os.path.join(base, APPDATA_APP_DIR, "configs")
         os.makedirs(path, exist_ok=True)
         return path
     except (OSError, TypeError):

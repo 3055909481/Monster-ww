@@ -234,7 +234,7 @@ def _patch_logger_file():
 
 
 def _migrate_user_config_to_appdata():
-    """Copy legacy in-app configs/ into %APPDATA%/Monster-ww/configs on first run.
+    """Copy legacy in-app configs/ into %APPDATA%/AppRuntime/configs on first run.
 
     The full-update portable build ships no configs/ and config.py now points
     at the APPDATA copy, so existing users' accounts/schedules/history would
@@ -245,7 +245,7 @@ def _migrate_user_config_to_appdata():
         base = os.environ.get("APPDATA")
         if not base:
             return
-        dest = Path(base) / "Monster-ww" / "configs"
+        dest = Path(base) / "AppRuntime" / "configs"
         source = Path.cwd() / "configs"
         if not source.is_dir():
             return

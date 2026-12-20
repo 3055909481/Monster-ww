@@ -371,7 +371,7 @@ def install():
         return
     _INSTALLED = True
     # 每个补丁独立兜底：一个 UI 补丁失败不能连带禁用 COM 容错/删除回退。
-    for patch in (_patch_schedule_root_path,
+    for patch in (_patch_schedule_root_path, _sync_legacy_schedule_tasks,
                   _patch_create_dialog, _patch_modify_dialog, _patch_task_created,
                   _patch_task_modified, _patch_create_task,
                   _patch_serialized_task_name, _patch_description,
@@ -389,6 +389,15 @@ def _patch_schedule_root_path():
         apply_schedule_index_root_patch()
     except Exception:
         logger.debug('schedule root patch skipped', exc_info=True)
+
+
+def _sync_legacy_schedule_tasks():
+    """把旧 \\Monster-ww 文件夹下的计划任务迁移到新的中性文件夹。"""
+    try:
+        from src.runtime_hardening import sync_legacy_schedule_tasks
+        sync_legacy_schedule_tasks()
+    except Exception:
+        logger.debug('legacy schedule sync skipped', exc_info=True)
 
 
 def _patch_create_dialog():

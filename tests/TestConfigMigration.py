@@ -1,6 +1,6 @@
-"""配置统一到 %APPDATA% 的一次性迁移：结构核对 + 旧配置清理 + 用户数据保护。
+"""配置统一到 %APPDATA%/AppRuntime/configs 的一次性迁移：结构核对 + 旧配置清理 + 用户数据保护。
 
-所有测试只用临时目录，绝不触碰真实 %APPDATA%/Monster-ww/configs。
+所有测试只用临时目录，绝不触碰真实 %APPDATA% 目录。
 """
 
 import json
@@ -9,8 +9,9 @@ import unittest
 from pathlib import Path
 
 from src.config_migration import (
-    MARKER, PROTECTED_CONFIGS, active_task_names,
-    migrate_legacy_configs, prune_obsolete_task_configs,
+    LEGACY_APPDATA_MARKER, MARKER, PROTECTED_CONFIGS, active_task_names,
+    migrate_legacy_appdata_configs, migrate_legacy_configs,
+    prune_obsolete_task_configs,
 )
 
 
@@ -122,3 +123,54 @@ class TestPruneObsoleteConfigs(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class TestLegacyAppdataSync(unittest.TestCase):
+    """旧 %APPDATA%/Monster-ww/configs 的配置一次性同步到新目录。"""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+        self.legacy = self.root / 'Monster-ww' / 'configs'
+        self.target = self.root / 'AppRuntime' / 'configs'
+        (self.legacy / 'accounts').mkdir(parents=True)
+        self.target.mkdir(parents=True)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_copies_missing_files_recursively(self):
+        write_json(self.legacy / 'global.json', {'a': 1})
+        write_json(self.legacy / 'accounts' / 'main.json', {'account': 'x'})
+        (self.legacy / MARKER).write_text('migrated\n', encoding='utf-8')
+        count = migrate_legacy_appdata_configs(self.target, source_dir=self.legacy)
+        self.assertEqual(2, count)
+        self.assertEqual({'a': 1}, read_json(self.target / 'global.json'))
+        self.assertEqual({'account': 'x'}, read_json(self.target / 'accounts' / 'main.json'))
+        # 旧迁移标记不复制，避免新目录误判为已完成旧版程序目录迁移
+        self.assertFalse((self.target / MARKER).exists())
+        self.assertTrue((self.target / LEGACY_APPDATA_MARKER).exists())
+
+    def test_existing_target_config_never_overwritten(self):
+        write_json(self.legacy / 'global.json', {'old': True})
+        write_json(self.target / 'global.json', {'new': True})
+        count = migrate_legacy_appdata_configs(self.target, source_dir=self.legacy)
+        self.assertEqual(0, count)
+        self.assertEqual({'new': True}, read_json(self.target / 'global.json'))
+
+    def test_marker_prevents_second_sync(self):
+        write_json(self.legacy / 'global.json', {'a': 1})
+        migrate_legacy_appdata_configs(self.target, source_dir=self.legacy)
+        write_json(self.legacy / 'later.json', {'b': 2})
+        self.assertEqual(0, migrate_legacy_appdata_configs(self.target, source_dir=self.legacy))
+        self.assertFalse((self.target / 'later.json').exists())
+
+    def test_missing_legacy_dir_is_noop(self):
+        self.assertEqual(
+            0, migrate_legacy_appdata_configs(self.target, source_dir=self.root / 'missing')
+        )
+
+    def test_config_folder_uses_neutral_appdata_dir(self):
+        source = (Path(__file__).resolve().parents[1] / 'config.py').read_text(encoding='utf-8')
+        self.assertIn('APPDATA_APP_DIR = "AppRuntime"', source)
+        self.assertIn('os.path.join(base, APPDATA_APP_DIR, "configs")', source)

@@ -196,7 +196,7 @@ class TestConfigMigration(unittest.TestCase):
             with mock_patch.dict(os.environ, {'APPDATA': appdata}), \
                  mock_patch.object(ident.Path, 'cwd', return_value=__import__('pathlib').Path(workdir)):
                 ident._migrate_user_config_to_appdata()
-            dest = os.path.join(appdata, 'Monster-ww', 'configs')
+            dest = os.path.join(appdata, 'AppRuntime', 'configs')
             self.assertTrue(os.path.isfile(os.path.join(dest, 'accounts', 'main.json')))
             self.assertTrue(os.path.isfile(os.path.join(dest, 'global.json')))
 
@@ -208,7 +208,7 @@ class TestConfigMigration(unittest.TestCase):
             os.makedirs(legacy)
             with open(os.path.join(legacy, 'global.json'), 'w') as f:
                 f.write('old')
-            dest = os.path.join(appdata, 'Monster-ww', 'configs')
+            dest = os.path.join(appdata, 'AppRuntime', 'configs')
             os.makedirs(dest)
             with open(os.path.join(dest, 'global.json'), 'w') as f:
                 f.write('new')
@@ -226,7 +226,7 @@ class TestConfigMigration(unittest.TestCase):
             with mock_patch.dict(os.environ, {'APPDATA': appdata}), \
                  mock_patch.object(ident.Path, 'cwd', return_value=__import__('pathlib').Path(workdir)):
                 ident._migrate_user_config_to_appdata()  # 不抛异常即可
-            self.assertFalse(os.path.exists(os.path.join(appdata, 'Monster-ww')))
+            self.assertFalse(os.path.exists(os.path.join(appdata, 'AppRuntime')))
 
 
 class TestThreadNameSanitizing(unittest.TestCase):

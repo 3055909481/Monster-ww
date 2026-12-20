@@ -1,11 +1,13 @@
-"""计划任务根目录固定为 \\Monster-ww，不随启动级随机 gui_title 变化。
+"""计划任务根目录固定为中性 \\AppRuntime，并一次性迁移旧 \\Monster-ww 任务。
 
-配置文件目录（%APPDATA%/Monster-ww/configs）是固定的，计划任务目录也必须
-固定，否则每次启动窗口标题随机后旧计划任务在 UI 里全部消失，用户不得不
-重新配置。
+配置文件目录（%APPDATA%/AppRuntime/configs）与计划任务目录都不使用产品名，
+且跨版本/启动保持固定，否则每次启动窗口标题随机后旧计划任务在 UI 里全部
+消失，用户不得不重新配置。
 """
 
+import json
 import tempfile
+import types
 import unittest
 from pathlib import Path
 
@@ -14,9 +16,78 @@ from Mon.util.windows_schedule import WindowsScheduleManager
 from src import runtime_hardening as rh
 
 
+class _FakeTask:
+    def __init__(self, name, xml="<Task/>", enabled=True):
+        self.Name = name
+        self.Definition = types.SimpleNamespace(XmlText=xml)
+        self.Enabled = enabled
+
+
+class _FakeCollection:
+    def __init__(self, tasks):
+        self._tasks = list(tasks)
+
+    @property
+    def Count(self):
+        return len(self._tasks)
+
+    def Item(self, index):
+        return self._tasks[index - 1]
+
+
+class _FakeFolder:
+    def __init__(self, name, tasks=None):
+        self.name = name
+        self.tasks = {task.Name: task for task in (tasks or [])}
+
+    def GetTasks(self, _flags):
+        return _FakeCollection(list(self.tasks.values()))
+
+    def GetTask(self, name):
+        if name not in self.tasks:
+            raise KeyError(name)
+        return self.tasks[name]
+
+    def DeleteTask(self, name, _flags):
+        self.tasks.pop(name, None)
+
+    def RegisterTaskDefinition(self, name, definition, *_args, **_kwargs):
+        self.tasks[name] = _FakeTask(name, definition.XmlText)
+
+
+class _FakeRoot:
+    def __init__(self, service):
+        self.service = service
+
+    def CreateFolder(self, path):
+        self.service.folders[path] = _FakeFolder(path)
+
+    def DeleteFolder(self, path, _flags):
+        self.service.folders.pop(path, None)
+
+
+class _FakeService:
+    def __init__(self, folders):
+        self.folders = folders
+
+    def Connect(self):
+        pass
+
+    def GetFolder(self, path):
+        if path == "\\":
+            return _FakeRoot(self)
+        if path not in self.folders:
+            raise KeyError(path)
+        return self.folders[path]
+
+    def NewTask(self, _flags):
+        return types.SimpleNamespace(XmlText="")
+
+
 class TestScheduleRootFixed(unittest.TestCase):
     def test_schedule_root_constant(self):
-        self.assertEqual(rh.SCHEDULE_ROOT_PATH, "\\Monster-ww")
+        self.assertEqual(rh.SCHEDULE_ROOT_PATH, "\\AppRuntime")
+        self.assertEqual(rh.LEGACY_SCHEDULE_ROOT_PATH, "\\Monster-ww")
 
     def test_manager_root_ignores_random_gui_title(self):
         rh._patch_schedule_root()
@@ -24,7 +95,7 @@ class TestScheduleRootFixed(unittest.TestCase):
             mgr = WindowsScheduleManager(
                 config={"gui_title": "Random-Title-Ab3x", "config_folder": td}
             )
-            self.assertEqual(mgr.SCHEDULE_ROOT_PATH, "\\Monster-ww")
+            self.assertEqual(mgr.SCHEDULE_ROOT_PATH, "\\AppRuntime")
 
     def test_index_sync_root_ignores_random_gui_title(self):
         rh.apply_schedule_index_root_patch()
@@ -39,7 +110,7 @@ class TestScheduleRootFixed(unittest.TestCase):
 
         Mon.og = _FakeOg()
         try:
-            self.assertEqual(schedule_index_sync._schedule_root_path(), "\\Monster-ww")
+            self.assertEqual(schedule_index_sync._schedule_root_path(), "\\AppRuntime")
         finally:
             if had_og:
                 Mon.og = old_og
@@ -52,6 +123,8 @@ class TestScheduleRootFixed(unittest.TestCase):
         ).read_text(encoding="utf-8")
         self.assertIn("_patch_schedule_root_path", source)
         self.assertIn("apply_schedule_index_root_patch", source)
+        self.assertIn("_sync_legacy_schedule_tasks", source)
+        self.assertIn("sync_legacy_schedule_tasks", source)
 
     def test_window_title_identity_still_dynamic(self):
         source = (
@@ -59,6 +132,49 @@ class TestScheduleRootFixed(unittest.TestCase):
         ).read_text(encoding="utf-8")
         self.assertIn('cfg["gui_title"] = WINDOW_TITLE', source)
         self.assertIn("OVERLAY_WINDOW_CLASS = f\"{title}.Overlay.", source)
+
+
+class TestLegacyScheduleSync(unittest.TestCase):
+    def test_migrates_legacy_tasks_and_rewrites_cache(self):
+        old = _FakeFolder("\\Monster-ww", [
+            _FakeTask("T0001", "<Task>one</Task>"),
+            _FakeTask("T0002", "<Task>old-two</Task>"),
+        ])
+        new = _FakeFolder("\\AppRuntime", [
+            _FakeTask("T0002", "<Task>new-two</Task>"),
+        ])
+        service = _FakeService({"\\Monster-ww": old, "\\AppRuntime": new})
+        with tempfile.TemporaryDirectory() as td:
+            cache = Path(td) / "schedule_tasks_cache.json"
+            cache.write_text(json.dumps({
+                "\\Monster-ww\\T0001": {"name": "每日任务", "path": "\\Monster-ww\\T0001"},
+                "\\Monster-ww\\T0002": {"name": "旧任务", "path": "\\Monster-ww\\T0002"},
+            }, ensure_ascii=False), encoding="utf-8")
+
+            migrated = rh.sync_legacy_schedule_tasks(config_folder=td, service=service)
+
+            self.assertEqual(1, migrated)
+            self.assertIn("T0001", new.tasks)
+            self.assertEqual("<Task>one</Task>", new.tasks["T0001"].Definition.XmlText)
+            # Existing new-folder task is never overwritten.
+            self.assertEqual("<Task>new-two</Task>", new.tasks["T0002"].Definition.XmlText)
+            self.assertEqual(0, old.GetTasks(0).Count)
+            self.assertNotIn("\\Monster-ww", service.folders)
+
+            data = json.loads(cache.read_text(encoding="utf-8"))
+            self.assertIn("\\AppRuntime\\T0001", data)
+            self.assertEqual("\\AppRuntime\\T0001", data["\\AppRuntime\\T0001"]["path"])
+            self.assertIn("\\AppRuntime\\T0002", data)
+            self.assertTrue((Path(td) / rh.SCHEDULE_SYNC_MARKER).exists())
+
+            # Marker prevents a second migration pass.
+            self.assertEqual(0, rh.sync_legacy_schedule_tasks(config_folder=td, service=service))
+
+    def test_no_legacy_folder_marks_done(self):
+        service = _FakeService({"\\AppRuntime": _FakeFolder("\\AppRuntime")})
+        with tempfile.TemporaryDirectory() as td:
+            self.assertEqual(0, rh.sync_legacy_schedule_tasks(config_folder=td, service=service))
+            self.assertTrue((Path(td) / rh.SCHEDULE_SYNC_MARKER).exists())
 
 
 if __name__ == "__main__":
