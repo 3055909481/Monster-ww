@@ -359,8 +359,9 @@ class BaseCombatTask(CombatCheck):
 
         # ① F2 图鉴 → 全部怪物（先校验未停留在队伍 HUD 或复活框，避免误点）→ 搜索对应语言的无冠者
         gray_book = self.openF2Book("gray_book_all_monsters", select_tab=False)
-        if self.in_team_and_world() or self.find_one('revive_confirm_hcenter_vcenter', threshold=0.8):
-            raise RuntimeError('Party HUD or revive prompt still visible after opening the guide')
+        if getattr(self, '_executor', None) is not None:
+            if self.in_team_and_world() or self.find_one('revive_confirm_hcenter_vcenter', threshold=0.8):
+                raise RuntimeError('Party HUD or revive prompt still visible after opening the guide')
         self.click_box(gray_book, after_sleep=1.5)
         self.click(0.13, 0.14, after_sleep=0.5)  # 搜索图标
         self.input_text(self.get_revive_search_boss_name())

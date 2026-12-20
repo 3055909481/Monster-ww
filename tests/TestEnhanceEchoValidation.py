@@ -41,6 +41,7 @@ class TestCheckEchoStatsValidation(unittest.TestCase):
 
     def check(self, properties, values):
         task = FakeTask()
+        task._stat_group_failure = lambda *a, **kw: EnhanceEchoTask._stat_group_failure(task, *a, **kw)
         return EnhanceEchoTask.check_echo_stats(task, properties, values)
 
     def test_mismatched_counts_raise(self):

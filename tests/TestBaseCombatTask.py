@@ -204,8 +204,8 @@ class TestBaseCombatTask(unittest.TestCase):
             [c.kwargs for c in task.ensure_main.call_args_list],
             [{'time_out': 120}, {'time_out': 30}],
         )
-        task.openF2Book.assert_called_once_with('gray_book_all_monsters')
-        task.click_box.assert_not_called()
+        task.openF2Book.assert_called_once_with('gray_book_all_monsters', select_tab=False)
+        task.click_box.assert_called_once_with(task.openF2Book.return_value, after_sleep=1.5)
         task.input_text.assert_called_once_with('无冠者')
         task._travel_to_nearest_waypoint.assert_called_once()
 

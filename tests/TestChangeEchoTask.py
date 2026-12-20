@@ -35,13 +35,14 @@ def make_task(current='暴击伤害', target='暴击'):
 
 class TestChangeEchoTask(unittest.TestCase):
     def test_crit_target_does_not_match_crit_damage(self):
-        # 目标「暴击」不应误判为与当前「暴击伤害」相同，应选择列表里的「暴 击」
+        # 目标「暴击」不应误判为与当前「暴击伤害」相同，应走重构流程
         task, _, choices = make_task()
+        task.config_type = {'目标属性': {'options': ['暴击', '暴击伤害', '攻击', '生命', '防御']}}
+        task._check_current_stat = lambda target: ChangeEchoTask._check_current_stat(task, target)
+        task._reconstruct = Mock()
         with patch('src.task.ChangeEchoTask.os.startfile'):
             ChangeEchoTask.run(task)
-        selections = [entry.args[0] for entry in task.click.call_args_list
-                      if entry.args and isinstance(entry.args[0], list)]
-        self.assertEqual(selections, [[choices[1]]])
+        task._reconstruct.assert_called_once_with('暴击')
         task.esc.assert_called_once_with()
 
     def test_equal_stat_with_ui_prefix_and_spaces_stops_before_reconstruction(self):

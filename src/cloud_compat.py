@@ -1,4 +1,4 @@
-﻿"""Browser capture settings and per-task limits for cloud input."""
+"""Browser capture settings and per-task limits for cloud input."""
 
 from time import monotonic
 

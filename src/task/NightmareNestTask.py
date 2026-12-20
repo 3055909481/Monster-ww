@@ -294,6 +294,8 @@ class NightmareNestTask(WWOneTimeTask, BaseCombatTask):
                         continue
                     # A missed fight can return to the book with the same 0/N row
                     # still eligible and fresh combat/pickup retries.
+                    if not hasattr(self, '_nest_visits'):
+                        self._nest_visits = {}
                     visits = self._nest_visits.get(cache_key, 0)
                     if visits >= self.max_zero_progress_visits:
                         self._skip_stalled_nest(NestTarget(count_box, cache_key))
