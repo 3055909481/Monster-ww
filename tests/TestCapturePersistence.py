@@ -1,13 +1,6 @@
 """Tests that DeviceManager remembers the user's selected Windows capture method."""
 
-import sys
 import unittest
-from pathlib import Path
-from unittest.mock import patch
-
-_MON_SCRIPT = Path(__file__).resolve().parents[2] / 'Mon-script'
-if str(_MON_SCRIPT) not in sys.path:
-    sys.path.insert(0, str(_MON_SCRIPT))
 
 from Mon.device.DeviceManager import DeviceManager
 

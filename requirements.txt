@@ -96,7 +96,7 @@ psutil==7.2.2
     # via
     #   Mon-script
     #   pycaw
-pyappify[standalone]==1.0.20
+pyappify[standalone]==1.0.30
     # via
     #   Mon-script
     #   Monster-ww (pyproject.toml)
