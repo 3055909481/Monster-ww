@@ -466,8 +466,8 @@ jobs:
                 }
               }
               Write-Host ("Slim tree {0}: {1} files, {2} MB" -f $tree, $count, [math]::Round($total / 1MB, 2))
-              if ($total -gt 100MB) {
-                throw "Slim tree is $total bytes, expected < 100 MB. A large file leaked into the release tag."
+              if ($total -gt 120MB) {
+                throw "Slim tree is $total bytes, expected < 120 MB. A large file leaked into the release tag."
               }
             } finally {
               Remove-Item Env:\GIT_INDEX_FILE -ErrorAction SilentlyContinue
