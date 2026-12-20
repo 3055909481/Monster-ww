@@ -281,17 +281,46 @@ def _patch_wgc_guard():
     return True
 
 
+_LEGACY_NAME_TAG = "[" + _decode_b64("b2stb3JpZ2luYWwtbmFtZQ==") + "]"
+_NEUTRAL_NAME_TAG = "[appruntime-original-name]"
+
+
 def _neutralize_task_xml_author(xml):
     """Replace the task XML ``<Author>`` value with a neutral label."""
     text = str(xml or "")
     if not text:
         return xml
-    return re.sub(
+    text = re.sub(
         r"<Author>[^<]*</Author>",
         f"<Author>{NEUTRAL_TASK_AUTHOR}</Author>",
         text,
         count=1,
     )
+    return text.replace(_LEGACY_NAME_TAG, _NEUTRAL_NAME_TAG)
+
+
+def _rewrite_task_xml_paths(xml):
+    """Point a migrated task at the current interpreter and working directory."""
+    text = str(xml or "")
+    if not text:
+        return xml
+    from xml.sax.saxutils import escape as _xml_escape
+
+    python_exe = _xml_escape(str(Path(sys.executable).resolve()))
+    working = _xml_escape(os.getcwd())
+    text = re.sub(
+        r"<Command>[^<]*</Command>",
+        lambda _match: f"<Command>{python_exe}</Command>",
+        text,
+        count=1,
+    )
+    text = re.sub(
+        r"<WorkingDirectory>[^<]*</WorkingDirectory>",
+        lambda _match: f"<WorkingDirectory>{working}</WorkingDirectory>",
+        text,
+        count=1,
+    )
+    return text
 
 
 def _patch_schedule_author():
@@ -546,7 +575,9 @@ def sync_legacy_schedule_tasks(config_folder=None, service=None):
                     exists = False
                 if not exists:
                     try:
-                        xml = _neutralize_task_xml_author(task.Definition.XmlText)
+                        xml = _rewrite_task_xml_paths(
+                            _neutralize_task_xml_author(task.Definition.XmlText)
+                        )
                         new_task = service.NewTask(0)
                         new_task.XmlText = xml
                         new_folder.RegisterTaskDefinition(name, new_task, 6, None, None, 3)

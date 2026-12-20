@@ -191,6 +191,25 @@ class TestLegacyScheduleSync(unittest.TestCase):
             self.assertNotIn("Monster-ww", xml)
             self.assertIn('<Principal id="Author">', xml)
 
+    def test_migrated_task_xml_paths_and_marker_rewritten(self):
+        old_xml = (
+            "<Task><RegistrationInfo><Author>Monster-ww</Author>"
+            "<Description>x\n[ok-original-name]abc</Description></RegistrationInfo>"
+            "<Actions><Exec><Command>C:////Old////python.exe</Command>"
+            "<Arguments>main.py -t 1</Arguments>"
+            "<WorkingDirectory>C:////Old////working</WorkingDirectory></Exec></Actions></Task>"
+        )
+        old = _FakeFolder("\\Monster-ww", [_FakeTask("T0001", old_xml)])
+        service = _FakeService({"\\Monster-ww": old, "\\AppRuntime": _FakeFolder("\\AppRuntime")})
+        with tempfile.TemporaryDirectory() as td:
+            self.assertEqual(1, rh.sync_legacy_schedule_tasks(config_folder=td, service=service))
+            xml = service.folders["\\AppRuntime"].tasks["T0001"].Definition.XmlText
+        import sys
+        self.assertIn("<Command>" + str(Path(sys.executable).resolve()) + "</Command>", xml)
+        self.assertIn("<WorkingDirectory>" + os.getcwd() + "</WorkingDirectory>", xml)
+        self.assertIn("[appruntime-original-name]", xml)
+        self.assertNotIn("[ok-original-name]", xml)
+
 
 class TestLegacyLogCleanup(unittest.TestCase):
     def test_removes_legacy_and_old_launcher_logs_only(self):
