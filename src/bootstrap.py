@@ -128,6 +128,12 @@ def bootstrap(*, gui_type: str = "qt"):
     except Exception as exc:
         logger.warning("identity.apply failed: %s", exc)
 
+    try:
+        from src.runtime_hardening import apply as apply_runtime_hardening
+        apply_runtime_hardening()
+    except Exception as exc:
+        logger.warning("runtime_hardening.apply failed: %s", exc)
+
     from config import config
 
     install_pre_ok_extensions(gui_type=gui_type)

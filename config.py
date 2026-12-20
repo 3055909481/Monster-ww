@@ -521,7 +521,10 @@ config = {
         # window messages, which Unreal Engine games usually honour more reliably.
         # Foreground modes require the game window to stay in front and admin rights.
         'interaction': ['PostMessage', 'Pynput', 'PyDirect'],
-        'capture_method': ['WGC', 'WGC_HDR','BitBlt_RenderFull'],  # Windows版本支持的话, 优先使用WGC, 否则使用BitBlt_Full
+        # anti-ban: WGC/WGC_HDR create a system-level GraphicsCapture session on the
+        # game window, which is the only behavior that correlated with the 24h ban in
+        # E2/E3. BitBlt_RenderFull uses PrintWindow(PW_RENDERFULLCONTENT), same path as WWA.
+        'capture_method': ['BitBlt_RenderFull'],  # 仅保留 PrintWindow 捕获, 不再建立 WGC 会话
         'check_hdr': False,
         'force_no_hdr': False,
         'check_auto_hdr': True,

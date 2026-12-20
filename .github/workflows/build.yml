@@ -11,6 +11,11 @@ on:
         description: 'Version tag to release, e.g. v1.0.75'
         required: true
         type: string
+      publish_release:
+        description: 'Also publish a GitHub Release. Default is off: assets stay as Actions artifacts only.'
+        required: false
+        default: false
+        type: boolean
 
 concurrency:
   group: windows-release-${{ github.ref }}
@@ -424,6 +429,7 @@ jobs:
         run: echo "version=${RELEASE_TAG#v}" >> "$GITHUB_OUTPUT"
 
       - name: Create GitHub release
+        if: ${{ inputs.publish_release }}
         uses: softprops/action-gh-release@v2
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -438,7 +444,7 @@ jobs:
           files: pyappify_dist/*
 
       - name: Trigger distribution workflows
-        if: needs.synchronize.outputs.is_release == 'true'
+        if: ${{ inputs.publish_release && needs.synchronize.outputs.is_release == 'true' }}
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

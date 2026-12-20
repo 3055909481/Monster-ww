@@ -1,8 +1,10 @@
 # Offline (no-launcher) release, built on every version tag push.
 #
 # The existing portable-release.yml ships the PyAppify-launcher build on the
-# same tag. This workflow adds a second Release asset: a plain PyInstaller
+# same tag. This workflow adds a second Actions artifact: a plain PyInstaller
 # portable folder with no launcher, no updater and no network on startup.
+# Neither workflow publishes a GitHub Release any more; download the archives
+# from the workflow run's Artifacts section.
 # Runtime identity (app/thread/window names, log name, AUMID, mutex marker)
 # is rebranded by src/identity.py at process start, exactly like the online
 # build, so both packages expose the same Monster-ww identity.
@@ -112,6 +114,14 @@ jobs:
           ACTIONS_RUNTIME_TOKEN: ''
           ACTIONS_ID_TOKEN_REQUEST_TOKEN: ''
 
+      # Per-build runtime identity generated at workflow trigger time (after
+      # tests, before the bundle is assembled). Baked into the offline package
+      # as src/identity_profile.json; the user config folder stays untouched.
+      - name: Generate build identity profile
+        env:
+          VERSION_TAG: ${{ steps.version.outputs.tag }}
+        run: python .github/scripts/generate_identity_profile.py
+
       - name: Strip Python sources from the build tree
         shell: pwsh
         run: |
@@ -120,7 +130,7 @@ jobs:
           # framework classes with nested functions that need real descriptors.
           $keep = @('__init__.py', 'identity.py', 'schedule_patch.py', 'schedule_serials.py',
                     'adaptive_interval.py', 'team_overlay.py', 'click_jitter.py', 'log_crypto.py',
-                    'humanize_patch.py', 'daily_report.py')
+                    'humanize_patch.py', 'daily_report.py', 'runtime_hardening.py')
           Get-ChildItem -Recurse -Filter '*.py' src | Where-Object {
             $_.Name -notin $keep -and (Test-Path ($_.FullName -replace '\.py$', '.cp312-win_amd64.pyd'))
           } | ForEach-Object {
@@ -138,7 +148,8 @@ jobs:
                                   'src/schedule_serials.py', 'src/adaptive_interval.py',
                                   'src/team_overlay.py', 'src/click_jitter.py',
                                   'src/log_crypto.py', 'src/humanize_patch.py',
-                                  'src/daily_report.py')) {
+                                  'src/daily_report.py', 'src/runtime_hardening.py',
+                                  'src/identity_profile.json')) {
             if (-not (Test-Path $required)) { throw "Identity patch source missing: $required" }
           }
           Write-Host 'All runtime identity patches kept as source.'
@@ -206,7 +217,10 @@ jobs:
         # GitHub REST API by HTTP status code (200 = exists), and as a last
         # resort create the Release ourselves so the race can never leave us
         # waiting forever. Manual dry-runs skip this step entirely.
-        if: ${{ github.event_name == 'push' }}
+        # Release publishing is disabled: builds are delivered through the
+        # Actions artifact only (Monster-ww-offline-<version>). This step is
+        # kept for reference but never runs.
+        if: ${{ false }}
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}

@@ -38,7 +38,7 @@ DYNAMIC_IMPORTS = {
 SOURCE_MODULES = ('identity.py', 'schedule_patch.py', 'schedule_serials.py',
                   'adaptive_interval.py', 'team_overlay.py', 'click_jitter.py',
                   'log_crypto.py', 'humanize_patch.py', 'daily_report.py',
-                  '__init__.py')
+                  'runtime_hardening.py', '__init__.py')
 # 需要随包发布并显式校验存在的模块（根目录 __init__.py 除外）
 SHIPPED = tuple(name for name in SOURCE_MODULES if name != '__init__.py')
 
