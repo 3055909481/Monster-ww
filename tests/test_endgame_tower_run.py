@@ -98,7 +98,7 @@ class FloorJobsTest(unittest.TestCase):
             pick(TOWER_MIDDLE, 3, ('Douling', 'Hsin', 'Rover'), order=('Hsin', 'Douling', 'Rover'),
                  rover_form=Elements.ELECTRIC)]))
         self.assertEqual(job_list[0].order, ('Hsin', 'Douling', 'Rover'))
-        self.assertEqual(job_list[0].team_label, '心/卜灵/雷主')
+        self.assertEqual(job_list[0].team_label, '心(电磁)/卜灵/雷主')
 
 
 class SettingsTest(unittest.TestCase):

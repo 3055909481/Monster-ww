@@ -154,19 +154,40 @@ class TestWatcherStateMachine(unittest.TestCase):
             watcher.tick(datetime(2026, 12, 20, 8, 1, 0))
         self.assertEqual(closed, [])
 
-    def test_stop_during_window_skips_restore(self):
+    def test_stop_during_window_skips_restore_and_releases_suppress(self):
         watcher = self._watcher()
         restored = []
+        left = []
         with patch.object(hb, 'read_settings', return_value=(True, 5, 5)), \
                 patch.object(hb, 'close_clients', return_value=1), \
                 patch.object(hb, 'restore_client', side_effect=lambda: restored.append(1)), \
                 patch.object(hb, '_stop_running_task'), \
                 patch.object(watcher, '_enter_auto_exit_suppress'), \
-                patch.object(watcher, '_leave_auto_exit_suppress'):
+                patch.object(watcher, '_leave_auto_exit_suppress', side_effect=lambda: left.append(1)):
             watcher.tick(datetime(2026, 12, 20, 7, 59, 0))
             watcher.stop()
             watcher.tick(datetime(2026, 12, 20, 8, 5, 0))
         self.assertEqual(restored, [])
+        self.assertGreaterEqual(len(left), 1)
+
+    def test_restore_exception_still_releases_suppress(self):
+        watcher = self._watcher()
+        left = []
+        with patch.object(hb, 'read_settings', return_value=(True, 5, 5)), \
+                patch.object(hb, 'close_clients', return_value=1), \
+                patch.object(hb, 'restore_client', side_effect=RuntimeError('boom')), \
+                patch.object(hb, '_stop_running_task'), \
+                patch.object(watcher, '_enter_auto_exit_suppress'), \
+                patch.object(watcher, '_leave_auto_exit_suppress', side_effect=lambda: left.append(1)):
+            watcher.tick(datetime(2026, 12, 20, 7, 59, 0))
+            with self.assertRaises(RuntimeError):
+                watcher.tick(datetime(2026, 12, 20, 8, 5, 0))
+        self.assertEqual(left, [1])
+
+    def test_window_before_plus_after_capped_below_full_hour(self):
+        # 30 + 30 would cover the full hour without clamping; capped to 30/29 so minute 29 is outside.
+        self.assertTrue(hb.in_backoff_window(datetime(2026, 12, 20, 8, 28, 59), 30, 30))
+        self.assertFalse(hb.in_backoff_window(datetime(2026, 12, 20, 8, 29, 0), 30, 30))
 
 
 if __name__ == '__main__':

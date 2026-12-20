@@ -24,6 +24,10 @@ import time
 import numpy as np
 
 
+# 队伍 HUD 不在这么多秒以后, 问任务这一局是不是打完了(任务写了 fight_over 才问, 见 macro_mark)
+FIGHT_OVER_AFTER = 2.0
+
+
 # ---- SendInput 左键 (attack_down / release_attack 用; 系统级按下, 游戏才认长按) ----
 _INPUT_MOUSE = 0
 _MOUSEEVENTF_LEFTDOWN = 0x0002
@@ -158,6 +162,12 @@ class MacroKit:
         # (有的格子整段不读屏, 看门狗只在打标记时看一眼, 一眼可能正好撞上大招演出)
         if gone <= max(since, seen) or now - gone > 1.0:
             return
+        # 队伍 HUD 消失且任务认得出结算画面时提前交回, 避免宏在结算页上继续按键误触按钮。
+        over = getattr(self.task, 'fight_over', None)
+        if over is not None and now - max(since, missing) >= FIGHT_OVER_AFTER and over():
+            self.hud_watch_since = None
+            self.task.stop_at_result(f'{self.name}: 队伍 HUD {now - max(since, seen):.1f}s 没出现, '
+                                     f'任务说这一局打完了(结算画面), 交回框架')
         # 宏开始之前就不在的, 从宏开始算
         if now - max(since, missing) < getattr(self, 'HUD_LOST_ABORT', 16.0):
             return

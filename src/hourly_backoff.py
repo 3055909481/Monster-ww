@@ -68,6 +68,8 @@ def in_backoff_window(now, before_minutes, after_minutes):
     after = _clamp_minutes(after_minutes, 0)
     if before <= 0 and after <= 0:
         return False
+    if before + after >= 60:
+        after = max(0, 59 - before)
     minute_in_hour = now.minute + now.second / 60.0 + now.microsecond / 60_000_000.0
     if after > 0 and minute_in_hour < after:
         return True
@@ -208,6 +210,7 @@ class HourlyBackoff:
 
     def stop(self):
         self._stop.set()
+        self._leave_auto_exit_suppress()
 
     def _run(self):
         while not self._stop.wait(POLL_SECONDS):
@@ -262,8 +265,12 @@ class HourlyBackoff:
             self._closed_any = False
             if should_restore and not self._stop.is_set():
                 logger.info('hourly backoff: restoring game client and login')
-                restore_client()
-            self._leave_auto_exit_suppress()
+                try:
+                    restore_client()
+                finally:
+                    self._leave_auto_exit_suppress()
+            else:
+                self._leave_auto_exit_suppress()
         else:
             self._closed_any = False
 

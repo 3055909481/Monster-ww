@@ -158,12 +158,22 @@ def migrate_legacy_appdata_configs(target_dir, source_dir=None):
 
 
 def _remove_legacy_root(legacy_root):
-    """Delete the legacy APPDATA folder once its configs are safely synced."""
+    """Delete legacy APPDATA configs once synced; remove the root only if empty."""
     try:
         if not legacy_root.is_dir():
             return
-        shutil.rmtree(legacy_root)
-        logger.info('removed legacy appdata folder %s', legacy_root)
+        configs_dir = legacy_root / 'configs'
+        if configs_dir.is_dir():
+            shutil.rmtree(configs_dir)
+            logger.info('removed legacy appdata configs folder %s', configs_dir)
+        try:
+            if not any(legacy_root.iterdir()):
+                legacy_root.rmdir()
+                logger.info('removed empty legacy appdata folder %s', legacy_root)
+            else:
+                logger.info('kept legacy appdata folder %s (contains extra files)', legacy_root)
+        except OSError as error:
+            logger.warning('remove legacy appdata folder %s failed: %s', legacy_root, error)
     except OSError as error:
         logger.warning('remove legacy appdata folder %s failed: %s', legacy_root, error)
 

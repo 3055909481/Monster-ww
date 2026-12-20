@@ -28,9 +28,16 @@ def default_settings_path(account=None):
 COPY_CHOICES = (COPY_TO_3, COPY_TO_2, COPY_NONE)
 COPY_FLOORS = (1, 2, 3)  # 复写最多到第 3 层
 MODE_OPTION_KEYS = ('allow_advanced', 'allow_generic')  # 每个玩法单独存的开关
+STYLE_PLAN = '按配队表'
+STYLE_AUTO = '全自动分析'
+STYLES = (STYLE_PLAN, STYLE_AUTO)
+STYLE_LABELS = {STYLE_PLAN: STYLE_PLAN, STYLE_AUTO: '全自动分析(测试)'}
 OPTIONS_DEFAULT = {
     'mode': MODE_TOWER,  # 页面停在哪个玩法的页签
     'mode_options': {},  # {玩法: {'allow_advanced': bool, 'allow_generic': bool}}
+    'mode_style': {},  # {玩法: STYLE_PLAN / STYLE_AUTO}
+    'matrix_stop_score': 0,  # 奇点扩张总分到 N 停(0 = 不限)
+    'matrix_coconut_retries': 2,  # 椰果轴先凹几次再轮椅轴保底
     'allow_advanced': False,  # 老的三个玩法共用值: 玩法没单独存过时照它
     'allow_generic': True,
     'tower_copy': COPY_TO_3,

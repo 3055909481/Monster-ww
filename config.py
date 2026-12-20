@@ -457,6 +457,21 @@ monthly_card_config_option = ConfigOption('Monthly Card Config', {
     'Monthly Card Time': 'Your computer\'s local time when the monthly card will popup, hour in (1-24)'
 })
 
+cloud_config_option = ConfigOption('Cloud Game', {
+    'Enable Cloud Game': True,
+    'Compat Mode': False,
+    'Screen Resolution': '1920x1080',
+}, config_type={
+    'Screen Resolution': {
+        'type': 'drop_down',
+        'options': ['1920x1080', '1600x900', '1280x720'],
+    },
+}, config_description={
+    'Enable Cloud Game': 'Turn off to remove the browser from the device list. Restart to apply.',
+    'Compat Mode': 'Limit cloud ESC presses to 5 per 10 seconds and 3 per 15 seconds while returning to the main screen.',
+    'Screen Resolution': 'Browser viewport size. Restart to apply.',
+})
+
 config = {
     'debug': False,  # Optional, default: False
     'locale': 'zh_CN',
@@ -483,7 +498,7 @@ config = {
     'config_folder': CONFIG_FOLDER,
     'blur_area': blur_area,
     'gui_icon': 'icons/icon.png',
-    'global_configs': [basic_config_option, key_config_option, char_config_option, monthly_card_config_option],
+    'global_configs': [basic_config_option, key_config_option, char_config_option, monthly_card_config_option, cloud_config_option],
     # Team / character-code editor. Upstream unregistered this page (commits
     # 8979325e / aa543c43) but still ships its implementation, tests and i18n,
     # so re-enable it here for this build.
@@ -546,9 +561,9 @@ config = {
         # window messages, which Unreal Engine games usually honour more reliably.
         # Foreground modes require the game window to stay in front and admin rights.
         'interaction': ['PostMessage', 'Pynput', 'PyDirect'],
-        # Keep only BitBlt_RenderFull: it uses PrintWindow(PW_RENDERFULLCONTENT)
-        # and avoids creating a system GraphicsCapture session on the game window.
-        'capture_method': ['BitBlt_RenderFull'],  # 仅保留 PrintWindow 捕获, 不再建立 WGC 会话
+        # Expose all supported Windows capture methods while keeping BitBlt_RenderFull
+        # first as the default; DeviceManager remembers the user's last choice.
+        'capture_method': ['BitBlt_RenderFull', 'WGC', 'WGC_HDR', 'BitBlt', 'DXGI'],
         'check_hdr': False,
         'force_no_hdr': False,
         'check_auto_hdr': True,

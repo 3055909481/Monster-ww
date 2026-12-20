@@ -13,6 +13,10 @@ class Globals:
         self._yolo_lock = threading.Lock()
         self.mini_map_arrow = None
         self.logged_in = False
+        # DeviceManager shares this browser config and reads it when creating capture.
+        if og.config.get('browser'):
+            from src.cloud_compat import apply_browser_settings
+            apply_browser_settings(og.config['browser'])
 
     def on_show_main_window(self, window):
         """Strip upstream project cards from the About page.

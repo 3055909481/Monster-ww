@@ -177,12 +177,11 @@ class TestLegacyAppdataSync(unittest.TestCase):
         self.assertIn('APPDATA_APP_DIR = "AppRuntime"', source)
         self.assertIn('os.path.join(base, APPDATA_APP_DIR, "configs")', source)
 
-    def test_default_appdata_removes_legacy_folder_after_sync(self):
+    def test_default_appdata_removes_legacy_configs_and_empty_root(self):
         with tempfile.TemporaryDirectory() as tmp:
             appdata = Path(tmp)
             legacy = appdata / 'Monster-ww'
             (legacy / 'configs').mkdir(parents=True)
-            (legacy / 'logs').mkdir()
             write_json(legacy / 'configs' / 'global.json', {'a': 1})
             target = appdata / 'AppRuntime' / 'configs'
             with mock.patch.dict(os.environ, {'APPDATA': str(appdata)}):
@@ -190,3 +189,18 @@ class TestLegacyAppdataSync(unittest.TestCase):
             self.assertEqual(1, count)
             self.assertEqual({'a': 1}, read_json(target / 'global.json'))
             self.assertFalse(legacy.exists())
+
+    def test_default_appdata_keeps_non_empty_legacy_root(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            appdata = Path(tmp)
+            legacy = appdata / 'Monster-ww'
+            (legacy / 'configs').mkdir(parents=True)
+            (legacy / 'logs').mkdir()
+            (legacy / 'logs' / 'keep.log').write_text('keep', encoding='utf-8')
+            write_json(legacy / 'configs' / 'global.json', {'a': 1})
+            target = appdata / 'AppRuntime' / 'configs'
+            with mock.patch.dict(os.environ, {'APPDATA': str(appdata)}):
+                count = migrate_legacy_appdata_configs(str(target))
+            self.assertEqual(1, count)
+            self.assertFalse((legacy / 'configs').exists())
+            self.assertTrue((legacy / 'logs' / 'keep.log').is_file())

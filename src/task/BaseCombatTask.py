@@ -357,8 +357,11 @@ class BaseCombatTask(CombatCheck):
             logger.warning(f'revive_at_tower_and_heal: map heal failed ({err}), falling back to F2 detect')
             self.ensure_main(time_out=30)
 
-        # ① F2 图鉴 → 全部怪物（openF2Book 内部已点击页签）→ 搜索对应语言的无冠者
-        self.openF2Book("gray_book_all_monsters")
+        # ① F2 图鉴 → 全部怪物（先校验未停留在队伍 HUD 或复活框，避免误点）→ 搜索对应语言的无冠者
+        gray_book = self.openF2Book("gray_book_all_monsters", select_tab=False)
+        if self.in_team_and_world() or self.find_one('revive_confirm_hcenter_vcenter', threshold=0.8):
+            raise RuntimeError('Party HUD or revive prompt still visible after opening the guide')
+        self.click_box(gray_book, after_sleep=1.5)
         self.click(0.13, 0.14, after_sleep=0.5)  # 搜索图标
         self.input_text(self.get_revive_search_boss_name())
         self.sleep(0.3)
@@ -592,7 +595,10 @@ class BaseCombatTask(CombatCheck):
         self.scene.reset_abyss_start()
         if not self.in_team()[0] or not self.load_chars():
             return False
-        self.log_info(self.tr('Abyss start prompt disappeared, force enter combat'))
+        msg = 'Abyss start prompt disappeared, force enter combat'
+        if getattr(self, '_app', None) is not None:
+            msg = self.tr(msg)
+        self.log_info(msg)
         return self.force_abyss_combat(started_at=last_seen)
 
     def force_abyss_combat(self, started_at=None):

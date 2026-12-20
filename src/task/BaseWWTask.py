@@ -24,7 +24,9 @@ stamina_re = re.compile(r'(\d+)/(\d+)')
 _BACKUP_CRYSTAL_OK_RE = re.compile(r'单\s*质|單\s*質', re.IGNORECASE)
 _BACKUP_CRYSTAL_FORBID_RE = re.compile(r'溶\s*剂|溶\s*劑|星\s*声|星\s*聲|Solvent|Astrite', re.IGNORECASE)
 _BACKUP_CRYSTAL_AMOUNT_RE = re.compile(r'(?:[x×]\s*(\d+)|次数\s*[:：]?\s*(\d+))', re.IGNORECASE)
-LOGIN_TEXTS = ["登录", re.compile(r'\bLog\s*In\b|\bLogin\b|点击连接|點擊連接|Click to Connect', re.IGNORECASE), '登入']
+# OCR auto_simplify can turn 連線 and 連接 into 联线 and 联接.
+CONNECT_TEXT = re.compile(r'點擊連線|點擊連接|点击连接|点击联[线接]|Click\s+to\s+Connect', re.IGNORECASE)
+LOGIN_TEXTS = ["登录", re.compile(r'\bLog\s*In\b|\bLogin\b|点击连接|点击联[线接]|點擊連線|點擊連接|Click to Connect', re.IGNORECASE), '登入']
 _LOGIN_STATUS_TEXT_RE = re.compile(r'登[录錄]状[态態]', re.IGNORECASE)
 _DISCONNECT_POPUP_TEXT_RE = re.compile(r'重新连[接線]|重新連[接線]|连[接線]超时|連[接線]超時|重新登[录錄]|服务器数据已更新|伺服器資料已更新|Connection timed out|Reconnect', re.IGNORECASE)
 _DISCONNECT_CONFIRM_TEXTS = ["确认", "確認", "重新连接", "重新連線", "确定", "確定", "Confirm", "Reconnect"]
@@ -2665,7 +2667,10 @@ class BaseWWTask(BaseTask):
             if switch_login := self.find_one(Labels.switch_account, vertical_variance=0.1, threshold=0.7):
                 if boxes := self.find_boxes(texts, boundary=self.box_of_screen(0.37, 0.63, 0.63, 0.99, hcenter=True,
                                                                                vcenter=True)):
-                    self.login_screen_visible = True
+                    self.login_screen_visible = bool(self.find_boxes(boxes, match=CONNECT_TEXT))
+                    # The side template may also match a HUD icon. Never click unrelated lower text.
+                    if not self.login_screen_visible:
+                        return False
                     self.log_info(self.tr('wait_login {switch_login} {boxes}').format(switch_login=switch_login, boxes=boxes))
                     self.click_relative(0.503, 0.926, hcenter=True, vcenter=True, after_sleep=3)
                     return False
@@ -2932,7 +2937,7 @@ class BaseWWTask(BaseTask):
             raise Exception(self.tr('unknown_lang {name}').format(name=name))
         self.click_relative(x, y, after_sleep=after_sleep, name=name)
 
-    def openF2Book(self, feature="gray_book_all_monsters"):
+    def openF2Book(self, feature="gray_book_all_monsters", *, select_tab=True):
         if hasattr(self, 'reset_to_false'):
             self.reset_to_false('opening book')
         self.ensure_main()
@@ -2953,7 +2958,8 @@ class BaseWWTask(BaseTask):
             self.log_error(self.tr("can't find gray_book_boss, make sure f2 is the hotkey for book"), notify=True)
             raise Exception(self.tr("can't find gray_book_boss, make sure f2 is the hotkey for book"))
         self.sleep(2)
-        self.click_box(gray_book_boss, after_sleep=1.5)
+        if select_tab:
+            self.click_box(gray_book_boss, after_sleep=1.5)
         return gray_book_boss
 
     def click_traval_button(self):
@@ -2978,7 +2984,7 @@ class BaseWWTask(BaseTask):
                 return True
 
     def click_confirm(self, timeout=1):
-        self.wait_click_feature(
+        return self.wait_click_feature(
             ['confirm_btn_hcenter_vcenter', 'confirm_btn_highlight_hcenter_vcenter'],
             relative_x=-1, raise_if_not_found=False,
             threshold=0.6,

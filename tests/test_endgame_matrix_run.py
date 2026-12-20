@@ -737,7 +737,7 @@ class ArenaTest(unittest.TestCase):
             send_key=lambda key, after_sleep=0: calls.append(key), force_abyss_combat=lambda: calls.append('开战'),
             combat_loop=lambda: calls.append('打'), wait_result=lambda: Page(PAGE_RESULT) if result_page else None,
             ocr=lambda *args, **kwargs: [text('队伍得分', y=0.2), text('6264', y=0.25)])
-        with mock.patch('src.task.MatrixTask.note_program_f_press', side_effect=lambda t: calls.append('记成按了 F')):
+        with mock.patch('src.task.MatrixTask.note_program_f_press', side_effect=lambda t, *a, **kw: calls.append('记成按了 F')):
             return MatrixTask.fight_once(task, MatrixJob(MATRIX_SINGULARITY, 3, FIRE)), calls
 
     def test_fight_once(self):

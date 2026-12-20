@@ -40,7 +40,7 @@ from src.endgame.last_runs import save_last_run
 from src.endgame.planner import TOWER_LABELS, TOWER_LEFT, TOWER_MIDDLE, TOWER_RIGHT, plan_tower
 from src.endgame.roster import load_roster
 from src.endgame.settings import load_settings, plan_options
-from src.endgame.team_code import build_overrides, ensure_local_copy, note_program_f_press, use_team_code
+from src.endgame.team_code import build_overrides, ensure_local_copy, note_program_f_press, put_opener_on_field, use_team_code
 from src.endgame.tower_run import (
     PAGE_FLOORS, PAGE_FORMATION, PAGE_OTHER_ZONE, PAGE_PERIODIC, PAGE_SELECT, PAGE_UNKNOWN, PAGE_WORLD,
     RESULT_FAILED, RESULT_SUCCESS, Page, floor_jobs, parse_title, read_result, towers_in,
@@ -929,8 +929,9 @@ class TowerTask(WWOneTimeTask, BaseCombatTask):
                 return '认不出场上的队伍'
             loaded = tuple(char.__class__.__name__ for char in self.chars if char is not None)
             self.log_info(f'{job.label} 开打: ' + ', '.join(loaded))
+            put_opener_on_field(self)
             _press_f_to_start_combat(self)
-            note_program_f_press(self)
+            note_program_f_press(self, pressed=True)
             self.force_abyss_combat()
             f_key_watcher.stop()
             self.combat_loop()
