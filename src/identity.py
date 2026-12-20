@@ -58,10 +58,23 @@ _PROFILE_FIELDS = {
     "app_slug": "APP_SLUG",
     "app_title": "APP_TITLE",
     "log_basename": "LOG_BASENAME",
-    "overlay_window_class": "OVERLAY_WINDOW_CLASS",
     "notifier_app_user_model_id": "NOTIFIER_APP_USER_MODEL_ID",
     "mutex_marker_prefix": "MUTEX_MARKER_PREFIX",
 }
+
+# Startup-level identity words. Window title and overlay window class are
+# regenerated from these on every process start so a running process does not
+# expose the static release-level name to window enumeration.
+_STARTUP_WORDS = (
+    "Alder", "Amber", "Aster", "Basalt", "Beryl", "Birch", "Cedar", "Cinder",
+    "Cobalt", "Coral", "Cypress", "Delta", "Dune", "Ember", "Fable", "Fjord",
+    "Flint", "Grove", "Harbor", "Hazel", "Iris", "Jasper", "Juniper", "Kestrel",
+    "Larch", "Linden", "Lumen", "Maple", "Marlow", "Mica", "Nimbus", "North",
+    "Olive", "Onyx", "Opal", "Orchid", "Pebble", "Pine", "Quartz", "Quill",
+    "Reed", "Rowan", "Sable", "Sage", "Slate", "Spruce", "Tundra", "Umber",
+    "Vesper", "Willow", "Yarrow", "Zephyr",
+)
+WINDOW_TITLE = APP_TITLE
 
 
 def _load_build_identity_profile():
@@ -93,6 +106,24 @@ def _load_build_identity_profile():
 
 
 _BUILD_IDENTITY_PROFILE = _load_build_identity_profile()
+
+
+def _apply_startup_identity():
+    """Generate startup-level identity (window title + overlay window class).
+
+    Called once per process start from ``apply()``. Uses a random word pair
+    without any version number; the overlay class additionally gets a short
+    random suffix so two processes (or restarts) never share a class name.
+    """
+    global OVERLAY_WINDOW_CLASS, WINDOW_TITLE
+    import secrets
+
+    rng = secrets.SystemRandom()
+    first, second = rng.sample(_STARTUP_WORDS, 2)
+    title = f"{first}-{second}"
+    WINDOW_TITLE = title
+    OVERLAY_WINDOW_CLASS = f"{title}.Overlay.{secrets.token_hex(2)}"
+    return title
 
 
 def sanitize_text(value):
@@ -362,13 +393,13 @@ def _patch_log_page():
 
 
 def _patch_config_identity():
-    """把编译进 config 的窗口标题改成构建身份，界面/任务栏不再固定产品名。"""
+    """把编译进 config 的窗口标题改成启动级身份，界面/任务栏不再固定产品名。"""
     try:
         import config as config_module
 
         cfg = getattr(config_module, "config", None)
         if isinstance(cfg, dict):
-            cfg["gui_title"] = APP_TITLE
+            cfg["gui_title"] = WINDOW_TITLE
     except Exception as exc:
         logging.getLogger("Mon").warning(
             "identity config title patch skipped: %s", exc
@@ -486,6 +517,14 @@ def _patch_mutex_owner_file():
 
 def apply():
     """Migrate legacy folders and apply runtime identity patches. Idempotent."""
+    # Startup-level identity (window title / overlay class) is generated fresh
+    # on every process start, before any window or config title is created.
+    try:
+        _apply_startup_identity()
+    except Exception as exc:
+        logging.getLogger("Mon").warning(
+            "identity startup identity skipped: %s", exc
+        )
     # 进程级 AUMID 必须最先设置（早于任何 Mon 导入 / QApplication），否则
     # 任务栏窗口会按 pythonw.exe 归到「Python」分组。
     _patch_process_app_user_model_id()
