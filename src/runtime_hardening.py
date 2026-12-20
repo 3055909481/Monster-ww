@@ -11,7 +11,9 @@ Patches:
     the app is merely open;
   * BitBlt capture: create/release the window DC and bitmaps per frame instead
     of holding a game window DC for the whole session;
-  * capture method guard: never select the WGC/WGC_HDR session backends.
+  * capture method guard: never select the WGC/WGC_HDR session backends;
+  * schedule root: keep the Windows Task Scheduler folder fixed at
+    ``\\Monster-ww`` even though the startup-level ``gui_title`` is randomized.
 """
 
 from __future__ import annotations
@@ -23,6 +25,12 @@ import time
 logger = logging.getLogger("Mon")
 
 WGC_METHOD_NAMES = ("WGC", "WGC_HDR")
+# Windows Task Scheduler folder name. Like %APPDATA%/Monster-ww and the config
+# folder, this must stay stable across builds and launches so existing scheduled
+# tasks remain visible; it is intentionally decoupled from the randomized
+# startup-level gui_title / window title.
+SCHEDULE_ROOT_NAME = "Monster-ww"
+SCHEDULE_ROOT_PATH = "\\" + SCHEDULE_ROOT_NAME
 PROCESS_CACHE_TTL = 300.0
 PROCESS_CACHE_NEGATIVE_TTL = 5.0
 PROCESS_CACHE_MAX = 512
@@ -257,10 +265,69 @@ def _patch_wgc_guard():
     return True
 
 
+def _patch_schedule_root():
+    """Pin the Windows Task Scheduler root folder to ``\\Monster-ww``.
+
+    ``WindowsScheduleManager.__init__`` derives ``SCHEDULE_ROOT_PATH`` from
+    ``config["gui_title"]``. Since identity.py replaces ``gui_title`` with the
+    per-launch randomized window title, the root folder would change on every
+    start and previously created tasks would disappear from the UI. The config
+    folder and %APPDATA% directory are fixed, so the task folder must be too.
+    """
+    try:
+        from Mon.util import windows_schedule
+    except Exception as exc:
+        logger.warning("hardening: windows_schedule import skipped: %s", exc)
+        return False
+    manager_cls = getattr(windows_schedule, "WindowsScheduleManager", None)
+    if manager_cls is None:
+        return False
+    if getattr(manager_cls, "_monster_ww_schedule_root_fixed", False):
+        return False
+    original_init = manager_cls.__init__
+
+    def fixed_init(self, config=None, _original=original_init):
+        _original(self, config)
+        self.SCHEDULE_ROOT_PATH = SCHEDULE_ROOT_PATH
+
+    manager_cls.__init__ = fixed_init
+    manager_cls._monster_ww_schedule_root_fixed = True
+    logger.info("hardening: Windows schedule root pinned to %s", SCHEDULE_ROOT_PATH)
+    return True
+
+
+def apply_schedule_index_root_patch():
+    """Pin ``schedule_index_sync._schedule_root_path`` to the fixed root.
+
+    Called after the Qt UI modules are importable (schedule_patch.install and
+    runtime_hardening.apply both try; idempotent).
+    """
+    try:
+        from Mon.ui.qt.tasks import schedule_index_sync
+    except Exception as exc:
+        logger.debug("hardening: schedule_index_sync import skipped: %s", exc)
+        return False
+    current = getattr(schedule_index_sync, "_schedule_root_path", None)
+    if current is None:
+        return False
+    if getattr(current, "_monster_ww_fixed_root", False):
+        return False
+
+    def fixed_schedule_root_path():
+        return SCHEDULE_ROOT_PATH
+
+    fixed_schedule_root_path._monster_ww_fixed_root = True
+    schedule_index_sync._schedule_root_path = fixed_schedule_root_path
+    logger.info("hardening: schedule_index_sync root pinned to %s", SCHEDULE_ROOT_PATH)
+    return True
+
+
 def apply():
     """Install every hardening patch. Idempotent; failures are logged and skipped."""
     applied = False
-    for patch in (_patch_process_lookup_cache, _patch_bitblt_capture, _patch_wgc_guard):
+    for patch in (_patch_process_lookup_cache, _patch_bitblt_capture,
+                  _patch_wgc_guard, _patch_schedule_root,
+                  apply_schedule_index_root_patch):
         try:
             applied = bool(patch()) or applied
         except Exception as exc:

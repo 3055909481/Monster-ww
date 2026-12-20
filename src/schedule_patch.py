@@ -371,7 +371,8 @@ def install():
         return
     _INSTALLED = True
     # 每个补丁独立兜底：一个 UI 补丁失败不能连带禁用 COM 容错/删除回退。
-    for patch in (_patch_create_dialog, _patch_modify_dialog, _patch_task_created,
+    for patch in (_patch_schedule_root_path,
+                  _patch_create_dialog, _patch_modify_dialog, _patch_task_created,
                   _patch_task_modified, _patch_create_task,
                   _patch_serialized_task_name, _patch_description,
                   _patch_com_parse, _patch_delete_task):
@@ -379,6 +380,15 @@ def install():
             patch()
         except Exception:
             logger.exception('schedule patch %s failed; falling back', patch.__name__)
+
+
+def _patch_schedule_root_path():
+    """固定计划任务根目录，避免启动级随机 gui_title 让旧任务不可见。"""
+    try:
+        from src.runtime_hardening import apply_schedule_index_root_patch
+        apply_schedule_index_root_patch()
+    except Exception:
+        logger.debug('schedule root patch skipped', exc_info=True)
 
 
 def _patch_create_dialog():
