@@ -74,7 +74,7 @@ ok-pyside-minimal==6.12.0.post2
     # via
     #   Mon-script
     #   Monster-ww (pyproject.toml)
-Mon-script[ocr,qt] @ https://github.com/3055909481/Mon-script/archive/refs/tags/v3.0.27-mon1.tar.gz
+Mon-script[ocr,qt] @ https://github.com/3055909481/Mon-script/archive/refs/tags/v3.0.29-mon2.tar.gz
     # via Monster-ww (pyproject.toml)
 onnxocr-ppocrv6==0.0.1
     # via
@@ -96,7 +96,7 @@ psutil==7.2.2
     # via
     #   Mon-script
     #   pycaw
-pyappify[standalone]==1.0.20
+pyappify[standalone]==1.0.30
     # via
     #   Mon-script
     #   Monster-ww (pyproject.toml)

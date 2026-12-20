@@ -151,9 +151,14 @@ def _capture_by_bitblt_fixed(context, hwnd, width, height, x, y, render_full_con
             render_bitmap = win32ui.CreateBitmap()
             render_bitmap.CreateCompatibleBitmap(dc_object, win_w, win_h)
             render_dc.SelectObject(render_bitmap)
-            ctypes.windll.user32.PrintWindow(
+            ok = ctypes.windll.user32.PrintWindow(
                 hwnd, render_dc.GetSafeHdc(), utils.PW_RENDERFULLCONTENT
             )
+            if not ok:
+                utils.logger.warning(
+                    f"capture_by_bitblt PrintWindow failed: hwnd={hwnd}, {win_w}x{win_h}"
+                )
+                return None
             source_dc = render_dc
         else:
             window_dc = win32gui.GetWindowDC(hwnd)
@@ -258,10 +263,7 @@ def _patch_wgc_guard():
                     "hardening: WGC capture disabled by guard, using %s", filtered
                 )
                 try:
-                    if isinstance(config, dict):
-                        config = dict(config)
-                    else:
-                        config = dict(config)
+                    config = dict(config)
                     config["capture_method"] = filtered
                 except Exception:
                     pass
@@ -630,7 +632,7 @@ def apply():
         logger.debug("hardening: legacy log cleanup skipped: %s", exc)
     applied = False
     for patch in (_patch_process_lookup_cache, _patch_bitblt_capture,
-                  _patch_wgc_guard, _patch_schedule_root,
+                  _patch_schedule_root,
                   _patch_schedule_author, apply_schedule_index_root_patch):
         try:
             applied = bool(patch()) or applied
