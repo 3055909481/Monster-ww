@@ -149,8 +149,10 @@ class TestResolveKeyDownTime(unittest.TestCase):
         self.assertGreater(first_held_move, down_idx)
         # Hold sleep happens between mouse_down and first held move
         self.assertTrue(any(e[0] == 'sleep' for e in events[down_idx:first_held_move]))
-        # settle_time=0.5 happens in 5x 0.1s chunks before mouse_up
-        self.assertEqual(events[down_idx:up_idx].count(('sleep', 0.1)), 5)
+        # settle_time=0.5 happens in 5x 0.1s chunks before mouse_up.
+        # Count only sleeps after the first held move: the hold sleep before it
+        # is randomized (0.1 * uniform(0.9, 1.15)) and can round to 0.1.
+        self.assertEqual(events[first_held_move:up_idx].count(('sleep', 0.1)), 5)
         self.assertEqual(events[-1], ('up',))
 
 
