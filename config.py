@@ -396,6 +396,23 @@ _basic_desc.update({
     'Close Extra Wuthering Waves Clients': '开启后，任务启动前自动关闭非本任务所选服务器的其他鸣潮客户端，避免多客户端残留导致截图捕获选错窗口；默认关闭，且未配置目标客户端路径时不会关闭任何客户端',
 })
 
+# 整点退避：整点前 N 分钟到整点后 M 分钟关闭所有鸣潮客户端，窗口结束后若
+# 确实关闭过客户端则自动重启并登录。程序后台运行即生效，无需点击启动。
+_HOURLY_BACKOFF_OPTION_KEYS = {
+    'Hourly Backoff Enabled': True,
+    'Hourly Backoff Before Minutes': 5,
+    'Hourly Backoff After Minutes': 5,
+}
+basic_config_option.default_config.update(_HOURLY_BACKOFF_OPTION_KEYS)
+_basic_type['Hourly Backoff Enabled'] = {'group': 'Game'}
+_basic_type['Hourly Backoff Before Minutes'] = {'group': 'Game', 'min': 0, 'max': 59}
+_basic_type['Hourly Backoff After Minutes'] = {'group': 'Game', 'min': 0, 'max': 59}
+_basic_desc.update({
+    'Hourly Backoff Enabled': '开启后，每个整点前 N 分钟到整点后 M 分钟自动关闭所有鸣潮客户端；窗口期间客户端再次出现也会被关闭，窗口结束后若确实关闭过客户端则自动重启并登录。只要程序在后台运行即生效，无需点击启动。默认开启',
+    'Hourly Backoff Before Minutes': '整点前多少分钟开始关闭客户端，默认 5（即 7:55 开始）；0 表示整点前不退避',
+    'Hourly Backoff After Minutes': '整点后多少分钟结束退避，默认 5（即 8:05 结束）；0 表示整点后不退避',
+})
+
 # 国际服自动加速：开启后，运行国际服任务前用 AK 加速器一键加速鸣潮国际服，
 # 任务结束后停止加速并退出 AK 客户端。默认关闭以保持原行为。
 _AK_ACCEL_OPTION_KEYS = {

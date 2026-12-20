@@ -1,0 +1,173 @@
+"""整点退避：时间窗口计算、状态机与客户端进程匹配。"""
+
+import unittest
+from datetime import datetime
+from types import SimpleNamespace
+from unittest.mock import patch
+
+from src import hourly_backoff as hb
+
+
+class TestBackoffWindow(unittest.TestCase):
+    def test_default_window_bounds(self):
+        cases = [
+            ((7, 54, 59), False),
+            ((7, 55, 0), True),
+            ((7, 59, 59), True),
+            ((8, 0, 0), True),
+            ((8, 4, 59), True),
+            ((8, 5, 0), False),
+            ((8, 55, 0), True),
+            ((0, 0, 0), True),
+            ((0, 5, 0), False),
+            ((12, 54, 0), False),
+            ((23, 59, 59), True),
+        ]
+        for (hour, minute, second), expected in cases:
+            now = datetime(2026, 12, 20, hour, minute, second)
+            self.assertEqual(
+                hb.in_backoff_window(now, 5, 5), expected,
+                f'{hour:02d}:{minute:02d}:{second:02d}',
+            )
+
+    def test_zero_before_or_after(self):
+        before_hour = datetime(2026, 12, 20, 7, 59, 0)
+        after_hour = datetime(2026, 12, 20, 8, 2, 0)
+        self.assertFalse(hb.in_backoff_window(before_hour, 0, 5))
+        self.assertTrue(hb.in_backoff_window(before_hour, 5, 0))
+        self.assertTrue(hb.in_backoff_window(after_hour, 0, 5))
+        self.assertFalse(hb.in_backoff_window(after_hour, 5, 0))
+        self.assertFalse(hb.in_backoff_window(before_hour, 0, 0))
+        self.assertFalse(hb.in_backoff_window(after_hour, 0, 0))
+
+    def test_custom_window(self):
+        self.assertTrue(hb.in_backoff_window(datetime(2026, 12, 20, 7, 45, 0), 15, 10))
+        self.assertFalse(hb.in_backoff_window(datetime(2026, 12, 20, 7, 44, 59), 15, 10))
+        self.assertTrue(hb.in_backoff_window(datetime(2026, 12, 20, 8, 9, 59), 15, 10))
+        self.assertFalse(hb.in_backoff_window(datetime(2026, 12, 20, 8, 10, 0), 15, 10))
+
+    def test_minutes_clamped(self):
+        self.assertEqual(hb._clamp_minutes(-5, 5), 0)
+        self.assertEqual(hb._clamp_minutes(999, 5), 59)
+        self.assertEqual(hb._clamp_minutes('bad', 7), 7)
+        self.assertEqual(hb._clamp_minutes('12', 7), 12)
+
+
+class TestSettings(unittest.TestCase):
+    def test_reads_basic_options(self):
+        config = {
+            'Hourly Backoff Enabled': False,
+            'Hourly Backoff Before Minutes': 12,
+            'Hourly Backoff After Minutes': 8,
+        }
+        fake_og = SimpleNamespace(
+            global_config=SimpleNamespace(get_config=lambda name: config)
+        )
+        with patch.dict('sys.modules', {'Mon': SimpleNamespace(og=fake_og)}):
+            self.assertEqual(hb.read_settings(), (False, 12, 8))
+
+    def test_defaults_when_unavailable(self):
+        with patch('builtins.__import__', side_effect=ImportError('no runtime')):
+            self.assertEqual(hb.read_settings(), (True, 5, 5))
+
+
+class _FakeProc:
+    def __init__(self, pid, name, exe):
+        self.pid = pid
+        self.info = {'pid': pid, 'name': name, 'exe': exe}
+        self.killed = False
+
+    def kill(self):
+        self.killed = True
+
+
+class TestClientProcesses(unittest.TestCase):
+    def test_matches_both_client_executables(self):
+        procs = [
+            _FakeProc(1, 'Client-Win64-Shipping.exe', r'D:\WW\Client-Win64-Shipping.exe'),
+            _FakeProc(2, 'Wuthering Waves.exe', r'D:\WW\Wuthering Waves.exe'),
+            _FakeProc(3, 'launcher.exe', r'D:\WW\launcher.exe'),
+            _FakeProc(4, 'python.exe', r'C:\Python\python.exe'),
+        ]
+        fake_psutil = SimpleNamespace(
+            process_iter=lambda attrs=None: procs,
+            wait_procs=lambda targets, timeout=3: (targets, []),
+        )
+        with patch.dict('sys.modules', {'psutil': fake_psutil}):
+            targets = hb.list_client_processes()
+            self.assertEqual([item[0].pid for item in targets], [1, 2])
+            self.assertEqual(hb.close_clients(), 2)
+        self.assertTrue(procs[0].killed)
+        self.assertTrue(procs[1].killed)
+        self.assertFalse(procs[2].killed)
+        self.assertFalse(procs[3].killed)
+
+
+class TestWatcherStateMachine(unittest.TestCase):
+    def _watcher(self):
+        return hb.HourlyBackoff()
+
+    def test_enters_closes_and_restores_once(self):
+        watcher = self._watcher()
+        calls = []
+        with patch.object(hb, 'read_settings', return_value=(True, 5, 5)), \
+                patch.object(hb, 'close_clients', side_effect=lambda: calls.append('close') or 2), \
+                patch.object(hb, 'restore_client', side_effect=lambda: calls.append('restore')), \
+                patch.object(hb, '_stop_running_task', side_effect=lambda: calls.append('stop')), \
+                patch.object(watcher, '_enter_auto_exit_suppress',
+                             side_effect=lambda: calls.append('suppress_on')), \
+                patch.object(watcher, '_leave_auto_exit_suppress',
+                             side_effect=lambda: calls.append('suppress_off')):
+            watcher.tick(datetime(2026, 12, 20, 7, 54, 0))
+            watcher.tick(datetime(2026, 12, 20, 7, 55, 0))
+            watcher.tick(datetime(2026, 12, 20, 7, 58, 0))
+            watcher.tick(datetime(2026, 12, 20, 8, 5, 0))
+            watcher.tick(datetime(2026, 12, 20, 8, 6, 0))
+        self.assertEqual(
+            calls,
+            ['suppress_on', 'stop', 'close', 'close', 'restore', 'suppress_off'],
+        )
+
+    def test_no_restore_when_nothing_was_closed(self):
+        watcher = self._watcher()
+        restored = []
+        with patch.object(hb, 'read_settings', return_value=(True, 5, 5)), \
+                patch.object(hb, 'close_clients', return_value=0), \
+                patch.object(hb, 'restore_client', side_effect=lambda: restored.append(1)), \
+                patch.object(hb, '_stop_running_task'), \
+                patch.object(watcher, '_enter_auto_exit_suppress'), \
+                patch.object(watcher, '_leave_auto_exit_suppress'):
+            watcher.tick(datetime(2026, 12, 20, 7, 55, 0))
+            watcher.tick(datetime(2026, 12, 20, 8, 5, 0))
+        self.assertEqual(restored, [])
+
+    def test_disabled_setting_never_touches_clients(self):
+        watcher = self._watcher()
+        closed = []
+        with patch.object(hb, 'read_settings', return_value=(False, 5, 5)), \
+                patch.object(hb, 'close_clients', side_effect=lambda: closed.append(1) or 1), \
+                patch.object(hb, 'restore_client'), \
+                patch.object(hb, '_stop_running_task'), \
+                patch.object(watcher, '_enter_auto_exit_suppress'), \
+                patch.object(watcher, '_leave_auto_exit_suppress'):
+            watcher.tick(datetime(2026, 12, 20, 7, 59, 0))
+            watcher.tick(datetime(2026, 12, 20, 8, 1, 0))
+        self.assertEqual(closed, [])
+
+    def test_stop_during_window_skips_restore(self):
+        watcher = self._watcher()
+        restored = []
+        with patch.object(hb, 'read_settings', return_value=(True, 5, 5)), \
+                patch.object(hb, 'close_clients', return_value=1), \
+                patch.object(hb, 'restore_client', side_effect=lambda: restored.append(1)), \
+                patch.object(hb, '_stop_running_task'), \
+                patch.object(watcher, '_enter_auto_exit_suppress'), \
+                patch.object(watcher, '_leave_auto_exit_suppress'):
+            watcher.tick(datetime(2026, 12, 20, 7, 59, 0))
+            watcher.stop()
+            watcher.tick(datetime(2026, 12, 20, 8, 5, 0))
+        self.assertEqual(restored, [])
+
+
+if __name__ == '__main__':
+    unittest.main()
