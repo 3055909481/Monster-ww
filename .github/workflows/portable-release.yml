@@ -1025,7 +1025,7 @@ jobs:
           "publish=$publish" >> $env:GITHUB_OUTPUT
 
       - name: Explain skipped GitHub release
-        if: ${{ env.PUBLISH_RELEASE && steps.release.outputs.publish != 'true' }}
+        if: ${{ env.PUBLISH_RELEASE == 'true' && steps.release.outputs.publish != 'true' }}
         env:
           VERSION_NUMBER: ${{ steps.version.outputs.number }}
         run: |
@@ -1034,7 +1034,7 @@ jobs:
           Write-Host 'Use the default 7z format so an oversized archive can be split into sub-2-GiB Release parts.'
 
       - name: Publish GitHub release
-        if: ${{ env.PUBLISH_RELEASE && steps.release.outputs.publish == 'true' }}
+        if: ${{ env.PUBLISH_RELEASE == 'true' && steps.release.outputs.publish == 'true' }}
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.version.outputs.tag }}

@@ -215,7 +215,7 @@ class PyAppifyLauncherTest(unittest.TestCase):
         # 下游用归一化变量，而不是裸 inputs.*
         self.assertIn('package_zip_format: ${{ env.PKG_FORMAT }}', workflow)
         self.assertIn('if: ${{ env.LAUNCHER == \'updater\' }}', workflow)
-        self.assertIn('if: ${{ env.PUBLISH_RELEASE', workflow)
+        self.assertIn('if: ${{ env.PUBLISH_RELEASE == \'true\'', workflow)
         self.assertNotIn('inputs.package_format }}', workflow.split('jobs:')[1])
 
     def test_pushed_tag_keeps_exact_version(self):
