@@ -1517,4 +1517,23 @@ class CustomFlowTask(WWOneTimeTask, BaseCombatTask):
                     self.run_task_by_class(task_class)
             else:
                 self.run_task_by_class(task_class)
+        if not getattr(self, 'enabled', True):
+            raise TaskDisabledException()
+        if not self._is_game_window_alive():
+            self.log_warning(self.tr('游戏窗口已关闭或失联，跳过返回大世界等待'))
+            return
         self.ensure_main(time_out=180)
+
+    def _is_game_window_alive(self):
+        """检查游戏窗口是否仍存在且未失联；无 hwnd 上下文时保守返回 True。"""
+        hwnd_obj = getattr(self, 'hwnd', None)
+        if hwnd_obj is None:
+            dm = getattr(getattr(self, 'executor', None), 'device_manager', None)
+            hwnd_obj = getattr(dm, 'hwnd_window', None) if dm is not None else None
+        if hwnd_obj is None:
+            return True
+        exists = getattr(hwnd_obj, 'exists', None)
+        hwnd_val = getattr(hwnd_obj, 'hwnd', None)
+        if exists is False or exists == 0 or (hwnd_val is not None and hwnd_val == 0):
+            return False
+        return True

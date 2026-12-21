@@ -1,6 +1,6 @@
 import re
 
-from Mon import Logger
+from Mon import FinishedException, Logger, TaskDisabledException
 from src.task.BaseWWTask import _EXIT_DOMAIN_BTN_RE
 from src.task.BaseCombatTask import (
     BaseCombatTask, CharDeadException, CharRevivedException, ClaimRewardException,
@@ -166,6 +166,8 @@ class TacetTask(WWOneTimeTask, BaseCombatTask):
                                       notify=True)
                         try:
                             self.ensure_main(time_out=120)
+                        except (TaskDisabledException, FinishedException):
+                            raise
                         except Exception:
                             pass  # 清理失败不应掩盖已到上限的退出
                         return stamina_spent if return_spent else None
@@ -177,6 +179,8 @@ class TacetTask(WWOneTimeTask, BaseCombatTask):
                     if not revived:
                         try:
                             self.ensure_main(time_out=120)
+                        except (TaskDisabledException, FinishedException):
+                            raise
                         except Exception as cleanup_error:
                             self.log_warning(self.tr('Failed to leave realm after revive failure: {error}').format(error=cleanup_error))
                     self.realm_entry_at_heal_point = revived
@@ -302,8 +306,8 @@ class TacetTask(WWOneTimeTask, BaseCombatTask):
             if hasattr(self, 'find_challenge_failed_exit') and self.find_challenge_failed_exit():
                 raise ClaimRewardException('challenge failed')
             self.walk_to_treasure()
-        except (CharDeadException, ClaimRewardException):
-            raise  # 死亡/复活失败或挑战失败原样上抛, 交 farm_tacet 退本重进
+        except (TaskDisabledException, FinishedException, CharDeadException, ClaimRewardException):
+            raise  # 任务中止/完成/死亡/复活失败或挑战失败原样上抛
         except Exception as first_error:
             if hasattr(self, 'find_challenge_failed_exit') and self.find_challenge_failed_exit():
                 raise ClaimRewardException('challenge failed') from first_error
@@ -313,7 +317,7 @@ class TacetTask(WWOneTimeTask, BaseCombatTask):
             self.combat_once(target=True, wait_combat_time=5)
             try:
                 self.walk_to_treasure()
-            except CharDeadException:
+            except (TaskDisabledException, FinishedException, CharDeadException):
                 raise
             except Exception as second_error:
                 raise ClaimRewardException(str(second_error) or type(second_error).__name__) from second_error

@@ -329,6 +329,19 @@ def _rewrite_task_xml_paths(xml):
             text,
             count=1,
         )
+    else:
+        def _ensure_main_py(match):
+            inner = match.group(1).lstrip()
+            if inner.startswith("-"):
+                return f"<Arguments>main.py {inner}</Arguments>"
+            return match.group(0)
+        text = re.sub(
+            r"<Arguments>(.*?)</Arguments>",
+            _ensure_main_py,
+            text,
+            count=1,
+            flags=re.S,
+        )
     return text
 
 
@@ -628,6 +641,86 @@ def sync_legacy_schedule_tasks(config_folder=None, service=None):
                     pass
     except Exception as exc:
         logger.warning("hardening: legacy schedule sync skipped: %s", exc)
+        return 0
+
+
+def _xml_tag_text(xml, tag):
+    match = re.search(rf"<{tag}>(.*?)</{tag}>", str(xml or ""), re.S)
+    if not match:
+        return ""
+    from xml.sax.saxutils import unescape as _xml_unescape
+    return _xml_unescape(match.group(1).strip())
+
+
+def _schedule_task_needs_repair(xml):
+    """Return True when a registered task XML points at a missing exe/dir or mismatched args."""
+    cmd = _xml_tag_text(xml, "Command").strip('"')
+    wd = _xml_tag_text(xml, "WorkingDirectory").strip('"')
+    args = _xml_tag_text(xml, "Arguments")
+    if cmd and not Path(cmd).exists():
+        return True
+    if wd and not Path(wd).exists():
+        return True
+    if getattr(sys, "frozen", False):
+        if re.match(r"^\s*main\.py\s+", args):
+            return True
+    else:
+        cmd_name = Path(cmd).name.lower() if cmd else ""
+        if cmd_name in ("python.exe", "pythonw.exe") or (
+            cmd and os.path.normcase(cmd) == os.path.normcase(str(Path(sys.executable).resolve()))
+        ):
+            if args.lstrip().startswith("-"):
+                return True
+    return False
+
+
+def repair_stale_schedule_tasks(service=None):
+    """Repair tasks in ``\\AppRuntime`` whose Command/WorkingDirectory/Arguments are stale."""
+    com_initialized = False
+    try:
+        if service is None:
+            import pythoncom
+            import win32com.client
+
+            pythoncom.CoInitialize()
+            com_initialized = True
+            service = win32com.client.Dispatch("Schedule.Service")
+            service.Connect()
+        try:
+            try:
+                folder = service.GetFolder(SCHEDULE_ROOT_PATH)
+            except Exception:
+                return 0
+            tasks = folder.GetTasks(0)
+            repaired = 0
+            for index in range(1, tasks.Count + 1):
+                task = tasks.Item(index)
+                name = str(task.Name)
+                try:
+                    xml = str(task.Definition.XmlText or "")
+                    if not _schedule_task_needs_repair(xml):
+                        continue
+                    new_xml = _rewrite_task_xml_paths(_neutralize_task_xml_author(xml))
+                    if new_xml == xml:
+                        continue
+                    new_task = service.NewTask(0)
+                    new_task.XmlText = new_xml
+                    folder.RegisterTaskDefinition(name, new_task, 6, None, None, 3)
+                    repaired += 1
+                    logger.info("hardening: repaired stale schedule task %s", name)
+                except Exception as exc:
+                    logger.warning("hardening: repair schedule task %s failed: %s", name, exc)
+            if repaired:
+                logger.info("hardening: repaired %d stale schedule task(s)", repaired)
+            return repaired
+        finally:
+            if com_initialized:
+                try:
+                    pythoncom.CoUninitialize()
+                except Exception:
+                    pass
+    except Exception as exc:
+        logger.warning("hardening: stale schedule task repair skipped: %s", exc)
         return 0
 
 

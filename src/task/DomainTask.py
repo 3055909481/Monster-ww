@@ -1,7 +1,7 @@
 import re
 
 
-from Mon import Logger, TaskDisabledException
+from Mon import FinishedException, Logger, TaskDisabledException
 from Mon.task.exceptions import CannotFindException
 from src.task.BaseCombatTask import (
     BaseCombatTask, NotInCombatException, CharDeadException, CharRevivedException,
@@ -258,7 +258,7 @@ class DomainTask(WWOneTimeTask, BaseCombatTask):
                     self.walk_to_treasure()
                     self.pick_f(handle_claim=False)
                 except Exception as claim_error:
-                    if isinstance(claim_error, (NotInCombatException, CharDeadException)):
+                    if isinstance(claim_error, (TaskDisabledException, FinishedException, NotInCombatException, CharDeadException)):
                         raise
                     raise ClaimRewardException(str(claim_error)) from claim_error
             except (NotInCombatException, CharDeadException) as death_err:
@@ -270,6 +270,8 @@ class DomainTask(WWOneTimeTask, BaseCombatTask):
                     try:
                         self.revive_at_tower_and_heal()
                         self._last_recovery_reason = 'death'
+                    except (TaskDisabledException, FinishedException):
+                        raise
                     except Exception as heal_err:
                         logger.warning(f'farm_in_domain fallback heal failed: {heal_err}')
                 self._domain_runs_done = runs

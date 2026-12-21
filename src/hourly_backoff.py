@@ -271,6 +271,38 @@ def _stop_running_task():
     return _suspend_active_tasks()
 
 
+def _wait_for_executor_idle(executor, exit_event=None, timeout=5.0, poll=0.2):
+    """Ensure the executor has no stuck active task before resuming."""
+    if executor is None:
+        return True
+    current = getattr(executor, 'current_task', None)
+    if current is None:
+        return True
+    logger.info(
+        'hourly backoff: executor still running %s before resume; requesting stop',
+        getattr(current, 'name', current),
+    )
+    try:
+        if hasattr(executor, 'stop_current_task'):
+            executor.stop_current_task()
+        elif hasattr(current, 'disable'):
+            current.disable()
+    except Exception:
+        logger.exception('hourly backoff: failed to stop leftover task before resume')
+    import time
+    deadline = time.monotonic() + max(0.0, float(timeout))
+    while time.monotonic() < deadline:
+        if exit_event is not None and exit_event.is_set():
+            return False
+        if getattr(executor, 'current_task', None) is None:
+            return True
+        if exit_event is not None:
+            exit_event.wait(poll)
+        else:
+            time.sleep(poll)
+    return getattr(executor, 'current_task', None) is None
+
+
 def resume_tasks(tasks):
     """Resume one-time tasks that were suspended by the hourly backoff window."""
     if not tasks:
@@ -286,6 +318,13 @@ def resume_tasks(tasks):
     controller = getattr(getattr(og, 'app', None), 'start_controller', None)
     if controller is None:
         logger.warning('hourly backoff: start controller unavailable, skip resume')
+        return False
+    executor = _get_executor(og)
+    if not _wait_for_executor_idle(executor, exit_event=exit_event):
+        logger.warning(
+            'hourly backoff: executor is still busy with %s; skip resume to avoid resurrecting stuck task',
+            getattr(getattr(executor, 'current_task', None), 'name', 'unknown'),
+        )
         return False
     try:
         from src.schedule_runtime import reset_launch_consumption

@@ -231,6 +231,49 @@ class TestLegacyScheduleSync(unittest.TestCase):
             source_xml = manager._generate_task_xml("test", 1, ws.TriggerType.DAILY, auto_exit=True)
         self.assertIn("<Arguments>main.py -t 1 -e</Arguments>", source_xml)
 
+    def test_rewrite_task_xml_adds_main_py_when_not_frozen(self):
+        from unittest import mock
+        xml = "<Task><Actions><Exec><Command>old.exe</Command><Arguments>-t DailyTask -e</Arguments><WorkingDirectory>C:\\old</WorkingDirectory></Exec></Actions></Task>"
+        with mock.patch("sys.frozen", False, create=True):
+            rewritten = rh._rewrite_task_xml_paths(xml)
+        self.assertIn("<Arguments>main.py -t DailyTask -e</Arguments>", rewritten)
+
+    def test_repair_stale_schedule_tasks_fixes_missing_and_skips_valid(self):
+        import sys
+        from unittest import mock
+        exe_path = str(Path(sys.executable).resolve())
+        cwd = os.getcwd()
+        stale_xml = (
+            "<Task><RegistrationInfo><Author>Monster-ww</Author></RegistrationInfo>"
+            "<Actions><Exec>"
+            "<Command>Z:\\nonexistent\\AppRuntime-offline\\AppRuntime.exe</Command>"
+            "<Arguments>-t src.task.CustomFlowTask.CustomFlowTask -e</Arguments>"
+            "<WorkingDirectory>Z:\\nonexistent\\AppRuntime-offline</WorkingDirectory>"
+            "</Exec></Actions></Task>"
+        )
+        valid_xml = (
+            "<Task><RegistrationInfo><Author>AppRuntime</Author></RegistrationInfo>"
+            "<Actions><Exec>"
+            f"<Command>{exe_path}</Command>"
+            "<Arguments>main.py -t src.task.CustomFlowTask.CustomFlowTask -e</Arguments>"
+            f"<WorkingDirectory>{cwd}</WorkingDirectory>"
+            "</Exec></Actions></Task>"
+        )
+        folder = _FakeFolder("\\AppRuntime", [
+            _FakeTask("T0021", stale_xml),
+            _FakeTask("T0024", valid_xml),
+        ])
+        service = _FakeService({"\\AppRuntime": folder})
+        with mock.patch("sys.frozen", False, create=True):
+            repaired = rh.repair_stale_schedule_tasks(service=service)
+        self.assertEqual(1, repaired)
+        fixed_xml = folder.tasks["T0021"].Definition.XmlText
+        self.assertIn(f"<Command>{exe_path}</Command>", fixed_xml)
+        self.assertIn(f"<WorkingDirectory>{cwd}</WorkingDirectory>", fixed_xml)
+        self.assertIn("<Arguments>main.py -t src.task.CustomFlowTask.CustomFlowTask -e</Arguments>", fixed_xml)
+        self.assertIn("<Author>AppRuntime</Author>", fixed_xml)
+        self.assertEqual(valid_xml, folder.tasks["T0024"].Definition.XmlText)
+
 
 class TestLegacyLogCleanup(unittest.TestCase):
     def test_removes_legacy_and_old_launcher_logs_only(self):

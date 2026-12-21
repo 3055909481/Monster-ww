@@ -378,6 +378,7 @@ def install():
     _INSTALLED = True
     # 每个补丁独立兜底：一个 UI 补丁失败不能连带禁用 COM 容错/删除回退。
     for patch in (_patch_schedule_root_path, _sync_legacy_schedule_tasks,
+                  _repair_stale_schedule_tasks,
                   _patch_create_dialog, _patch_modify_dialog, _patch_task_created,
                   _patch_task_modified, _patch_create_task,
                   _patch_serialized_task_name, _patch_description,
@@ -404,6 +405,15 @@ def _sync_legacy_schedule_tasks():
         sync_legacy_schedule_tasks()
     except Exception:
         logger.debug('legacy schedule sync skipped', exc_info=True)
+
+
+def _repair_stale_schedule_tasks():
+    """修复失效的计划任务路径（例如从离线版切换到便携版或移动安装目录）。"""
+    try:
+        from src.runtime_hardening import repair_stale_schedule_tasks
+        repair_stale_schedule_tasks()
+    except Exception:
+        logger.debug('stale schedule repair skipped', exc_info=True)
 
 
 def _patch_create_dialog():

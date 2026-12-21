@@ -229,7 +229,7 @@ class TestWatcherStateMachine(unittest.TestCase):
         executor = SimpleNamespace(
             current_task=task,
             onetime_task_queue=[],
-            stop_current_task=lambda: stopped.append(task.exit_after_task),
+            stop_current_task=lambda: (stopped.append(task.exit_after_task), setattr(executor, 'current_task', None)),
         )
         started = []
         controller = SimpleNamespace(
@@ -273,6 +273,67 @@ class TestWatcherStateMachine(unittest.TestCase):
             watcher.tick(datetime(2026, 12, 20, 8, 5, 0))
         self.assertEqual(resumed, [])
         self.assertGreaterEqual(len(left), 1)
+
+    def test_resume_tasks_waits_for_executor_idle_and_skips_if_stuck(self):
+        task = SimpleNamespace(name='CustomFlowTask', exit_after_task=False)
+        started = []
+        stop_calls = []
+        executor = SimpleNamespace(
+            current_task=task,
+            stop_current_task=lambda: (stop_calls.append(1), setattr(executor, 'current_task', None)),
+        )
+        controller = SimpleNamespace(start=lambda t, exit_after=False: started.append((t, exit_after)))
+        og = SimpleNamespace(executor=executor, exit_event=None, app=SimpleNamespace(start_controller=controller))
+        with patch.dict('sys.modules', {'Mon': SimpleNamespace(og=og)}), \
+                patch('src.schedule_runtime.reset_launch_consumption'):
+            self.assertTrue(hb.resume_tasks([(task, True)]))
+        self.assertEqual(stop_calls, [1])
+        self.assertEqual(started, [(task, True)])
+
+        stuck_started = []
+        stuck_stops = []
+        stuck_executor = SimpleNamespace(
+            current_task=task,
+            stop_current_task=lambda: stuck_stops.append(1),
+        )
+        stuck_controller = SimpleNamespace(start=lambda t, exit_after=False: stuck_started.append((t, exit_after)))
+        stuck_og = SimpleNamespace(executor=stuck_executor, exit_event=None, app=SimpleNamespace(start_controller=stuck_controller))
+        with patch.dict('sys.modules', {'Mon': SimpleNamespace(og=stuck_og)}), \
+                patch.object(hb, '_wait_for_executor_idle', return_value=False):
+            self.assertFalse(hb.resume_tasks([(task, True)]))
+        self.assertEqual(stuck_started, [])
+
+    def test_tacet_clear_propagates_task_disabled(self):
+        from Mon import TaskDisabledException
+        from src.task.TacetTask import TacetTask
+        t = object.__new__(TacetTask)
+        t.combat_once = lambda **kw: (_ for _ in ()).throw(TaskDisabledException())
+        with self.assertRaises(TaskDisabledException):
+            t.clear_tacet_and_reach_reward()
+
+    def test_domain_farm_propagates_task_disabled(self):
+        from Mon import TaskDisabledException
+        from src.task.DomainTask import DomainTask
+        d = object.__new__(DomainTask)
+        d.info = {}
+        d.stamina_once = 40
+        d.walk_until_f = lambda **kw: None
+        d.pick_f = lambda **kw: None
+        d.combat_once = lambda **kw: None
+        d.sleep = lambda *a, **kw: None
+        d.walk_to_treasure = lambda: (_ for _ in ()).throw(TaskDisabledException())
+        with self.assertRaises(TaskDisabledException):
+            d.farm_in_domain(must_use=40)
+
+    def test_custom_flow_is_game_window_alive_and_skips_ensure_main(self):
+        from src.task.CustomFlowTask import CustomFlowTask
+        c = object.__new__(CustomFlowTask)
+        c._executor = SimpleNamespace(device_manager=SimpleNamespace(hwnd_window=SimpleNamespace(exists=0, hwnd=0)))
+        self.assertFalse(c._is_game_window_alive())
+        c._executor = SimpleNamespace(device_manager=SimpleNamespace(hwnd_window=SimpleNamespace(exists=1, hwnd=12345)))
+        self.assertTrue(c._is_game_window_alive())
+        c._executor = None
+        self.assertTrue(c._is_game_window_alive())
 
 
 if __name__ == '__main__':
