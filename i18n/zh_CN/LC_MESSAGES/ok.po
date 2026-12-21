@@ -2769,3 +2769,39 @@ msgstr "队伍已导入并保存为方案 {variant}。"
 
 msgid "The previous code was kept in the variants."
 msgstr "原代码已保留在已保存方案中。"
+
+msgid "Developer"
+msgstr "开发者"
+
+msgid "Enable MCP Server"
+msgstr "启用 MCP 服务器"
+
+msgid "Allow local coding agents to control this app and run Python code"
+msgstr "允许编码代理通过 MCP 控制本应用并运行 Python 代码"
+
+msgid "MCP Host"
+msgstr "MCP 监听 IP"
+
+msgid "IP address to bind the MCP server (127.0.0.1 for local only, 0.0.0.0 for LAN access)"
+msgstr "MCP 服务器绑定的 IP 地址（127.0.0.1 仅本机，0.0.0.0 允许局域网访问）"
+
+msgid "MCP Port"
+msgstr "MCP 端口"
+
+msgid "Port for the MCP server (1-65535; increments automatically if occupied)"
+msgstr "MCP 服务器监听端口（1-65535，端口被占用时自动顺延）"
+
+msgid "MCP Password"
+msgstr "MCP 访问密码"
+
+msgid "Bearer token / password for MCP authentication (leave empty to auto-generate a random token)"
+msgstr "MCP 鉴权密码 / Bearer Token（留空则每次启动自动生成随机令牌）"
+
+msgid "Apply MCP Settings"
+msgstr "应用 MCP 配置"
+
+msgid "Restart MCP Server"
+msgstr "重启 MCP 服务器"
+
+msgid "Restart the running MCP server to apply Host, Port, and Password changes"
+msgstr "重启正在运行的 MCP 服务器以使 IP、端口和密码修改生效"
