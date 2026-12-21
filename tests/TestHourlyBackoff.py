@@ -125,7 +125,7 @@ class TestWatcherStateMachine(unittest.TestCase):
             watcher.tick(datetime(2026, 12, 20, 8, 6, 0))
         self.assertEqual(
             calls,
-            ['suppress_on', 'stop', 'close', 'close', 'restore', 'suppress_off'],
+            ['suppress_on', 'stop', 'close', 'stop', 'close', 'restore', 'suppress_off'],
         )
 
     def test_no_restore_when_nothing_was_closed(self):
@@ -188,6 +188,91 @@ class TestWatcherStateMachine(unittest.TestCase):
         # 30 + 30 would cover the full hour without clamping; capped to 30/29 so minute 29 is outside.
         self.assertTrue(hb.in_backoff_window(datetime(2026, 12, 20, 8, 28, 59), 30, 30))
         self.assertFalse(hb.in_backoff_window(datetime(2026, 12, 20, 8, 29, 0), 30, 30))
+
+    def test_suspended_task_resumed_after_window_even_without_closed_client(self):
+        watcher = self._watcher()
+        fake_task = SimpleNamespace(name='DailyTask', exit_after_task=True)
+        resumed = []
+        restored = []
+        with patch.object(hb, 'read_settings', return_value=(True, 5, 5)), \
+                patch.object(hb, 'close_clients', return_value=0), \
+                patch.object(hb, 'restore_client', side_effect=lambda: restored.append(1)), \
+                patch.object(hb, 'resume_tasks', side_effect=lambda items: resumed.extend(items) or True), \
+                patch.object(hb, '_stop_running_task', side_effect=[[(fake_task, True)], []]), \
+                patch.object(watcher, '_enter_auto_exit_suppress'), \
+                patch.object(watcher, '_leave_auto_exit_suppress'):
+            watcher.tick(datetime(2026, 12, 20, 7, 59, 0))
+            watcher.tick(datetime(2026, 12, 20, 8, 0, 0))
+            watcher.tick(datetime(2026, 12, 20, 8, 5, 0))
+        self.assertEqual(resumed, [(fake_task, True)])
+        self.assertEqual(restored, [])
+
+    def test_task_launched_mid_window_is_captured_and_resumed(self):
+        watcher = self._watcher()
+        late_task = SimpleNamespace(name='RoutineTask', exit_after_task=True)
+        resumed = []
+        with patch.object(hb, 'read_settings', return_value=(True, 5, 5)), \
+                patch.object(hb, 'close_clients', return_value=1), \
+                patch.object(hb, 'restore_client'), \
+                patch.object(hb, 'resume_tasks', side_effect=lambda items: resumed.extend(items) or True), \
+                patch.object(hb, '_stop_running_task', side_effect=[[], [(late_task, True)]]), \
+                patch.object(watcher, '_enter_auto_exit_suppress'), \
+                patch.object(watcher, '_leave_auto_exit_suppress'):
+            watcher.tick(datetime(2026, 12, 20, 7, 55, 0))
+            watcher.tick(datetime(2026, 12, 20, 8, 0, 5))
+            watcher.tick(datetime(2026, 12, 20, 8, 5, 0))
+        self.assertEqual(resumed, [(late_task, True)])
+
+    def test_suspend_clears_exit_after_and_resume_restores_schedule_args(self):
+        task = SimpleNamespace(name='RoutineTask', exit_after_task=True)
+        stopped = []
+        executor = SimpleNamespace(
+            current_task=task,
+            onetime_task_queue=[],
+            stop_current_task=lambda: stopped.append(task.exit_after_task),
+        )
+        started = []
+        controller = SimpleNamespace(
+            _active_task=None,
+            _pending=(None, []),
+            cancel_start=lambda: None,
+            start=lambda t, exit_after=False: started.append((t, exit_after)),
+        )
+        fake_og = SimpleNamespace(
+            executor=executor,
+            app=SimpleNamespace(start_controller=controller),
+            exit_event=None,
+            ok=SimpleNamespace(args={}),
+        )
+        reset_calls = []
+        with patch.dict('sys.modules', {'Mon': SimpleNamespace(og=fake_og)}), \
+                patch('src.schedule_runtime.reset_launch_consumption',
+                      side_effect=lambda: reset_calls.append(1)):
+            suspended = hb._suspend_active_tasks()
+            self.assertEqual(suspended, [(task, True)])
+            self.assertFalse(task.exit_after_task)
+            self.assertEqual(stopped, [False])
+            self.assertTrue(hb.resume_tasks(suspended))
+        self.assertEqual(reset_calls, [1])
+        self.assertEqual(started, [(task, True)])
+
+    def test_stop_during_window_skips_resume_and_releases_suppress(self):
+        watcher = self._watcher()
+        fake_task = SimpleNamespace(name='DailyTask', exit_after_task=False)
+        resumed = []
+        left = []
+        with patch.object(hb, 'read_settings', return_value=(True, 5, 5)), \
+                patch.object(hb, 'close_clients', return_value=1), \
+                patch.object(hb, 'restore_client'), \
+                patch.object(hb, 'resume_tasks', side_effect=lambda items: resumed.extend(items)), \
+                patch.object(hb, '_stop_running_task', return_value=[(fake_task, False)]), \
+                patch.object(watcher, '_enter_auto_exit_suppress'), \
+                patch.object(watcher, '_leave_auto_exit_suppress', side_effect=lambda: left.append(1)):
+            watcher.tick(datetime(2026, 12, 20, 7, 59, 0))
+            watcher.stop()
+            watcher.tick(datetime(2026, 12, 20, 8, 5, 0))
+        self.assertEqual(resumed, [])
+        self.assertGreaterEqual(len(left), 1)
 
 
 if __name__ == '__main__':

@@ -130,24 +130,183 @@ def _get_executor(og):
     return executor
 
 
-def _stop_running_task():
-    """Abort a running one-time task so killing the client cannot exit the app."""
+def _is_trigger_task(task):
+    try:
+        from Mon.task.task import TriggerTask
+        return isinstance(task, TriggerTask)
+    except Exception:
+        return False
+
+
+def _cli_exit_after():
+    """Return True when the current process was launched with ``-e`` / ``--exit``."""
     try:
         from Mon import og
-        executor = _get_executor(og)
-        current = getattr(executor, 'current_task', None) if executor is not None else None
-        if current is None:
-            return
-        try:
-            from Mon.task.task import TriggerTask
-            if isinstance(current, TriggerTask):
-                return
-        except Exception:
-            pass
-        logger.info('hourly backoff: stopping running task %s', getattr(current, 'name', current))
-        executor.stop_current_task()
+        args = getattr(getattr(og, 'ok', None), 'args', None) or {}
+        if args.get('exit'):
+            return True
     except Exception:
-        logger.exception('hourly backoff: failed to stop running task')
+        pass
+    import sys
+    return any(arg in ('-e', '--exit') for arg in (getattr(sys, 'argv', None) or ()))
+
+
+def _append_unique_task(target_list, task, exit_after):
+    if task is None or isinstance(task, int) or _is_trigger_task(task):
+        return
+    for idx, (existing, existing_exit) in enumerate(target_list):
+        if existing is task:
+            if exit_after and not existing_exit:
+                target_list[idx] = (existing, True)
+            return
+    target_list.append((task, bool(exit_after)))
+
+
+def _suspend_active_tasks():
+    """Abort running/queued/pending one-time tasks and return ``[(task, exit_after), ...]``.
+
+    Clears ``exit_after_task`` before aborting so TaskExecutor does not quit the
+    app during the backoff window; the saved ``exit_after`` flag is reapplied
+    when :func:`resume_tasks` restarts the task after the window closes.
+    """
+    suspended = []
+    try:
+        from Mon import og
+    except Exception:
+        return suspended
+
+    executor = _get_executor(og)
+    if executor is not None:
+        current = getattr(executor, 'current_task', None)
+        if current is not None and not _is_trigger_task(current):
+            exit_after = bool(getattr(current, 'exit_after_task', False))
+            try:
+                current.exit_after_task = False
+            except Exception:
+                pass
+            _append_unique_task(suspended, current, exit_after)
+            logger.info(
+                'hourly backoff: suspending running task %s (exit_after=%s)',
+                getattr(current, 'name', current), exit_after,
+            )
+            try:
+                if hasattr(executor, 'stop_current_task'):
+                    executor.stop_current_task()
+                elif hasattr(current, 'disable'):
+                    current.disable()
+            except Exception:
+                logger.exception('hourly backoff: failed to stop running task')
+
+        queue_obj = getattr(executor, 'onetime_task_queue', None)
+        if queue_obj:
+            lock = getattr(executor, 'lock', None)
+            if lock is not None:
+                with lock:
+                    queued = list(queue_obj)
+                    queue_obj.clear()
+            else:
+                queued = list(queue_obj)
+                if hasattr(queue_obj, 'clear'):
+                    queue_obj.clear()
+            for qtask in queued:
+                if _is_trigger_task(qtask):
+                    continue
+                exit_after = bool(getattr(qtask, 'exit_after_task', False))
+                try:
+                    qtask.exit_after_task = False
+                except Exception:
+                    pass
+                try:
+                    if hasattr(qtask, 'disable'):
+                        qtask.disable()
+                except Exception:
+                    pass
+                _append_unique_task(suspended, qtask, exit_after)
+                logger.info(
+                    'hourly backoff: suspending queued task %s (exit_after=%s)',
+                    getattr(qtask, 'name', qtask), exit_after,
+                )
+
+    controller = getattr(getattr(og, 'app', None), 'start_controller', None)
+    if controller is not None:
+        found_pending = []
+        active = controller.__dict__.get('_active_task') if hasattr(controller, '__dict__') else None
+        if active is not None:
+            found_pending.append(active)
+        pending_pair = getattr(controller, '_pending', None)
+        if isinstance(pending_pair, (tuple, list)) and len(pending_pair) == 2:
+            p_lock, p_tasks = pending_pair
+            if p_lock is not None:
+                with p_lock:
+                    found_pending.extend(list(p_tasks))
+            else:
+                found_pending.extend(list(p_tasks))
+        cli_exit = _cli_exit_after()
+        has_controller_task = False
+        for ptask in found_pending:
+            if ptask is None or isinstance(ptask, int) or _is_trigger_task(ptask):
+                continue
+            has_controller_task = True
+            exit_after = bool(getattr(ptask, 'exit_after_task', False) or cli_exit)
+            try:
+                ptask.exit_after_task = False
+            except Exception:
+                pass
+            _append_unique_task(suspended, ptask, exit_after)
+            logger.info(
+                'hourly backoff: suspending pending start task %s (exit_after=%s)',
+                getattr(ptask, 'name', ptask), exit_after,
+            )
+        if has_controller_task and hasattr(controller, 'cancel_start'):
+            try:
+                controller.cancel_start()
+            except Exception:
+                logger.exception('hourly backoff: failed to cancel pending start')
+
+    return suspended
+
+
+def _stop_running_task():
+    """Backward-compatible helper: suspend running/queued/pending one-time tasks."""
+    return _suspend_active_tasks()
+
+
+def resume_tasks(tasks):
+    """Resume one-time tasks that were suspended by the hourly backoff window."""
+    if not tasks:
+        return False
+    try:
+        from Mon import og
+    except Exception as error:
+        logger.warning('hourly backoff: runtime unavailable, skip resume: %s', error)
+        return False
+    exit_event = getattr(og, 'exit_event', None)
+    if exit_event is not None and exit_event.is_set():
+        return False
+    controller = getattr(getattr(og, 'app', None), 'start_controller', None)
+    if controller is None:
+        logger.warning('hourly backoff: start controller unavailable, skip resume')
+        return False
+    try:
+        from src.schedule_runtime import reset_launch_consumption
+        reset_launch_consumption()
+    except Exception as error:
+        logger.debug('hourly backoff: reset_launch_consumption skipped: %s', error)
+    resumed = 0
+    for task, exit_after in tasks:
+        try:
+            logger.info(
+                'hourly backoff: resuming task %s (exit_after=%s)',
+                getattr(task, 'name', task), exit_after,
+            )
+            controller.start(task, exit_after=bool(exit_after))
+            resumed += 1
+        except Exception:
+            logger.exception(
+                'hourly backoff: failed to resume task %s',
+                getattr(task, 'name', task),
+            )
+    return resumed > 0
 
 
 def restore_client():
@@ -197,6 +356,7 @@ class HourlyBackoff:
         self._thread = None
         self._in_window = False
         self._closed_any = False
+        self._suspended_tasks = []
         self._suppress_cm = None
 
     def start(self):
@@ -210,6 +370,7 @@ class HourlyBackoff:
 
     def stop(self):
         self._stop.set()
+        self._suspended_tasks.clear()
         self._leave_auto_exit_suppress()
 
     def _run(self):
@@ -251,8 +412,9 @@ class HourlyBackoff:
                     now.strftime('%H:%M:%S'), before, after,
                 )
                 self._enter_auto_exit_suppress()
-                _stop_running_task()
             self._in_window = True
+            for task, exit_after in (_stop_running_task() or ()):
+                _append_unique_task(self._suspended_tasks, task, exit_after)
             closed = close_clients()
             if closed:
                 self._closed_any = True
@@ -263,16 +425,24 @@ class HourlyBackoff:
             logger.info('hourly backoff: window left at %s', now.strftime('%H:%M:%S'))
             should_restore = self._closed_any
             self._closed_any = False
-            if should_restore and not self._stop.is_set():
-                logger.info('hourly backoff: restoring game client and login')
-                try:
-                    restore_client()
-                finally:
-                    self._leave_auto_exit_suppress()
-            else:
+            tasks_to_resume = list(self._suspended_tasks)
+            self._suspended_tasks.clear()
+            try:
+                if not self._stop.is_set():
+                    if tasks_to_resume:
+                        logger.info(
+                            'hourly backoff: resuming %d suspended task(s)',
+                            len(tasks_to_resume),
+                        )
+                        resume_tasks(tasks_to_resume)
+                    elif should_restore:
+                        logger.info('hourly backoff: restoring game client and login')
+                        restore_client()
+            finally:
                 self._leave_auto_exit_suppress()
         else:
             self._closed_any = False
+            self._suspended_tasks.clear()
 
 
 def install():

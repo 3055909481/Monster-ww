@@ -210,6 +210,27 @@ class TestLegacyScheduleSync(unittest.TestCase):
         self.assertIn("[appruntime-original-name]", xml)
         self.assertNotIn("[ok-original-name]", xml)
 
+    def test_rewrite_task_xml_strips_main_py_when_frozen(self):
+        from unittest import mock
+        xml = "<Task><Actions><Exec><Command>old.exe</Command><Arguments>main.py -t DailyTask -e</Arguments><WorkingDirectory>C:\\old</WorkingDirectory></Exec></Actions></Task>"
+        with mock.patch("sys.frozen", True, create=True):
+            rewritten = rh._rewrite_task_xml_paths(xml)
+        self.assertIn("<Arguments>-t DailyTask -e</Arguments>", rewritten)
+        with mock.patch("sys.frozen", False, create=True):
+            non_frozen = rh._rewrite_task_xml_paths(xml)
+        self.assertIn("<Arguments>main.py -t DailyTask -e</Arguments>", non_frozen)
+
+    def test_generate_task_xml_omits_main_py_when_frozen(self):
+        from unittest import mock
+        from Mon.util import windows_schedule as ws
+        manager = ws.WindowsScheduleManager({"gui_title": "AppRuntime"})
+        with mock.patch("sys.frozen", True, create=True):
+            frozen_xml = manager._generate_task_xml("test", 1, ws.TriggerType.DAILY, auto_exit=True)
+        self.assertIn("<Arguments>-t 1 -e</Arguments>", frozen_xml)
+        with mock.patch("sys.frozen", False, create=True):
+            source_xml = manager._generate_task_xml("test", 1, ws.TriggerType.DAILY, auto_exit=True)
+        self.assertIn("<Arguments>main.py -t 1 -e</Arguments>", source_xml)
+
 
 class TestLegacyLogCleanup(unittest.TestCase):
     def test_removes_legacy_and_old_launcher_logs_only(self):
