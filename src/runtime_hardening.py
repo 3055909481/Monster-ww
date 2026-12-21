@@ -322,6 +322,13 @@ def _rewrite_task_xml_paths(xml):
         text,
         count=1,
     )
+    if getattr(sys, "frozen", False):
+        text = re.sub(
+            r"<Arguments>\s*main\.py\s+",
+            "<Arguments>",
+            text,
+            count=1,
+        )
     return text
 
 
