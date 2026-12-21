@@ -1,12 +1,12 @@
 {
   "schema": 1,
-  "generated_at": "2026-12-21T11:07:42+00:00",
-  "run_id": "50784713894",
-  "commit": "54185a44ff7a51977f5c1780a7d4d2d6d27be000",
-  "build_tag": "v1.1.116",
-  "app_slug": "beryl-cobalt",
-  "app_title": "Beryl-Cobalt",
-  "log_basename": "Beryl-Cobalt-runtime",
-  "notifier_app_user_model_id": "Beryl-Cobalt.Shell",
-  "mutex_marker_prefix": "beryl-cobalt-script-"
+  "generated_at": "2026-12-21T13:32:10+00:00",
+  "run_id": "50808790533",
+  "commit": "d90380f75ba54df1368d8b666a4b38035c9befc3",
+  "build_tag": "v1.1.117",
+  "app_slug": "alder-flint",
+  "app_title": "Alder-Flint",
+  "log_basename": "Alder-Flint-runtime",
+  "notifier_app_user_model_id": "Alder-Flint.Shell",
+  "mutex_marker_prefix": "alder-flint-script-"
 }
