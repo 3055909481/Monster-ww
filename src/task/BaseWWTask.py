@@ -1924,6 +1924,12 @@ class BaseWWTask(BaseTask):
         re.compile(r'游戏即将重启|请重新启动游戏|game will restart|restart the game', re.IGNORECASE),
         re.compile(r'遊戲即將重啟|請重新啟動遊戲'),
     ]
+    # 资源下载完成弹窗：「资源下载已完成，可进入游戏」（点击确认直接继续，不会重启客户端）
+    _RESOURCE_DOWNLOAD_COMPLETE_TEXT = [
+        re.compile(r'资源下载已完成|下载已完成.*进入游戏|resource\s*download\s*complete', re.IGNORECASE),
+        re.compile(r'資源下載已完成|下載已完成.*進入遊戲'),
+    ]
+    _DOWNLOAD_HINT_RE = re.compile(r'下载完成|下載完成')
 
     def _game_client_process_names(self):
         """PC 客户端游戏本体进程名（排除常驻后台的启动器，避免干扰退出/重启判定）。"""
@@ -2065,6 +2071,30 @@ class BaseWWTask(BaseTask):
                 self.log_warning(self.tr('start_device after update failed: {error}').format(error=error))
         return True
 
+    def handle_resource_download_complete(self, texts=None):
+        """处理登录阶段的「资源下载已完成，可进入游戏」弹窗。
+
+        点击「确认」后游戏会直接继续进入登录/大世界，不会重启客户端，
+        因此不置 `_update_restart_pending` 或 `_login_restart_detected`。
+        """
+        texts = texts if texts is not None else self.ocr(log=self.debug)
+        if not self.find_boxes(texts, match=self._RESOURCE_DOWNLOAD_COMPLETE_TEXT):
+            return False
+        self.log_info(self.tr('Resource download completed; clicking confirm to enter the game'))
+        box_of_screen = getattr(self, 'box_of_screen', None)
+        boundary = (
+            box_of_screen(0.25, 0.30, 0.80, 0.78, hcenter=True, vcenter=True)
+            if callable(box_of_screen)
+            else None
+        )
+        confirm = self.find_boxes(texts, boundary=boundary, match=["确认", "確認", "Confirm"])
+        if confirm:
+            self.click(confirm[0], after_sleep=1.5)
+        else:
+            # OCR 漏识按钮时兜底点击弹窗「确认」按钮中心
+            self.click(0.66, 0.65, after_sleep=1.5)
+        return True
+
     def check_update_restart_during_login(self, texts=None):
         """登录/选号阶段检测更新弹窗，返回本次是否正在处理更新。
 
@@ -2089,6 +2119,10 @@ class BaseWWTask(BaseTask):
             if texts is None:
                 texts = self.ocr()
             detected = bool(self.handle_game_update_restart(texts))
+            if not detected:
+                handle_download_done = getattr(self, 'handle_resource_download_complete', None)
+                if callable(handle_download_done):
+                    handle_download_done(texts)
         except Exception as error:
             _base_diag('update-restart-check-failed', level=logging.WARNING,
                        error='{}: {}'.format(type(error).__name__, error))
@@ -2611,6 +2645,12 @@ class BaseWWTask(BaseTask):
                 self.login_screen_visible = True
                 return False
 
+            # 处理「资源下载已完成，可进入游戏」弹窗（点击确认后直接继续，不会重启）。
+            handle_download_done = getattr(self, 'handle_resource_download_complete', None)
+            if callable(handle_download_done) and handle_download_done(texts):
+                self.login_screen_visible = True
+                return False
+
             # 检测账号封禁弹窗：记录封禁/解封时间并关闭/退出弹窗，抛出 AccountBannedException 以便跳过该账号。
             handle_ban = getattr(self, 'handle_account_banned', None)
             if callable(handle_ban):
@@ -2636,6 +2676,10 @@ class BaseWWTask(BaseTask):
                     texts = self.ocr(log=self.debug)
                     if self.handle_game_update_restart(texts):
                         return False
+                    handle_download_done = getattr(self, 'handle_resource_download_complete', None)
+                    if callable(handle_download_done) and handle_download_done(texts):
+                        self.login_screen_visible = True
+                        return False
                     handle_disconnect = getattr(self, 'handle_server_disconnect_popup', None)
                     if callable(handle_disconnect) and handle_disconnect(texts):
                         self.login_screen_visible = True
@@ -2658,7 +2702,10 @@ class BaseWWTask(BaseTask):
                     self.log_info(self.tr('Click the Agree button!'))
                 return False
 
-            if start := self.find_boxes(texts, boundary='bottom_right', match=["开始游戏", re.compile("进入游戏")]):
+            if start := [
+                box for box in (self.find_boxes(texts, boundary='bottom_right', match=["开始游戏", re.compile("进入游戏")]) or [])
+                if not BaseWWTask._DOWNLOAD_HINT_RE.search(getattr(box, 'name', '') or '')
+            ]:
                 if not self.find_boxes(texts, boundary='bottom_right', match=LOGIN_TEXTS):
                     self.login_screen_visible = True
                     self.click(start)

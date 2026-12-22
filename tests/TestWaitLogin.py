@@ -112,6 +112,74 @@ class TestWaitLogin(unittest.TestCase):
         self.assertFalse(result)
         self.assertEqual(task.clicked, [])
 
+    def test_resource_download_complete_clicks_confirm_without_restart_flag(self):
+        task = object.__new__(BaseWWTask)
+        task._login_restart_detected = False
+        task._update_restart_pending = False
+        clicked = []
+        confirm_box = TextBox('确认')
+
+        def fake_find_boxes(texts, boundary=None, match=None):
+            if match is BaseWWTask._RESOURCE_DOWNLOAD_COMPLETE_TEXT:
+                return [TextBox('资源下载已完成，可进入游戏')]
+            if match == ["确认", "確認", "Confirm"]:
+                return [confirm_box]
+            return None
+
+        task.find_boxes = fake_find_boxes
+        task.box_of_screen = lambda *a, **kw: a
+        task.log_info = lambda *a, **kw: None
+        task.tr = lambda msg: msg
+        task.click = lambda target, after_sleep=0: clicked.append((target, after_sleep))
+
+        self.assertTrue(task.handle_resource_download_complete(texts=[TextBox('资源下载已完成，可进入游戏'), confirm_box]))
+        self.assertEqual(clicked, [(confirm_box, 1.5)])
+        self.assertFalse(task._login_restart_detected)
+        self.assertFalse(task._update_restart_pending)
+
+    def test_resource_download_complete_falls_back_to_button_center(self):
+        task = object.__new__(BaseWWTask)
+        clicked = []
+
+        def fake_find_boxes(texts, boundary=None, match=None):
+            if match is BaseWWTask._RESOURCE_DOWNLOAD_COMPLETE_TEXT:
+                return [TextBox('资源下载已完成，可进入游戏')]
+            return None
+
+        task.find_boxes = fake_find_boxes
+        task.box_of_screen = lambda *a, **kw: a
+        task.log_info = lambda *a, **kw: None
+        task.tr = lambda msg: msg
+        task.click = lambda x, y, after_sleep=0: clicked.append((x, y, after_sleep))
+
+        self.assertTrue(task.handle_resource_download_complete(texts=[TextBox('资源下载已完成，可进入游戏')]))
+        self.assertEqual(clicked, [(0.66, 0.65, 1.5)])
+
+    def test_wait_login_handles_resource_download_complete(self):
+        task = FakeLoginTask(frames=[[TextBox('资源下载已完成，可进入游戏'), TextBox('确认')]])
+        handled = []
+        task.handle_resource_download_complete = lambda texts=None: (handled.append(texts), True)[1]
+
+        result = BaseWWTask.wait_login(task)
+
+        self.assertFalse(result)
+        self.assertTrue(task.login_screen_visible)
+        self.assertEqual(len(handled), 1)
+
+    def test_wait_login_ignores_download_complete_hint_as_start_game(self):
+        task = FakeLoginTask(frames=[[TextBox('下载完成后即可进入游戏')]])
+        orig_find_boxes = task.find_boxes
+
+        def find_boxes(texts, boundary=None, match=None):
+            if boundary == 'bottom_right' and isinstance(match, list) and '开始游戏' in match:
+                return [TextBox('下载完成后即可进入游戏')]
+            return orig_find_boxes(texts, boundary=boundary, match=match)
+
+        task.find_boxes = find_boxes
+        result = BaseWWTask.wait_login(task)
+        self.assertFalse(result)
+        self.assertEqual(task.clicked, [])
+
 
 if __name__ == "__main__":
     unittest.main()
