@@ -2805,3 +2805,15 @@ msgstr "重启 MCP 服务器"
 
 msgid "Restart the running MCP server to apply Host, Port, and Password changes"
 msgstr "重启正在运行的 MCP 服务器以使 IP、端口和密码修改生效"
+
+msgid "Hourly Backoff Enabled"
+msgstr "启用整点退避"
+
+msgid "Hourly Backoff Server"
+msgstr "整点退避服务器限制"
+
+msgid "Hourly Backoff Before Minutes"
+msgstr "整点前退避分钟数"
+
+msgid "Hourly Backoff After Minutes"
+msgstr "整点后退避分钟数"
