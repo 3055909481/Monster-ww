@@ -336,5 +336,117 @@ class TestWatcherStateMachine(unittest.TestCase):
         self.assertTrue(c._is_game_window_alive())
 
 
+class TestServerScope(unittest.TestCase):
+    def test_read_server_scope_defaults_and_values(self):
+        for raw, expected in (
+            ('全部', '全部'),
+            ('国服', '国服'),
+            ('国际服', '国际服'),
+            ('未知服', '全部'),
+            (None, '全部'),
+        ):
+            cfg = {} if raw is None else {'Hourly Backoff Server': raw}
+            fake_og = SimpleNamespace(global_config=SimpleNamespace(get_config=lambda name, c=cfg: c))
+            with patch.dict('sys.modules', {'Mon': SimpleNamespace(og=fake_og)}):
+                self.assertEqual(hb.read_server_scope(), expected)
+
+    def test_infer_process_server_avoids_prefix_collision(self):
+        cfg = {
+            'CN Client Path': r'D:\Games\Wuthering Waves\Wuthering Waves Game\Wuthering Waves.exe',
+            'Global Client Path': r'D:\Games\Wuthering Waves GJ\Wuthering Waves\Wuthering Waves Game\Wuthering Waves.exe',
+        }
+        fake_og = SimpleNamespace(global_config=SimpleNamespace(get_config=lambda name: cfg))
+        with patch.dict('sys.modules', {'Mon': SimpleNamespace(og=fake_og)}):
+            self.assertEqual(
+                hb.infer_process_server(
+                    r'D:\Games\Wuthering Waves\Wuthering Waves Game\Client\Binaries\Win64\Client-Win64-Shipping.exe'
+                ),
+                '国服',
+            )
+            self.assertEqual(
+                hb.infer_process_server(
+                    r'D:\Games\Wuthering Waves GJ\Wuthering Waves\Wuthering Waves Game\Client\Binaries\Win64\Client-Win64-Shipping.exe'
+                ),
+                '国际服',
+            )
+            self.assertIsNone(hb.infer_process_server(r'E:\Other\Client-Win64-Shipping.exe'))
+
+    def test_list_and_close_clients_respects_server_scope(self):
+        cfg = {
+            'CN Client Path': r'D:\Games\WW-CN\Wuthering Waves.exe',
+            'Global Client Path': r'D:\Games\WW-GL\Wuthering Waves.exe',
+        }
+        fake_og = SimpleNamespace(global_config=SimpleNamespace(get_config=lambda name: cfg))
+        procs = [
+            _FakeProc(1, 'Client-Win64-Shipping.exe', r'D:\Games\WW-CN\Client\Client-Win64-Shipping.exe'),
+            _FakeProc(2, 'Client-Win64-Shipping.exe', r'D:\Games\WW-GL\Client\Client-Win64-Shipping.exe'),
+        ]
+        fake_psutil = SimpleNamespace(
+            process_iter=lambda attrs=None: procs,
+            wait_procs=lambda targets, timeout=3: (targets, []),
+        )
+        with patch.dict('sys.modules', {'Mon': SimpleNamespace(og=fake_og), 'psutil': fake_psutil}), \
+                patch.object(hb, 'get_active_server', return_value='国际服'):
+            self.assertEqual([p[0].pid for p in hb.list_client_processes('全部')], [1, 2])
+            self.assertEqual([p[0].pid for p in hb.list_client_processes('国服')], [1])
+            self.assertEqual([p[0].pid for p in hb.list_client_processes('国际服')], [2])
+            self.assertEqual(hb.close_clients('国服'), 1)
+        self.assertTrue(procs[0].killed)
+        self.assertFalse(procs[1].killed)
+
+    def test_list_clients_falls_back_to_active_server_when_unconfigured(self):
+        fake_og = SimpleNamespace(global_config=SimpleNamespace(get_config=lambda name: {}))
+        procs = [
+            _FakeProc(10, 'Client-Win64-Shipping.exe', r'E:\Unknown\Client-Win64-Shipping.exe'),
+        ]
+        fake_psutil = SimpleNamespace(process_iter=lambda attrs=None: procs)
+        with patch.dict('sys.modules', {'Mon': SimpleNamespace(og=fake_og), 'psutil': fake_psutil}):
+            with patch.object(hb, 'get_active_server', return_value='国际服'):
+                self.assertEqual(hb.list_client_processes('国服'), [])
+                self.assertEqual([p[0].pid for p in hb.list_client_processes('国际服')], [10])
+
+    def test_tick_skips_unrestricted_server_and_triggers_when_switched(self):
+        watcher = hb.HourlyBackoff()
+        task = SimpleNamespace(name='CustomFlowTask', exit_after_task=False)
+        stopped = []
+        closed_scopes = []
+        resumed = []
+        restored = []
+        with patch.object(hb, 'read_settings', return_value=(True, 5, 5)), \
+                patch.object(hb, 'read_server_scope', return_value='国服'), \
+                patch.object(hb, 'get_active_server', return_value='国际服'), \
+                patch.object(hb, '_stop_running_task', side_effect=lambda: stopped.append(1) or [(task, False)]), \
+                patch.object(hb, 'close_clients', side_effect=lambda s=None: closed_scopes.append(s) or 0), \
+                patch.object(hb, 'resume_tasks', side_effect=lambda items: resumed.extend(items)), \
+                patch.object(hb, 'restore_client', side_effect=lambda: restored.append(1)), \
+                patch.object(watcher, '_enter_auto_exit_suppress'), \
+                patch.object(watcher, '_leave_auto_exit_suppress'):
+            watcher.tick(datetime(2026, 12, 22, 7, 55, 0))
+            watcher.tick(datetime(2026, 12, 22, 8, 5, 0))
+        self.assertEqual(stopped, [])
+        self.assertEqual(closed_scopes, ['国服'])
+        self.assertEqual(resumed, [])
+        self.assertEqual(restored, [])
+
+        # Switching to CN inside the window immediately triggers backoff and resumes after.
+        active = {'server': '国际服'}
+        with patch.object(hb, 'read_settings', return_value=(True, 5, 5)), \
+                patch.object(hb, 'read_server_scope', return_value='国服'), \
+                patch.object(hb, 'get_active_server', side_effect=lambda: active['server']), \
+                patch.object(hb, '_stop_running_task', side_effect=lambda: stopped.append(1) or [(task, True)]), \
+                patch.object(hb, 'close_clients', side_effect=lambda s=None: closed_scopes.append(s) or 1 if active['server'] == '国服' else 0), \
+                patch.object(hb, 'resume_tasks', side_effect=lambda items: resumed.extend(items)), \
+                patch.object(hb, 'restore_client', side_effect=lambda: restored.append(1)), \
+                patch.object(watcher, '_enter_auto_exit_suppress'), \
+                patch.object(watcher, '_leave_auto_exit_suppress'):
+            watcher.tick(datetime(2026, 12, 22, 8, 56, 0))
+            self.assertEqual(stopped, [])
+            active['server'] = '国服'
+            watcher.tick(datetime(2026, 12, 22, 8, 57, 0))
+            self.assertEqual(stopped, [1])
+            watcher.tick(datetime(2026, 12, 22, 9, 5, 0))
+        self.assertEqual(resumed, [(task, True)])
+
+
 if __name__ == '__main__':
     unittest.main()

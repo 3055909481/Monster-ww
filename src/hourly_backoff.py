@@ -18,8 +18,15 @@ from datetime import datetime
 logger = logging.getLogger(__name__)
 
 ENABLED_KEY = 'Hourly Backoff Enabled'
+SERVER_KEY = 'Hourly Backoff Server'
 BEFORE_KEY = 'Hourly Backoff Before Minutes'
 AFTER_KEY = 'Hourly Backoff After Minutes'
+
+SERVER_SCOPE_ALL = '全部'
+SERVER_SCOPE_CN = '国服'
+SERVER_SCOPE_GLOBAL = '国际服'
+SERVER_SCOPE_OPTIONS = (SERVER_SCOPE_ALL, SERVER_SCOPE_CN, SERVER_SCOPE_GLOBAL)
+DEFAULT_SERVER_SCOPE = SERVER_SCOPE_ALL
 
 DEFAULT_ENABLED = True
 DEFAULT_BEFORE_MINUTES = 5
@@ -57,6 +64,82 @@ def read_settings():
     return enabled, before, after
 
 
+def read_server_scope():
+    """Read the server scope restriction from Basic Options."""
+    try:
+        from Mon import og
+        config = og.global_config.get_config('Basic Options')
+        value = config.get(SERVER_KEY, DEFAULT_SERVER_SCOPE)
+        if value in SERVER_SCOPE_OPTIONS:
+            return value
+    except Exception as error:
+        logger.debug('hourly backoff: server scope unavailable, using default: %s', error)
+    return DEFAULT_SERVER_SCOPE
+
+
+def get_active_server():
+    """Return the currently active server ('国服' or '国际服')."""
+    try:
+        import config as app_config
+        server = app_config.get_current_server()
+        if server in (SERVER_SCOPE_CN, SERVER_SCOPE_GLOBAL):
+            return server
+    except Exception as error:
+        logger.debug('hourly backoff: active server unavailable, using CN: %s', error)
+    return SERVER_SCOPE_CN
+
+
+def server_matches_scope(server, scope):
+    """Whether ``server`` is restricted by ``scope``."""
+    if not scope or scope == SERVER_SCOPE_ALL:
+        return True
+    return server == scope
+
+
+def _norm_dir(path_value):
+    if not isinstance(path_value, str) or not path_value.strip():
+        return ''
+    expanded = os.path.expandvars(path_value.strip().strip('"'))
+    norm = os.path.normcase(os.path.normpath(expanded))
+    return norm
+
+
+def _is_under_dir(exe_path, root_dir):
+    if not exe_path or not root_dir:
+        return False
+    norm_exe = _norm_dir(exe_path)
+    norm_root = root_dir.rstrip(os.sep)
+    return norm_exe == norm_root or norm_exe.startswith(norm_root + os.sep)
+
+
+def infer_process_server(exe_path):
+    """Infer whether ``exe_path`` belongs to CN or Global client based on configured paths."""
+    if not exe_path:
+        return None
+    roots = []
+    try:
+        from Mon import og
+        basic = og.global_config.get_config('Basic Options')
+    except Exception:
+        basic = {}
+    key_map = (
+        (SERVER_SCOPE_CN, 'CN Client Path'),
+        (SERVER_SCOPE_GLOBAL, 'Global Client Path'),
+    )
+    for server, key in key_map:
+        raw = basic.get(key) if isinstance(basic, dict) else None
+        if raw:
+            root = os.path.dirname(_norm_dir(raw))
+            if root:
+                roots.append((len(root), server, root))
+    # Match longest (most specific) root first to avoid prefix overlap.
+    roots.sort(key=lambda item: item[0], reverse=True)
+    for _, server, root in roots:
+        if _is_under_dir(exe_path, root):
+            return server
+    return None
+
+
 def in_backoff_window(now, before_minutes, after_minutes):
     """Whether ``now`` falls into the window around the nearest full hour.
 
@@ -78,13 +161,20 @@ def in_backoff_window(now, before_minutes, after_minutes):
     return False
 
 
-def list_client_processes():
-    """Return running WuWa client processes as ``(proc, exe_path, basename)``."""
+def list_client_processes(server_scope=None):
+    """Return running WuWa client processes as ``(proc, exe_path, basename)``.
+
+    When ``server_scope`` is ``'国服'`` or ``'国际服'``, only processes belonging
+    to that server are returned. Processes whose server cannot be inferred from
+    configured client paths fall back to comparing against ``get_active_server()``.
+    """
     found = []
     try:
         import psutil
     except Exception:
         return found
+    restrict = server_scope in (SERVER_SCOPE_CN, SERVER_SCOPE_GLOBAL)
+    active_server = get_active_server() if restrict else None
     for proc in psutil.process_iter(['pid', 'name', 'exe']):
         try:
             info = proc.info or {}
@@ -92,15 +182,22 @@ def list_client_processes():
             exe = str(info.get('exe') or '')
             base = os.path.basename(exe).lower() if exe else name
             if base in _CLIENT_EXE_NAMES or name in _CLIENT_EXE_NAMES:
+                if restrict:
+                    inferred = infer_process_server(exe)
+                    if inferred is not None:
+                        if inferred != server_scope:
+                            continue
+                    elif active_server != server_scope:
+                        continue
                 found.append((proc, exe, base or name))
         except Exception:
             continue
     return found
 
 
-def close_clients():
-    """Terminate every running WuWa client; returns the number signalled."""
-    targets = list_client_processes()
+def close_clients(server_scope=None):
+    """Terminate running WuWa clients matching ``server_scope``; returns the number signalled."""
+    targets = list_client_processes(server_scope=server_scope)
     if not targets:
         return 0
     closed = []
@@ -443,21 +540,45 @@ class HourlyBackoff:
     def tick(self, now=None):
         now = now or datetime.now()
         enabled, before, after = read_settings()
+        scope = read_server_scope()
         in_window = enabled and in_backoff_window(now, before, after)
         if in_window:
+            if scope == SERVER_SCOPE_ALL:
+                if not self._in_window:
+                    logger.info(
+                        'hourly backoff: window entered at %s (before=%d, after=%d, scope=%s)',
+                        now.strftime('%H:%M:%S'), before, after, scope,
+                    )
+                    self._enter_auto_exit_suppress()
+                self._in_window = True
+                for task, exit_after in (_stop_running_task() or ()):
+                    _append_unique_task(self._suspended_tasks, task, exit_after)
+                closed = close_clients()
+                if closed:
+                    self._closed_any = True
+                    logger.info('hourly backoff: closed %d game client process(es)', closed)
+                return
+
+            active_matches = server_matches_scope(get_active_server(), scope)
+            suspended_now = (_stop_running_task() or ()) if active_matches else ()
+            closed = close_clients(scope)
+            if not (active_matches or suspended_now or closed):
+                return
             if not self._in_window:
                 logger.info(
-                    'hourly backoff: window entered at %s (before=%d, after=%d)',
-                    now.strftime('%H:%M:%S'), before, after,
+                    'hourly backoff: window entered at %s (before=%d, after=%d, scope=%s)',
+                    now.strftime('%H:%M:%S'), before, after, scope,
                 )
                 self._enter_auto_exit_suppress()
             self._in_window = True
-            for task, exit_after in (_stop_running_task() or ()):
+            for task, exit_after in suspended_now:
                 _append_unique_task(self._suspended_tasks, task, exit_after)
-            closed = close_clients()
             if closed:
                 self._closed_any = True
-                logger.info('hourly backoff: closed %d game client process(es)', closed)
+                logger.info(
+                    'hourly backoff: closed %d game client process(es) (scope=%s)',
+                    closed, scope,
+                )
             return
         if self._in_window:
             self._in_window = False
