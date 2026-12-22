@@ -1,12 +1,12 @@
 {
   "schema": 1,
-  "generated_at": "2026-12-22T13:19:50+00:00",
-  "run_id": "51065361585",
-  "commit": "0f4aa0ac78616aba04ca6bf8176bad8f328a2069",
-  "build_tag": "v1.1.120",
-  "app_slug": "reed-orchid",
-  "app_title": "Reed-Orchid",
-  "log_basename": "Reed-Orchid-runtime",
-  "notifier_app_user_model_id": "Reed-Orchid.Shell",
-  "mutex_marker_prefix": "reed-orchid-script-"
+  "generated_at": "2026-12-22T14:13:58+00:00",
+  "run_id": "51075707613",
+  "commit": "61c0e534571933c12380b2ad603b432b7430d73e",
+  "build_tag": "v1.1.121",
+  "app_slug": "sage-vesper",
+  "app_title": "Sage-Vesper",
+  "log_basename": "Sage-Vesper-runtime",
+  "notifier_app_user_model_id": "Sage-Vesper.Shell",
+  "mutex_marker_prefix": "sage-vesper-script-"
 }
