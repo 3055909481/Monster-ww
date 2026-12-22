@@ -1,12 +1,12 @@
 {
   "schema": 1,
-  "generated_at": "2026-12-21T15:39:05+00:00",
-  "run_id": "50832882863",
-  "commit": "f8a69cba0919c7c4b529b47b696f2c7be0038658",
-  "build_tag": "v1.1.118",
-  "app_slug": "cobalt-linden",
-  "app_title": "Cobalt-Linden",
-  "log_basename": "Cobalt-Linden-runtime",
-  "notifier_app_user_model_id": "Cobalt-Linden.Shell",
-  "mutex_marker_prefix": "cobalt-linden-script-"
+  "generated_at": "2026-12-22T12:13:23+00:00",
+  "run_id": "51051035001",
+  "commit": "918a410182ad6f0ef3e4d615ee720beb16646ac9",
+  "build_tag": "v1.1.119",
+  "app_slug": "beryl-juniper",
+  "app_title": "Beryl-Juniper",
+  "log_basename": "Beryl-Juniper-runtime",
+  "notifier_app_user_model_id": "Beryl-Juniper.Shell",
+  "mutex_marker_prefix": "beryl-juniper-script-"
 }
