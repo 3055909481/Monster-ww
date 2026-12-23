@@ -1,12 +1,12 @@
 {
   "schema": 1,
-  "generated_at": "2026-12-22T14:13:58+00:00",
-  "run_id": "51075707613",
-  "commit": "61c0e534571933c12380b2ad603b432b7430d73e",
-  "build_tag": "v1.1.121",
-  "app_slug": "sage-vesper",
-  "app_title": "Sage-Vesper",
-  "log_basename": "Sage-Vesper-runtime",
-  "notifier_app_user_model_id": "Sage-Vesper.Shell",
-  "mutex_marker_prefix": "sage-vesper-script-"
+  "generated_at": "2026-12-23T15:16:22+00:00",
+  "run_id": "51363256900",
+  "commit": "dc528d5851c609054570a8e48819d054db1dee5d",
+  "build_tag": "v1.1.122",
+  "app_slug": "linden-vesper",
+  "app_title": "Linden-Vesper",
+  "log_basename": "Linden-Vesper-runtime",
+  "notifier_app_user_model_id": "Linden-Vesper.Shell",
+  "mutex_marker_prefix": "linden-vesper-script-"
 }
