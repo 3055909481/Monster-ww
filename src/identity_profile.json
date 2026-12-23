@@ -1,12 +1,12 @@
 {
   "schema": 1,
-  "generated_at": "2026-12-23T15:16:22+00:00",
-  "run_id": "51363256900",
-  "commit": "dc528d5851c609054570a8e48819d054db1dee5d",
-  "build_tag": "v1.1.122",
-  "app_slug": "linden-vesper",
-  "app_title": "Linden-Vesper",
-  "log_basename": "Linden-Vesper-runtime",
-  "notifier_app_user_model_id": "Linden-Vesper.Shell",
-  "mutex_marker_prefix": "linden-vesper-script-"
+  "generated_at": "2026-12-23T16:35:49+00:00",
+  "run_id": "51380242414",
+  "commit": "bffa4476260c9ec60115c520f39d4e31cab6f851",
+  "build_tag": "v1.1.123",
+  "app_slug": "fjord-pebble",
+  "app_title": "Fjord-Pebble",
+  "log_basename": "Fjord-Pebble-runtime",
+  "notifier_app_user_model_id": "Fjord-Pebble.Shell",
+  "mutex_marker_prefix": "fjord-pebble-script-"
 }
