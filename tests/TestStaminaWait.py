@@ -2,7 +2,7 @@
 
 from types import SimpleNamespace
 import unittest
-from unittest.mock import Mock, patch
+from unittest.mock import Mock, PropertyMock, patch
 
 from src.task.BaseWWTask import BaseWWTask
 from src.task.DomainTask import DomainTask
@@ -482,7 +482,7 @@ class TestBackupCrystalStamina(unittest.TestCase):
 
 
 class TestGetStaminaBackupFiltering(unittest.TestCase):
-    """get_stamina 仅读取 current/240 左侧最邻近的纯数字框作为备用结晶，不被右侧/非纯数字噪点覆盖。"""
+    """get_stamina 仅读取 current/240 右侧最邻近的纯数字框作为备用结晶，不被左侧/非纯数字/远端噪点覆盖。"""
 
     def _task_with_boxes(self, boxes):
         task = BaseWWTask.__new__(BaseWWTask)
@@ -492,36 +492,49 @@ class TestGetStaminaBackupFiltering(unittest.TestCase):
         task._record_profile_stamina = Mock()
         return task
 
-    def test_right_side_stray_digit_does_not_overwrite_backup(self):
+    def test_left_side_stray_digit_does_not_overwrite_backup(self):
         task = self._task_with_boxes([
-            SimpleNamespace(name='156', x=780),
-            SimpleNamespace(name='56/240', x=920),
-            SimpleNamespace(name='2', x=1050),
+            SimpleNamespace(name='2', x=600),
+            SimpleNamespace(name='59/240', x=720),
+            SimpleNamespace(name='159', x=960),
         ])
-        self.assertEqual(task.get_stamina(), (56, 156, 212))
+        self.assertEqual(task.get_stamina(), (59, 159, 218))
 
-    def test_non_pure_digit_left_box_is_ignored(self):
+    def test_non_pure_digit_right_box_is_ignored(self):
         task = self._task_with_boxes([
-            SimpleNamespace(name='156', x=780),
+            SimpleNamespace(name='59/240', x=720),
             SimpleNamespace(name='x2', x=840),
-            SimpleNamespace(name='56/240', x=920),
+            SimpleNamespace(name='159', x=960),
         ])
-        self.assertEqual(task.get_stamina(), (56, 156, 212))
+        self.assertEqual(task.get_stamina(), (59, 159, 218))
 
-    def test_multiple_left_digits_picks_closest_to_stamina(self):
+    def test_multiple_right_digits_picks_closest_to_stamina(self):
         task = self._task_with_boxes([
-            SimpleNamespace(name='12345', x=640),
-            SimpleNamespace(name='156', x=780),
-            SimpleNamespace(name='56/240', x=920),
+            SimpleNamespace(name='59/240', x=720),
+            SimpleNamespace(name='159', x=960),
+            SimpleNamespace(name='12345', x=1120),
         ])
-        self.assertEqual(task.get_stamina(), (56, 156, 212))
+        self.assertEqual(task.get_stamina(), (59, 159, 218))
 
-    def test_only_right_side_stray_digit_returns_zero_backup(self):
+    def test_only_left_side_stray_digit_returns_zero_backup(self):
         task = self._task_with_boxes([
-            SimpleNamespace(name='56/240', x=920),
-            SimpleNamespace(name='2', x=1050),
+            SimpleNamespace(name='2', x=600),
+            SimpleNamespace(name='59/240', x=720),
         ])
-        self.assertEqual(task.get_stamina(), (56, 0, 56))
+        self.assertEqual(task.get_stamina(), (59, 0, 59))
+
+    def test_far_right_stray_digit_filtered_by_width(self):
+        task = self._task_with_boxes([
+            SimpleNamespace(name='59/240', x=1050),
+            SimpleNamespace(name='99', x=1750),
+        ])
+        task_near = self._task_with_boxes([
+            SimpleNamespace(name='59/240', x=1050),
+            SimpleNamespace(name='159', x=1400),
+        ])
+        with patch.object(BaseWWTask, 'width', new_callable=PropertyMock, return_value=1920):
+            self.assertEqual(task.get_stamina(), (59, 0, 59))
+            self.assertEqual(task_near.get_stamina(), (59, 159, 218))
 
     def test_boxes_without_x_attribute_remain_compatible(self):
         task = self._task_with_boxes([

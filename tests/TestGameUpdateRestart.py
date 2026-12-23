@@ -117,6 +117,64 @@ class TestGameUpdateRestart(unittest.TestCase):
         self.assertTrue(result)
         task._game_client_process_running.assert_called_once_with()
 
+    def test_custom_flow_wait_resets_timeout_after_update_restart(self):
+        from Mon.task.exceptions import WaitFailedException
+        from src.task.CustomFlowTask import CustomFlowTask
+
+        calls = []
+        states = iter(['restart', 'world'])
+
+        def fake_wait_until(fn, time_out=0, settle_time=0, raise_if_not_found=False):
+            calls.append(time_out)
+            return bool(fn())
+
+        def fake_check(texts=None):
+            return next(states) == 'restart'
+
+        task = SimpleNamespace(
+            ocr=lambda: [],
+            check_update_restart_during_login=fake_check,
+            find_boxes=lambda texts, match=None: [],
+            _login_combo=lambda: None,
+            in_team_and_world=lambda: True,
+            wait_until=fake_wait_until,
+            sleep=lambda s: None,
+            log_info=Mock(),
+            tr=lambda text: text,
+            logged_in=False,
+            _update_restart_pending=True,
+            _login_restart_detected=False,
+        )
+        CustomFlowTask._wait_for_login_or_main(task, time_out=180, max_update_restarts=2)
+        self.assertEqual(calls, [180, 180])
+        self.assertTrue(task.logged_in)
+        self.assertFalse(task._update_restart_pending)
+
+        # Exceeding max_update_restarts still raises WaitFailedException.
+        overflow_calls = []
+
+        def always_restart_wait(fn, time_out=0, settle_time=0, raise_if_not_found=False):
+            overflow_calls.append(time_out)
+            return bool(fn())
+
+        overflow_task = SimpleNamespace(
+            ocr=lambda: [],
+            check_update_restart_during_login=lambda texts=None: True,
+            find_boxes=lambda texts, match=None: [],
+            _login_combo=lambda: None,
+            in_team_and_world=lambda: False,
+            wait_until=always_restart_wait,
+            sleep=lambda s: None,
+            log_info=Mock(),
+            tr=lambda text: text,
+            logged_in=False,
+            _update_restart_pending=False,
+            _login_restart_detected=False,
+        )
+        with self.assertRaises(WaitFailedException):
+            CustomFlowTask._wait_for_login_or_main(overflow_task, time_out=180, max_update_restarts=1)
+        self.assertEqual(overflow_calls, [180, 180])
+
 
 if __name__ == '__main__':
     unittest.main()

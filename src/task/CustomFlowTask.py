@@ -575,29 +575,61 @@ class CustomFlowTask(WWOneTimeTask, BaseCombatTask):
         self.set_flow_detail('等待进入登录界面或大世界...')
         self._wait_for_login_or_main()
 
-    def _wait_for_login_or_main(self, time_out=180):
-        """After a client launch, wait until a login screen or game world appears."""
-        def ready():
-            texts = self.ocr()
-            # A hot update may pop "更新完成，游戏即将重启" during launch. Handle
-            # it (confirm + re-launch), then keep waiting for the login screen;
-            # otherwise this wait times out and the login step fails.
-            if self.check_update_restart_during_login(texts):
-                return False
-            login_hits = [
-                b for b in self.find_boxes(texts, LOGIN_TEXTS)
-                if not re.search(r'登[录錄]状[态態]', getattr(b, 'name', '') or '')
-            ]
-            if self._login_combo() or login_hits:
-                return True
-            if self.in_team_and_world():
-                self.logged_in = True
-                self._update_restart_pending = False
-                return True
-            return False
+    def _wait_for_login_or_main(self, time_out=180, max_update_restarts=2):
+        """After a client launch, wait until a login screen or game world appears.
 
-        if not self.wait_until(ready, time_out=time_out, settle_time=2, raise_if_not_found=False):
-            raise WaitFailedException(self.tr('Timed out waiting for the client login screen or game world.'))
+        When a hot update restarts the client mid-wait, grant a fresh ``time_out``
+        window (up to ``max_update_restarts`` times) so the newly restarted game
+        is not prematurely timed out by the pre-restart deadline.
+        """
+        restarts_used = 0
+        while True:
+            restart_triggered = False
+
+            def ready():
+                nonlocal restart_triggered
+                texts = self.ocr()
+                # A hot update may pop "更新完成，游戏即将重启" during launch. Handle
+                # it (confirm + wait/re-launch), then restart the login timeout window.
+                if self.check_update_restart_during_login(texts):
+                    if restarts_used < max_update_restarts:
+                        restart_triggered = True
+                        return True
+                    return False
+                login_hits = [
+                    b for b in self.find_boxes(texts, LOGIN_TEXTS)
+                    if not re.search(r'登[录錄]状[态態]', getattr(b, 'name', '') or '')
+                ]
+                if self._login_combo() or login_hits:
+                    return True
+                if self.in_team_and_world():
+                    self.logged_in = True
+                    self._update_restart_pending = False
+                    return True
+                return False
+
+            matched = self.wait_until(ready, time_out=time_out, settle_time=2, raise_if_not_found=False)
+            if restart_triggered:
+                restarts_used += 1
+                self._login_restart_detected = False
+                self.log_info(
+                    self.tr('Game restarted for update; resetting login wait timeout ({used}/{max_restarts})').format(
+                        used=restarts_used, max_restarts=max_update_restarts,
+                    )
+                )
+                continue
+            if not matched and getattr(self, '_login_restart_detected', False) and restarts_used < max_update_restarts:
+                restarts_used += 1
+                self._login_restart_detected = False
+                self.log_info(
+                    self.tr('Game window changed during launch; resetting login wait timeout ({used}/{max_restarts})').format(
+                        used=restarts_used, max_restarts=max_update_restarts,
+                    )
+                )
+                continue
+            if not matched:
+                raise WaitFailedException(self.tr('Timed out waiting for the client login screen or game world.'))
+            break
         self.sleep(1)
 
     def _stop_client(self):

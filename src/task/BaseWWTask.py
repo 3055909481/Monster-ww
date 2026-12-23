@@ -790,12 +790,16 @@ class BaseWWTask(BaseTask):
         if digit_boxes:
             sx = getattr(stamina_box, 'x', None)
             if sx is not None:
-                left_boxes = [
+                width = getattr(self, 'width', 0) or 0
+                max_dx = width * 0.32 if width > 0 else None
+                right_boxes = [
                     (b, val) for b, val in digit_boxes
-                    if getattr(b, 'x', None) is not None and b.x < sx
+                    if getattr(b, 'x', None) is not None
+                    and b.x > sx
+                    and (max_dx is None or (b.x - sx) <= max_dx)
                 ]
-                if left_boxes:
-                    _, back_up = max(left_boxes, key=lambda item: item[0].x)
+                if right_boxes:
+                    _, back_up = min(right_boxes, key=lambda item: item[0].x)
             else:
                 back_up = digit_boxes[0][1]
         self.info_set('current_stamina', current)
