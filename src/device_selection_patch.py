@@ -79,6 +79,19 @@ def _set_preferred_device(self, imei=None, index=-1):
     """无参自动调用时锁定 PC；显式指定（用户手动）保持框架行为。"""
     auto = imei is None and index == -1
     if auto:
+        try:
+            from src.schedule_runtime import scheduled_device
+            sched_dev = scheduled_device()
+        except Exception:
+            sched_dev = None
+        if sched_dev in ('browser', 'pc'):
+            target_kind = 'browser' if sched_dev == 'browser' else 'windows'
+            matched = next((d for d in self.device_dict.values()
+                            if d.get('device') == target_kind), None)
+            if matched is not None:
+                imei = matched['imei']
+                logger.info(f'scheduled device override: {sched_dev} -> {imei}')
+                return _original_set_preferred(self, imei, index)
         # 已保存的首选若仍有效，尊重它（用户上次手动选的）
         saved = self.config.get('preferred')
         if saved and saved in self.device_dict:

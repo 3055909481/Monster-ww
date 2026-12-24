@@ -124,6 +124,15 @@ def install_post_ok_extensions(*, gui_type: str = "qt") -> list[str]:
 def bootstrap(*, gui_type: str = "qt"):
     """Apply product identity, load config, install all extensions, and return ``(OK, config)``."""
     try:
+        from src.schedule_runtime import handle_schedule_launcher_relay
+        if handle_schedule_launcher_relay():
+            raise SystemExit(0)
+    except SystemExit:
+        raise
+    except Exception as exc:
+        logger.warning("schedule launcher relay failed: %s", exc)
+
+    try:
         from src.identity import apply as apply_identity
         apply_identity()
     except Exception as exc:

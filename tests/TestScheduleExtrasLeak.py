@@ -42,7 +42,9 @@ class TestScheduleExtrasLeak(unittest.TestCase):
                 'plan': '',
                 'account': '',
                 'server': '',
+                'device': '',
                 'start_when_available': False,
+                'via_launcher': False,
                 'wait_stamina': '',
                 'use_backup_crystal': '',
             },
@@ -163,6 +165,26 @@ class TestScheduleExtrasLeak(unittest.TestCase):
         second = manager._generate_task_xml()
         self.assertNotIn('--schedule-wait-stamina', second)
         self.assertNotIn('--schedule-backup-crystal', second)
+
+    def test_generate_encodes_and_clears_via_launcher(self):
+        fake_ws = types.ModuleType('Mon.util.windows_schedule')
+        fake_ws.WindowsScheduleManager = ManagerStub
+        fake_util = types.ModuleType('Mon.util')
+        fake_util.windows_schedule = fake_ws
+        with patch.dict(sys.modules, {
+                'Mon.util': fake_util,
+                'Mon.util.windows_schedule': fake_ws}):
+            sp._patch_create_task()
+
+        manager = ManagerStub()
+        manager._next_plan = '国服清体力'
+        manager._next_via_launcher = True
+        xml = manager._generate_task_xml()
+        self.assertIn('--schedule-via-launcher', xml)
+        self.assertFalse(manager._next_via_launcher)
+
+        second = manager._generate_task_xml()
+        self.assertNotIn('--schedule-via-launcher', second)
 
 
 if __name__ == '__main__':

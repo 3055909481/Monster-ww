@@ -154,5 +154,126 @@ class TestScheduleStaminaOverrides(unittest.TestCase):
             self.assertEqual(schedule_runtime.scheduled_stamina_overrides(), {})
 
 
+class TestScheduleLauncherRelay(unittest.TestCase):
+    def test_build_and_parse_via_launcher_roundtrip(self):
+        args = schedule_runtime.build_task_args(
+            plan='国服清体力',
+            server='国服',
+            via_launcher=True,
+        )
+        self.assertIn(schedule_runtime.VIA_LAUNCHER_ARG, args)
+        parsed = schedule_runtime.parse_task_args(f'main.py -t 1 {args}')
+        self.assertIs(parsed.get('via_launcher'), True)
+        self.assertEqual(parsed.get('plan'), '国服清体力')
+        self.assertEqual(parsed.get('server'), '国服')
+
+        parsed_eq = schedule_runtime.parse_task_args(
+            f'main.py -t 1 {schedule_runtime.VIA_LAUNCHER_ARG}=off'
+        )
+        self.assertIs(parsed_eq.get('via_launcher'), False)
+
+    def test_resolve_launcher_executable_from_portable_layout(self):
+        import tempfile
+        from pathlib import Path
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            exe = root / 'AppRuntime.exe'
+            exe.write_bytes(b'')
+            working = root / 'data' / 'apps' / 'AppRuntime' / 'working'
+            working.mkdir(parents=True)
+            with patch.dict(sys.modules, {'pyappify': None}):
+                resolved = schedule_runtime.resolve_launcher_executable(str(working))
+            self.assertEqual(resolved, str(exe.resolve()))
+
+    def test_relay_writes_pending_spawns_launcher_and_consumes_once(self):
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as tmp:
+            argv = [
+                'main.py', '-t', 'src.task.CustomFlowTask.CustomFlowTask', '-e',
+                '--routine-plan', '国服清体力',
+                schedule_runtime.VIA_LAUNCHER_ARG,
+            ]
+            with patch.object(sys, 'argv', list(argv)), \
+                    patch.object(schedule_runtime, 'resolve_launcher_executable',
+                                 return_value=r'D:\AppRuntime\AppRuntime.exe'), \
+                    patch.object(schedule_runtime, '_has_other_portable_app_process',
+                                 return_value=False), \
+                    patch.object(schedule_runtime, '_spawn_launcher_detached') as mock_spawn:
+                relayed = schedule_runtime.handle_schedule_launcher_relay(config_folder=tmp)
+                self.assertTrue(relayed)
+                self.assertNotIn(schedule_runtime.VIA_LAUNCHER_ARG, sys.argv)
+                mock_spawn.assert_called_once_with(r'D:\AppRuntime\AppRuntime.exe')
+
+            # Simulate launcher starting main.py without -t
+            with patch.object(sys, 'argv', ['main.py']):
+                relayed2 = schedule_runtime.handle_schedule_launcher_relay(config_folder=tmp)
+                self.assertFalse(relayed2)
+                self.assertEqual(
+                    sys.argv,
+                    ['main.py', '-t', 'src.task.CustomFlowTask.CustomFlowTask', '-e',
+                     '--routine-plan', '国服清体力'],
+                )
+
+            # Second start must find no pending file left
+            with patch.object(sys, 'argv', ['main.py']):
+                self.assertEqual(
+                    schedule_runtime.consume_pending_schedule_launch(config_folder=tmp), []
+                )
+                self.assertEqual(sys.argv, ['main.py'])
+
+    def test_expired_pending_file_is_ignored_and_deleted(self):
+        import tempfile
+        import time
+
+        with tempfile.TemporaryDirectory() as tmp:
+            path = schedule_runtime.write_pending_schedule_launch(
+                ['-t', '1', '-e'], config_folder=tmp, ttl_seconds=60
+            )
+            self.assertTrue(path.is_file())
+            with patch.object(sys, 'argv', ['main.py']):
+                consumed = schedule_runtime.consume_pending_schedule_launch(
+                    config_folder=tmp, now=time.time() + 120
+                )
+            self.assertEqual(consumed, [])
+            self.assertFalse(path.is_file())
+
+    def test_existing_task_arg_does_not_consume_pending_file(self):
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as tmp:
+            path = schedule_runtime.write_pending_schedule_launch(
+                ['-t', '2', '-e'], config_folder=tmp, ttl_seconds=60
+            )
+            with patch.object(sys, 'argv', ['main.py', '-t', '1']):
+                consumed = schedule_runtime.consume_pending_schedule_launch(config_folder=tmp)
+            self.assertEqual(consumed, [])
+            self.assertTrue(path.is_file())
+
+    def test_relay_falls_back_when_missing_launcher_or_already_running(self):
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as tmp:
+            argv = ['main.py', '-t', '1', schedule_runtime.VIA_LAUNCHER_ARG]
+            with patch.object(sys, 'argv', list(argv)), \
+                    patch.object(schedule_runtime, 'resolve_launcher_executable',
+                                 return_value=None), \
+                    patch.object(schedule_runtime, '_spawn_launcher_detached') as mock_spawn:
+                self.assertFalse(schedule_runtime.handle_schedule_launcher_relay(config_folder=tmp))
+                self.assertNotIn(schedule_runtime.VIA_LAUNCHER_ARG, sys.argv)
+                mock_spawn.assert_not_called()
+
+            with patch.object(sys, 'argv', list(argv)), \
+                    patch.object(schedule_runtime, 'resolve_launcher_executable',
+                                 return_value=r'D:\AppRuntime\AppRuntime.exe'), \
+                    patch.object(schedule_runtime, '_has_other_portable_app_process',
+                                 return_value=True), \
+                    patch.object(schedule_runtime, '_spawn_launcher_detached') as mock_spawn:
+                self.assertFalse(schedule_runtime.handle_schedule_launcher_relay(config_folder=tmp))
+                self.assertNotIn(schedule_runtime.VIA_LAUNCHER_ARG, sys.argv)
+                mock_spawn.assert_not_called()
+
+
 if __name__ == '__main__':
     unittest.main()

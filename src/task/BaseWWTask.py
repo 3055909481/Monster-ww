@@ -35,7 +35,24 @@ LOGIN_CLICK_SETTLE_TIME = 4  # seconds; keep below AutoLoginTask trigger_interva
 # 1020 弹窗按钮是"退出游戏", 4012 只有"确定"; 两者都会回到云游戏首页。
 CLOUD_DISCONNECT_TEXTS = re.compile(r'云服务错误|服务器断开|断开连接')
 CLOUD_EXIT_GAME_TEXTS = re.compile(r'^(退出游戏|确定)$')
+CLOUD_TIME_EXHAUSTED_RE = re.compile(
+    r'时长不足|时长已用完|免费时长.*用完|畅玩卡.*到期|购买时长|充值时长|剩余时长[:：]?\s*0\s*分钟',
+    re.IGNORECASE,
+)
+CLOUD_QUEUE_RE = re.compile(r'排队中|前方还有\s*\d+|当前排队|预计等待|队列中', re.IGNORECASE)
+CLOUD_WEB_AUTH_RE = re.compile(
+    r'获取验证码|短信验证码|密码登录|扫码登录|请先登录|账号密码登录|手机验证码',
+    re.IGNORECASE,
+)
 CLOUD_RELOGIN_TIMEOUT = 600
+
+
+class CloudTimeExhaustedException(RuntimeError):
+    """Cloud game free/card playtime exhausted; retrying cannot recover."""
+
+
+class CloudAuthRequiredException(RuntimeError):
+    """Cloud game web session expired and requires manual login/verification."""
 # 热更新弹窗确认后允许游戏自行重启的时间；期间绝不调用 start_device，
 # 否则更新程序拉起的客户端会被再启动一份。
 GAME_UPDATE_RESTART_TIMEOUT = 120
@@ -1124,6 +1141,8 @@ class BaseWWTask(BaseTask):
                     self.handle_monthly_card()
                 if hasattr(self, 'handle_cloud_disconnect'):
                     self.handle_cloud_disconnect()
+                if hasattr(self, '_cloud_keepalive_nudge'):
+                    self._cloud_keepalive_nudge()
                 if hasattr(self, '_handle_disconnect_popup'):
                     self._handle_disconnect_popup()
             except Exception as err:
@@ -1934,6 +1953,45 @@ class BaseWWTask(BaseTask):
             return None
         return self.find_boxes(texts, match=CLOUD_EXIT_GAME_TEXTS) or None
 
+    def check_cloud_status(self, texts=None):
+        """Inspect cloud game screen for playtime exhaustion, web auth expiry, or queue state.
+
+        Returns ``'queue'`` when waiting in line, or ``None`` otherwise.
+        Raises ``CloudTimeExhaustedException`` / ``CloudAuthRequiredException`` on fatal states.
+        """
+        if not _cloud_mode(self):
+            return None
+        if texts is None:
+            texts = self.ocr(log=self.debug)
+        if not texts:
+            return None
+        if self.find_boxes(texts, match=CLOUD_TIME_EXHAUSTED_RE):
+            msg = self.tr('Cloud game playtime exhausted; please recharge or wait for daily reset.')
+            self.log_error(msg, notify=True)
+            raise CloudTimeExhaustedException(msg)
+        if self.find_boxes(texts, match=CLOUD_WEB_AUTH_RE):
+            msg = self.tr('Cloud game web session expired; please sign in manually in the browser profile.')
+            self.log_warning(msg, notify=True)
+            raise CloudAuthRequiredException(msg)
+        if self.find_boxes(texts, match=CLOUD_QUEUE_RE):
+            self.set_flow_detail('云鸣潮排队中，等待进入游戏...')
+            self.login_screen_visible = True
+            return 'queue'
+        return None
+
+    def _cloud_keepalive_nudge(self):
+        """Subtle safe-area mouse move in cloud mode to reduce 1020 AFK disconnects."""
+        if not _cloud_mode(self):
+            return
+        try:
+            toggle = bool(getattr(self, '_cloud_keepalive_toggle', False))
+            self._cloud_keepalive_toggle = not toggle
+            target_x = 0.03 if toggle else 0.02
+            if hasattr(self, 'move_relative'):
+                self.move_relative(target_x, 0.50)
+        except Exception:
+            pass
+
     def handle_cloud_disconnect(self):
         """云游戏断线(如长时间无操作的 1020/4012 错误)后退出到首页, 再点进入游戏重新登录。"""
         exit_game = self.find_cloud_disconnect()
@@ -2665,6 +2723,10 @@ class BaseWWTask(BaseTask):
                 self.login_screen_visible = True
                 return False
             texts = self.ocr(log=self.debug)
+
+            # 云鸣潮特有状态：时长不足/网页需重登立刻报错通知；排队中跳过点击防止误触。
+            if hasattr(self, 'check_cloud_status') and self.check_cloud_status(texts) == 'queue':
+                return False
 
             # 优先处理热更新重启弹窗，防止背景里的「登录」字样遮蔽弹窗判定。
             if self.handle_game_update_restart(texts):

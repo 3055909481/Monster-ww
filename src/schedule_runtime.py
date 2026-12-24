@@ -7,9 +7,18 @@ Windows 计划任务以 ``main.py -t <task> --routine-plan <计划名> --schedul
 这些参数只对当次进程生效；不写回任何用户配置。
 """
 
+import json
+import logging
+import os
+from pathlib import Path
+import subprocess
 import sys
+import tempfile
 import threading
+import time
 from typing import Optional
+
+logger = logging.getLogger(__name__)
 
 # 命令行开关名（同时作为 Windows 计划任务参数写入）
 PLAN_ARG = '--routine-plan'
@@ -17,6 +26,12 @@ ACCOUNT_ARG = '--schedule-account'
 SERVER_ARG = '--schedule-server'
 WAIT_STAMINA_ARG = '--schedule-wait-stamina'
 BACKUP_CRYSTAL_ARG = '--schedule-backup-crystal'
+DEVICE_ARG = '--schedule-device'
+VIA_LAUNCHER_ARG = '--schedule-via-launcher'
+
+# 通过启动器中转启动计划任务时写入的一次性交接文件
+PENDING_LAUNCH_FILENAME = 'pending_schedule_launch.json'
+PENDING_LAUNCH_TTL_SECONDS = 900
 
 # 进程级"当前登录账号"。CLI 的 --schedule-account 只反映启动参数, 多账号
 # 流程里切号后它不会变; 流程内嵌任务还会临时屏蔽它(_no_scheduled_account)。
@@ -30,29 +45,32 @@ _launch_plan_used = False
 _launch_account_used = False
 _launch_server_used = False
 _launch_stamina_used = False
+_launch_device_used = False
 _LAUNCH_PLAN_LOCK = threading.Lock()
 
 
 def reset_launch_consumption():
     """测试辅助：重置一次性启动参数消费标记。"""
-    global _launch_plan_used, _launch_account_used, _launch_server_used, _launch_stamina_used
+    global _launch_plan_used, _launch_account_used, _launch_server_used, _launch_stamina_used, _launch_device_used
     with _LAUNCH_PLAN_LOCK:
         _launch_plan_used = False
         _launch_account_used = False
         _launch_server_used = False
         _launch_stamina_used = False
+        _launch_device_used = False
 
 
 def mark_launch_task_finished(task):
     """由启动任务结束时调用：标记本次 -t 计划参数全部失效，防止污染后续手动任务。"""
     if not _is_launch_task(task):
         return
-    global _launch_plan_used, _launch_account_used, _launch_server_used, _launch_stamina_used
+    global _launch_plan_used, _launch_account_used, _launch_server_used, _launch_stamina_used, _launch_device_used
     with _LAUNCH_PLAN_LOCK:
         _launch_plan_used = True
         _launch_account_used = True
         _launch_server_used = True
         _launch_stamina_used = True
+        _launch_device_used = True
 
 
 def set_current_account(account):
@@ -215,6 +233,22 @@ def scheduled_use_backup_crystal() -> Optional[bool]:
     return _parse_bool_flag(_read_arg(BACKUP_CRYSTAL_ARG))
 
 
+def _normalize_device(value: Optional[str]) -> Optional[str]:
+    text = str(value or '').strip().lower()
+    if text in ('pc', 'windows', 'pc 客户端', 'pc客户端'):
+        return 'pc'
+    if text in ('browser', 'cloud', '云鸣潮', '云游戏'):
+        return 'browser'
+    return None
+
+
+def scheduled_device() -> Optional[str]:
+    """本次定时任务指定的运行设备（'pc' 或 'browser'）；未指定或已消费返回 None。"""
+    if _launch_device_used:
+        return None
+    return _normalize_device(_read_arg(DEVICE_ARG))
+
+
 def scheduled_stamina_overrides() -> dict:
     """返回本次定时任务在命令行指定的体力策略覆盖字典（不含未指定项）。"""
     overrides = {}
@@ -241,8 +275,16 @@ def parse_task_args(text: Optional[str]) -> dict:
     except ValueError:
         tokens = (text or '').split()
     for index, token in enumerate(tokens):
+        if token == VIA_LAUNCHER_ARG:
+            result['via_launcher'] = True
+            continue
+        if token.startswith(VIA_LAUNCHER_ARG + '='):
+            parsed_flag = _parse_bool_flag(_clean(token.split('=', 1)[1]))
+            result['via_launcher'] = bool(parsed_flag) if parsed_flag is not None else False
+            continue
         for arg, key in ((PLAN_ARG, 'plan'), (ACCOUNT_ARG, 'account'),
                          (SERVER_ARG, 'server'),
+                         (DEVICE_ARG, 'device'),
                          (WAIT_STAMINA_ARG, 'wait_stamina'),
                          (BACKUP_CRYSTAL_ARG, 'use_backup_crystal')):
             if token == arg and index + 1 < len(tokens):
@@ -255,17 +297,230 @@ def parse_task_args(text: Optional[str]) -> dict:
 def build_task_args(plan: Optional[str] = None, account: Optional[str] = None,
                     server: Optional[str] = None,
                     wait_stamina: Optional[str] = None,
-                    use_backup_crystal: Optional[str] = None) -> str:
+                    use_backup_crystal: Optional[str] = None,
+                    device: Optional[str] = None,
+                    via_launcher: bool = False) -> str:
     """构造追加到 ``-t <task>`` 之后的命令行参数片段。
 
     账号/计划名可能含空格，统一用双引号包裹；内部双引号去除以防注入。
     """
     parts = []
     for name, value in ((PLAN_ARG, plan), (ACCOUNT_ARG, account), (SERVER_ARG, server),
+                        (DEVICE_ARG, device),
                         (WAIT_STAMINA_ARG, wait_stamina),
                         (BACKUP_CRYSTAL_ARG, use_backup_crystal)):
         if value:
             safe = str(value).replace('"', '').strip()
             if safe:
                 parts.append(f'{name} "{safe}"')
+    if via_launcher:
+        parts.append(VIA_LAUNCHER_ARG)
     return ' '.join(parts)
+
+
+def _default_config_folder() -> str:
+    """返回默认配置目录，避免在中转早期导入 config.py / Qt。"""
+    try:
+        base = os.environ.get('APPDATA')
+        if not base:
+            base = tempfile.gettempdir()
+        path = os.path.join(base, 'AppRuntime', 'configs')
+        os.makedirs(path, exist_ok=True)
+        return path
+    except (OSError, TypeError):
+        return 'configs'
+
+
+def _pending_launch_path(config_folder: Optional[str] = None) -> Path:
+    return Path(config_folder or _default_config_folder()) / PENDING_LAUNCH_FILENAME
+
+
+def _strip_via_launcher_args(argv: list[str]) -> tuple[list[str], bool]:
+    """移除 ``--schedule-via-launcher`` 标记并返回 ``(cleaned, found)``。"""
+    cleaned: list[str] = []
+    found = False
+    for token in argv:
+        if token == VIA_LAUNCHER_ARG:
+            found = True
+            continue
+        if token.startswith(VIA_LAUNCHER_ARG + '='):
+            parsed = _parse_bool_flag(_clean(token.split('=', 1)[1]))
+            if parsed is not False:
+                found = True
+            continue
+        cleaned.append(token)
+    return cleaned, found
+
+
+def _has_task_arg(argv: list[str]) -> bool:
+    for token in argv:
+        if token in ('-t', '--task') or token.startswith('--task='):
+            return True
+    return False
+
+
+def resolve_launcher_executable(cwd: Optional[str] = None) -> Optional[str]:
+    """定位便携版 PyAppify 启动器可执行文件；离线包或开发环境返回 None。"""
+    try:
+        import pyappify
+        exe = getattr(pyappify, 'pyappify_executable', None)
+        if exe and Path(exe).is_file():
+            return str(Path(exe).resolve())
+    except Exception:
+        pass
+    if getattr(sys, 'frozen', False):
+        return None
+    try:
+        working = Path(cwd or os.getcwd()).resolve()
+        if len(working.parents) >= 4 and working.name.lower() == 'working':
+            launcher_root = working.parents[3]
+            app_dir_name = working.parents[0].name
+            for candidate_name in (f'{app_dir_name}.exe', 'AppRuntime.exe'):
+                candidate = launcher_root / candidate_name
+                if candidate.is_file():
+                    return str(candidate.resolve())
+    except Exception:
+        pass
+    return None
+
+
+def _has_other_portable_app_process(launcher_exe: str) -> bool:
+    """检查启动器本身或其 data/apps 下是否已有其他进程在运行。"""
+    try:
+        import psutil
+    except Exception:
+        return False
+    try:
+        norm_launcher = os.path.normcase(os.path.abspath(launcher_exe))
+        apps_prefix = os.path.normcase(
+            os.path.abspath(str(Path(launcher_exe).parent / 'data' / 'apps'))
+        ) + os.sep
+        my_pid = os.getpid()
+        for proc in psutil.process_iter(['pid', 'exe']):
+            try:
+                info = proc.info
+                if info.get('pid') == my_pid:
+                    continue
+                exe = info.get('exe')
+                if not exe:
+                    continue
+                norm_exe = os.path.normcase(os.path.abspath(exe))
+                if norm_exe == norm_launcher or norm_exe.startswith(apps_prefix):
+                    return True
+            except Exception:
+                continue
+    except Exception:
+        return False
+    return False
+
+
+def write_pending_schedule_launch(
+    argv: list[str],
+    config_folder: Optional[str] = None,
+    ttl_seconds: int = PENDING_LAUNCH_TTL_SECONDS,
+) -> Path:
+    """原子写入一次性待消费的计划任务启动参数。"""
+    target = _pending_launch_path(config_folder)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    now = time.time()
+    cleaned, _ = _strip_via_launcher_args(list(argv))
+    payload = {
+        'argv': cleaned,
+        'created_at': now,
+        'expires_at': now + max(1, int(ttl_seconds)),
+    }
+    tmp = target.with_name(target.name + '.tmp')
+    tmp.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding='utf-8')
+    os.replace(tmp, target)
+    return target
+
+
+def consume_pending_schedule_launch(
+    config_folder: Optional[str] = None,
+    now: Optional[float] = None,
+) -> list[str]:
+    """启动器拉起应用时消费一次性待执行参数；已带 -t 时不消费。"""
+    if _has_task_arg(list(getattr(sys, 'argv', []) or [])):
+        return []
+    path = _pending_launch_path(config_folder)
+    if not path.is_file():
+        return []
+    try:
+        raw = path.read_text(encoding='utf-8')
+    except OSError:
+        return []
+    finally:
+        try:
+            path.unlink(missing_ok=True)
+        except OSError:
+            pass
+    try:
+        data = json.loads(raw)
+    except ValueError:
+        logger.warning('pending schedule launch file is malformed; ignored')
+        return []
+    if not isinstance(data, dict):
+        return []
+    current_time = time.time() if now is None else float(now)
+    expires_at = data.get('expires_at')
+    if not isinstance(expires_at, (int, float)) or current_time > float(expires_at):
+        logger.info('pending schedule launch file expired; ignored')
+        return []
+    args = data.get('argv')
+    if not isinstance(args, list) or not args:
+        return []
+    valid_args = [str(item) for item in args if isinstance(item, str) and item.strip()]
+    valid_args, _ = _strip_via_launcher_args(valid_args)
+    if not valid_args:
+        return []
+    sys.argv.extend(valid_args)
+    logger.info('consumed pending schedule launch args: count=%d', len(valid_args))
+    return valid_args
+
+
+def _spawn_launcher_detached(launcher_exe: str) -> None:
+    """延迟片刻后脱离启动器进程，确保本中转 pythonw.exe 先退出再由启动器检测更新。"""
+    launcher_dir = str(Path(launcher_exe).parent)
+    if os.name == 'nt':
+        comspec = os.environ.get('COMSPEC') or 'cmd.exe'
+        cmd_line = f'ping -n 2 127.0.0.1 >nul & start "" "{launcher_exe}"'
+        flags = (
+            getattr(subprocess, 'CREATE_NO_WINDOW', 0)
+            | getattr(subprocess, 'DETACHED_PROCESS', 0)
+            | getattr(subprocess, 'CREATE_NEW_PROCESS_GROUP', 0)
+        )
+        subprocess.Popen(
+            [comspec, '/c', cmd_line],
+            cwd=launcher_dir,
+            creationflags=flags,
+            close_fds=True,
+        )
+    else:
+        subprocess.Popen([launcher_exe], cwd=launcher_dir, close_fds=True)
+
+
+def handle_schedule_launcher_relay(config_folder: Optional[str] = None) -> bool:
+    """处理 ``--schedule-via-launcher`` 中转或消费启动器交接参数。
+
+    返回 ``True`` 表示已完成中转、调用方应立即退出进程（``sys.exit(0)``）；
+    返回 ``False`` 表示继续正常启动流程。
+    """
+    argv = list(getattr(sys, 'argv', []) or [])
+    cleaned, via_launcher = _strip_via_launcher_args(argv)
+    if not via_launcher:
+        consume_pending_schedule_launch(config_folder=config_folder)
+        return False
+
+    sys.argv[:] = cleaned
+    launcher_exe = resolve_launcher_executable()
+    if not launcher_exe:
+        logger.warning('via-launcher requested but launcher executable not found; falling back to direct start')
+        return False
+    if _has_other_portable_app_process(launcher_exe):
+        logger.warning('another instance or launcher is already running; falling back to direct start')
+        return False
+
+    write_pending_schedule_launch(cleaned[1:], config_folder=config_folder)
+    _spawn_launcher_detached(launcher_exe)
+    logger.info('relayed scheduled launch to launcher: %s', launcher_exe)
+    return True

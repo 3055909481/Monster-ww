@@ -13,6 +13,7 @@ import importlib
 import logging
 import os
 import re
+import time
 from contextlib import contextmanager
 
 from Mon import Config as _Config, Logger, PostMessageInteraction, TaskDisabledException
@@ -481,6 +482,65 @@ class CustomFlowTask(WWOneTimeTask, BaseCombatTask):
         set_server_override(server)
         self.current_server = server
 
+    def _is_cloud_flow(self):
+        """Whether this CustomFlowTask run targets Cloud Wuthering Waves (browser)."""
+        try:
+            if hasattr(self, 'is_browser') and self.is_browser():
+                return True
+        except Exception:
+            pass
+        try:
+            from Mon import og
+            dm = getattr(og, 'device_manager', None)
+            if dm is not None and hasattr(dm, 'get_preferred_device'):
+                pref = dm.get_preferred_device() or {}
+                if pref.get('device') == 'browser':
+                    return True
+        except Exception:
+            pass
+        try:
+            from src.schedule_runtime import scheduled_device
+            if scheduled_device() == 'browser':
+                return True
+        except Exception:
+            pass
+        return False
+
+    def _wait_for_cloud_ready(self, account_key=None, time_out=600):
+        """Wait for cloud game page -> queue -> game world, extending timeout while queued."""
+        from src.task.BaseWWTask import CloudAuthRequiredException, CloudTimeExhaustedException
+        self.sleep(3)
+        self.logged_in = False
+        deadline = time.monotonic() + time_out
+        hard_deadline = time.monotonic() + max(time_out, 1800)
+        while time.monotonic() < deadline:
+            self.sleep_check()
+            if hasattr(self, 'handle_cloud_disconnect'):
+                try:
+                    self.handle_cloud_disconnect()
+                except (CloudTimeExhaustedException, CloudAuthRequiredException):
+                    raise
+                except Exception:
+                    pass
+            try:
+                status = self.check_cloud_status() if hasattr(self, 'check_cloud_status') else None
+            except (CloudTimeExhaustedException, CloudAuthRequiredException):
+                raise
+            if status == 'queue':
+                self.set_flow_detail('云鸣潮排队中，等待进入游戏...')
+                deadline = min(hard_deadline, max(deadline, time.monotonic() + 120))
+                self.sleep(5)
+                continue
+            if self.wait_login() or self.logged_in:
+                if account_key:
+                    self._flow_account_key = account_key
+                    from src.schedule_runtime import set_current_account
+                    set_current_account(account_key)
+                    self.info_set('当前账号', display_account(account_key))
+                return True
+            self.sleep(2)
+        raise WaitFailedException(self.tr('Timed out waiting for cloud game to enter the world.'))
+
     def _start_client(self, server):
         """Start the requested server's client, replacing a running one if needed.
 
@@ -508,6 +568,19 @@ class CustomFlowTask(WWOneTimeTask, BaseCombatTask):
         device_manager = getattr(og, 'device_manager', None)
         if device_manager is None:
             raise RuntimeError(self.tr('Device manager is not ready; cannot start the client.'))
+
+        if self._is_cloud_flow():
+            if server == SERVER_GLOBAL:
+                msg = self.tr('Cloud game currently supports CN server only; switch device to PC for Global server.')
+                self.log_warning(msg)
+                raise RuntimeError(msg)
+            self.log_info(self.tr('Starting cloud game session (CN server)'))
+            self.set_flow_detail('正在启动云鸣潮浏览器会话...')
+            cm = getattr(device_manager, 'capture_method', None)
+            if cm is None or getattr(cm, 'page', None) is None:
+                device_manager.do_start()
+            self._wait_for_cloud_ready()
+            return
 
         target_path = configured_client_path(server)
         hwnd_window = getattr(device_manager, 'hwnd_window', None)
@@ -638,6 +711,17 @@ class CustomFlowTask(WWOneTimeTask, BaseCombatTask):
         from src.schedule_runtime import set_current_account
         device_manager = getattr(og, 'device_manager', None)
         if device_manager is None:
+            return
+        if self._is_cloud_flow():
+            from src.cloud_compat import close_cloud_browser
+            self.log_info(self.tr('Closing cloud game browser session'))
+            self.set_flow_detail('正在关闭云鸣潮浏览器...')
+            with suppress_auto_exit():
+                close_cloud_browser(device_manager)
+            self.logged_in = False
+            self.current_server = None
+            self._flow_account_key = None
+            set_current_account(None)
             return
         hwnd_window = getattr(device_manager, 'hwnd_window', None)
         if not hwnd_window:
@@ -990,6 +1074,8 @@ class CustomFlowTask(WWOneTimeTask, BaseCombatTask):
                     self.handle_monthly_card()
                 if hasattr(self, 'handle_cloud_disconnect'):
                     self.handle_cloud_disconnect()
+                if hasattr(self, '_cloud_keepalive_nudge'):
+                    self._cloud_keepalive_nudge()
                 if hasattr(self, '_handle_disconnect_popup'):
                     self._handle_disconnect_popup()
             except Exception as err:
@@ -1174,6 +1260,23 @@ class CustomFlowTask(WWOneTimeTask, BaseCombatTask):
             raise ValueError(self.tr('登录步骤未指定账号；请选择已有账号或手动填写账号 key。'))
 
         self.set_flow_detail('检测当前游戏状态...')
+        if self._is_cloud_flow():
+            from Mon import og
+            from src.cloud_compat import switch_cloud_browser_profile
+            from src.schedule_runtime import set_current_account
+            current_acct = self.current_account_by_feature() if hasattr(self, 'current_account_by_feature') else None
+            if current_acct and current_acct == account_key and self.in_team_and_world():
+                self.log_info(self.tr('Already logged in as {account} in cloud game; skipping switch.').format(
+                    account=display_account(account_key)))
+                self._flow_account_key = account_key
+                set_current_account(account_key)
+                return
+            device_manager = getattr(og, 'device_manager', None)
+            cfg_folder = getattr(getattr(self, 'executor', None), 'config_folder', None)
+            self.set_flow_detail(f'正在切换云鸣潮账号配置：{display_account(account_key)}...')
+            switch_cloud_browser_profile(device_manager, account_key, config_folder=cfg_folder)
+            self._wait_for_cloud_ready(account_key=account_key)
+            return
         state = self._game_state()
         self.log_info(self.tr('Login step detected game state: {state}').format(state=state))
         _flow_diag('login-step-start', target=display_account(account_key),
