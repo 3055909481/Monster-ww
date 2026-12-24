@@ -19,7 +19,7 @@ from PySide6.QtCore import QObject, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QGuiApplication, QPalette
 from PySide6.QtWidgets import (
     QComboBox, QFileDialog, QFrame, QGridLayout, QHBoxLayout, QLabel,
-    QLineEdit, QProgressBar, QPushButton, QScrollArea, QVBoxLayout, QWidget,
+    QLineEdit, QProgressBar, QPushButton, QScrollArea, QSizePolicy, QVBoxLayout, QWidget,
 )
 
 from Mon.ui.qt.kit.buttons import Button
@@ -129,6 +129,7 @@ def _pill_text_color(color, dark):
 def _pill(text, color, dark):
     c = QColor(color)
     label = Label(str(text), 'body')
+    label.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
     label.setStyleSheet(
         'QLabel { background-color: rgba(%d, %d, %d, %d); color: %s; '
         'border-radius: 4px; padding: 2px 7px; font-size: 11px; }'
@@ -588,14 +589,22 @@ class DailyReportTab(CustomTab):
         acct_label.setStyleSheet('font-size: 14px; font-weight: 700;')
         name_line.addWidget(acct_label)
         server = card_data.get('server') or '未设区服'
-        name_line.addWidget(_pill(server, '#8DBCFF' if server == '国服' else '#C8A8F5', dark))
+        name_line.addWidget(
+            _pill(server, '#8DBCFF' if server == '国服' else '#C8A8F5', dark),
+            0, Qt.AlignmentFlag.AlignVCenter)
         status_key = card_data.get('status') or 'idle'
         status_pill = _pill(
             f'● {STATUS_LABELS.get(status_key, status_key)}',
             _status_color(status_key, dark), dark)
-        name_line.addWidget(status_pill)
+        name_line.addWidget(status_pill, 0, Qt.AlignmentFlag.AlignVCenter)
         if card_data.get('has_kuro_token'):
-            name_line.addWidget(_pill(self.tr('库街区'), '#79D3DF', dark))
+            name_line.addWidget(
+                _pill(self.tr('库街区'), '#79D3DF', dark),
+                0, Qt.AlignmentFlag.AlignVCenter)
+        if card_data.get('has_cloud_session'):
+            name_line.addWidget(
+                _pill(self.tr('云鸣潮'), '#A78BFA', dark),
+                0, Qt.AlignmentFlag.AlignVCenter)
         name_line.addStretch(1)
         title_box.addLayout(name_line)
 
@@ -745,6 +754,8 @@ class DailyReportTab(CustomTab):
         else:
             rec_box.addWidget(Label(self.tr('当日暂未执行任何副本或任务'), 'secondary', card))
         outer.addLayout(rec_box)
+
+        outer.addStretch(1)
 
         # --- 5. Footer actions -------------------------------------------------
         foot = QHBoxLayout()
@@ -1019,6 +1030,60 @@ class DailyReportTab(CustomTab):
         acquire_layout.addStretch(1)
         dlg.body.addWidget(acquire_row)
 
+        # --- Cloud Wuthering Waves login & persistent Cookie/Profile ---
+        from src.cloud_compat import clear_cloud_session, cloud_session_status
+        folder = self.executor.config_folder if self.executor is not None else 'configs'
+        cloud_changed = {'value': False}
+        dlg.body.addWidget(Label(self.tr('云鸣潮登录态（仅国服，按账号独立保存 Cookie）'), 'strong', dlg.panel))
+        cloud_status_label = Label('', 'caption', dlg.panel, word_wrap=True)
+        dlg.body.addWidget(cloud_status_label)
+
+        cloud_row = QWidget(dlg.panel)
+        cloud_layout = QHBoxLayout(cloud_row)
+        cloud_layout.setContentsMargins(0, 0, 0, 0)
+        cloud_layout.setSpacing(8)
+        cloud_login_btn = Button(self.tr('云鸣潮登录并保存'), icon='bolt', parent=cloud_row)
+        cloud_clear_btn = Button(self.tr('清除云鸣潮登录态'), parent=cloud_row)
+
+        def _refresh_cloud_status():
+            st = cloud_session_status(key, config_folder=folder)
+            if st.get('has_session'):
+                parts = [self.tr('已保存云鸣潮登录态')]
+                if st.get('cookie_count'):
+                    parts.append(f"Cookie {st['cookie_count']} 条")
+                if st.get('updated_at'):
+                    parts.append(str(st['updated_at']).replace('T', ' '))
+                cloud_status_label.setText(' · '.join(parts))
+                cloud_clear_btn.setEnabled(True)
+            else:
+                cloud_status_label.setText(self.tr('未登录云鸣潮（点击下方按钮登录后自动持久化保存 Cookie，任务流/定时任务可直接复用）'))
+                cloud_clear_btn.setEnabled(False)
+
+        def _open_cloud_login():
+            from src.gui.KuroTokenDialog import CloudLoginDialog
+            sub = CloudLoginDialog(key, folder, display_name=card_data['account'], parent=dlg)
+            ok = sub.exec()
+            saved = bool(getattr(sub, 'saved', False))
+            sub.deleteLater()
+            if ok and saved:
+                cloud_changed['value'] = True
+                _refresh_cloud_status()
+                show_toast(dlg, self.tr('已保存云鸣潮登录态与 Cookie'), tone='success')
+
+        def _clear_cloud():
+            if clear_cloud_session(key, config_folder=folder):
+                cloud_changed['value'] = True
+                _refresh_cloud_status()
+                show_toast(dlg, self.tr('已清除该账号的云鸣潮登录态'), tone='success')
+
+        cloud_login_btn.clicked.connect(lambda *_: _open_cloud_login())
+        cloud_clear_btn.clicked.connect(lambda *_: _clear_cloud())
+        cloud_layout.addWidget(cloud_login_btn)
+        cloud_layout.addWidget(cloud_clear_btn)
+        cloud_layout.addStretch(1)
+        dlg.body.addWidget(cloud_row)
+        _refresh_cloud_status()
+
         dlg.body.addWidget(Label(
             self.tr('说明：国服 (G152) 与国际服 (G153) 官方启动器里的实时看板均通过内置 Edge WebView2 加密会话渲染，受系统 DPAPI / 应用绑定加密保护，无法直接读取多账号 Cookie；国际服暂未开放类似库街区的公开网页 Token 接口，但全区服都会在运行任务时自动采集并实时推算体力。'),
             'caption', dlg.panel, word_wrap=True))
@@ -1030,6 +1095,8 @@ class DailyReportTab(CustomTab):
         app_token_val = app_token_edit.text().strip()
         dlg.deleteLater()
         if not accepted or self.executor is None:
+            if cloud_changed['value'] and self.executor is not None:
+                self._refresh()
             return
 
         folder = self.executor.config_folder

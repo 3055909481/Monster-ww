@@ -109,6 +109,79 @@ class TestCloudProfiles(unittest.TestCase):
         cm.close.assert_called_once()
         self.assertIsNone(dm.capture_method)
 
+    def test_cloud_session_meta_status_and_clear(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg_dir = os.path.join(tmp, 'configs')
+            os.makedirs(cfg_dir)
+
+            # create=False must not create the directory
+            target = cloud_compat.cloud_profile_dir_for_account('1317250', config_folder=cfg_dir, create=False)
+            self.assertFalse(os.path.exists(target))
+            self.assertFalse(cloud_compat.cloud_session_status('1317250', config_folder=cfg_dir)['has_session'])
+            self.assertFalse(os.path.exists(target))
+
+            # Fallback detection from Chromium Cookies SQLite file
+            cookie_dir = os.path.join(target, 'Default', 'Network')
+            os.makedirs(cookie_dir)
+            with open(os.path.join(cookie_dir, 'Cookies'), 'wb') as f:
+                f.write(b'sqlite-cookie-data')
+            st_cookie = cloud_compat.cloud_session_status('1317250', config_folder=cfg_dir)
+            self.assertTrue(st_cookie['has_session'])
+
+            # Explicit metadata overrides cookie count & browser
+            cloud_compat.save_cloud_session_meta(
+                '1317250', config_folder=cfg_dir, cookie_count=7,
+                browser='msedge', domains=['mc.kurogames.com'],
+            )
+            st_meta = cloud_compat.cloud_session_status('1317250', config_folder=cfg_dir)
+            self.assertTrue(st_meta['has_session'])
+            self.assertEqual(st_meta['cookie_count'], 7)
+            self.assertEqual(st_meta['browser'], 'msedge')
+
+            # Clearing removes profile directory and resets status
+            self.assertTrue(cloud_compat.clear_cloud_session('1317250', config_folder=cfg_dir))
+            self.assertFalse(cloud_compat.cloud_session_status('1317250', config_folder=cfg_dir)['has_session'])
+
+    def test_account_dashboard_exposes_cloud_badge_and_fixed_pill_size(self):
+        from PySide6.QtWidgets import QApplication, QLabel, QSizePolicy
+        from src.gui.DailyReportTab import DailyReportTab, _pill
+        from src.task.account.AccountProfileStore import build_account_cards_data
+
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg_dir = os.path.join(tmp, 'configs')
+            os.makedirs(cfg_dir)
+            from src.task.account.MultiAccountConfigStore import MultiAccountConfigStore
+            MultiAccountConfigStore(cfg_dir).save([
+                {'account_key': '1317250', 'server': '国服', 'task': None, 'config': {}, 'enabled': True},
+                {'account_key': '1327523', 'server': '国服', 'task': None, 'config': {}, 'enabled': True},
+            ])
+            cloud_compat.save_cloud_session_meta('1317250', config_folder=cfg_dir, cookie_count=5, browser='msedge')
+
+            data = build_account_cards_data(cfg_dir)
+            by_key = {c['account_key']: c for c in data['cards']}
+            self.assertTrue(by_key['1317250']['has_cloud_session'])
+            self.assertEqual(by_key['1317250']['cloud_cookie_count'], 5)
+            self.assertFalse(by_key['1327523']['has_cloud_session'])
+
+            app = QApplication.instance() or QApplication([])
+            self.assertIsNotNone(app)
+            pill = _pill('云鸣潮', '#A78BFA', True)
+            self.assertEqual(pill.sizePolicy().horizontalPolicy(), QSizePolicy.Policy.Fixed)
+            self.assertEqual(pill.sizePolicy().verticalPolicy(), QSizePolicy.Policy.Fixed)
+
+            tab = DailyReportTab.__new__(DailyReportTab)
+            tab._selected_account = None
+            tab._detail_mode = 'detail'
+            tab._syncing = set()
+            tab.cards_host = None
+            tab.tr = lambda s: s
+            card_cloud = tab._build_account_card(by_key['1317250'], True)
+            card_plain = tab._build_account_card(by_key['1327523'], True)
+            cloud_texts = [lbl.text() for lbl in card_cloud.findChildren(QLabel)]
+            plain_texts = [lbl.text() for lbl in card_plain.findChildren(QLabel)]
+            self.assertIn('云鸣潮', cloud_texts)
+            self.assertNotIn('云鸣潮', plain_texts)
+
 
 class TestCloudStatusDetection(unittest.TestCase):
     def _make_task(self, is_browser=True):
@@ -202,3 +275,101 @@ class TestCustomFlowCloudMode(unittest.TestCase):
             flow._login_step({'账号': '1317250', '服务器': '国服'})
         mock_switch.assert_called_once_with(dm, '1317250', config_folder=r'C:\cfg')
         flow._wait_for_cloud_ready.assert_called_once_with(account_key='1317250')
+
+    def test_flow_step_start_game_exposes_device_option(self):
+        from src.task.routine.FlowSteps import (
+            DEVICE_CLOUD, DEVICE_FOLLOW, DEVICE_KEY, DEVICE_PC,
+            ENTRIES_BY_ID, SERVER_CN, describe_params,
+        )
+        entry = ENTRIES_BY_ID['start_game']
+        self.assertEqual(entry.default_config.get(DEVICE_KEY), DEVICE_FOLLOW)
+        self.assertEqual(
+            entry.config_type[DEVICE_KEY]['options'],
+            [DEVICE_FOLLOW, DEVICE_PC, DEVICE_CLOUD],
+        )
+        self.assertEqual(
+            describe_params(entry, {'服务器': SERVER_CN, DEVICE_KEY: DEVICE_FOLLOW}),
+            ['服务器 国服'],
+        )
+        self.assertEqual(
+            describe_params(entry, {'服务器': SERVER_CN, DEVICE_KEY: DEVICE_CLOUD}),
+            ['服务器 国服', '运行设备 云鸣潮'],
+        )
+
+    def test_start_client_switches_to_cloud_device(self):
+        flow = CustomFlowTask.__new__(CustomFlowTask)
+        flow.tr = lambda msg, **kw: msg
+        flow.log_info = Mock()
+        flow.log_warning = Mock()
+        flow.set_flow_detail = Mock()
+        flow.info_set = Mock()
+        flow.sleep = Mock()
+        flow._wait_for_cloud_ready = Mock(return_value=True)
+        flow._flow_device_override = None
+        dm = SimpleNamespace(
+            config={'preferred': 'pc'},
+            device_dict={
+                'pc': {'imei': 'pc', 'device': 'windows'},
+                'browser': {'imei': 'browser', 'device': 'browser'},
+            },
+            capture_method=SimpleNamespace(page=object()),
+            get_preferred_device=lambda: {'device': 'windows'},
+            do_start=Mock(),
+            stop_hwnd=Mock(),
+        )
+        with patch.object(og, 'device_manager', dm):
+            flow._start_client('国服', device='云鸣潮')
+        self.assertEqual(flow._flow_device_override, 'browser')
+        self.assertEqual(dm.config['preferred'], 'browser')
+        dm.do_start.assert_called_once()
+        flow._wait_for_cloud_ready.assert_called_once()
+
+    def test_start_client_switches_back_from_cloud_to_pc(self):
+        flow = CustomFlowTask.__new__(CustomFlowTask)
+        flow.tr = lambda msg, **kw: msg
+        flow.log_info = Mock()
+        flow.log_warning = Mock()
+        flow.set_flow_detail = Mock()
+        flow.info_set = Mock()
+        flow.sleep = Mock()
+        flow._wait_for_login_or_main = Mock()
+        flow._flow_device_override = 'browser'
+        flow.start_device = Mock(return_value=True)
+        cm = SimpleNamespace(close=Mock())
+        dm = SimpleNamespace(
+            config={'preferred': 'browser'},
+            device_dict={
+                'pc': {'imei': 'pc', 'device': 'windows'},
+                'browser': {'imei': 'browser', 'device': 'browser'},
+            },
+            capture_method=cm,
+            hwnd_window=None,
+            get_preferred_device=lambda: {'device': 'browser'},
+            do_start=Mock(),
+            stop_hwnd=Mock(),
+        )
+        with patch.object(og, 'device_manager', dm), \
+                patch('config.configured_client_path', return_value=''):
+            flow._start_client('国际服', device='PC 客户端')
+        self.assertEqual(flow._flow_device_override, 'pc')
+        self.assertEqual(dm.config['preferred'], 'pc')
+        cm.close.assert_called_once()
+        dm.do_start.assert_called_once()
+        flow.start_device.assert_called_once()
+        flow._wait_for_login_or_main.assert_called_once()
+
+    def test_start_client_rejects_global_with_explicit_cloud_before_switching(self):
+        flow = CustomFlowTask.__new__(CustomFlowTask)
+        flow.tr = lambda msg, **kw: msg
+        flow.log_warning = Mock()
+        flow._flow_device_override = None
+        dm = SimpleNamespace(
+            config={'preferred': 'pc'},
+            device_dict={'browser': {'imei': 'browser', 'device': 'browser'}},
+            do_start=Mock(),
+        )
+        with patch.object(og, 'device_manager', dm):
+            with self.assertRaises(RuntimeError):
+                flow._start_client('国际服', device='云鸣潮')
+        self.assertEqual(dm.config['preferred'], 'pc')
+        dm.do_start.assert_not_called()

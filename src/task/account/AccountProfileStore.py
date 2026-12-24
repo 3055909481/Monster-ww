@@ -885,6 +885,12 @@ def build_account_cards_data(folder='configs', day=None, now=None):
         ban_info = _ban_view(profile, now=now)
         if ban_info and is_today and status != 'success':
             status = 'banned'
+        cloud_info = {'has_session': False, 'updated_at': '', 'cookie_count': 0}
+        try:
+            from src.cloud_compat import cloud_session_status
+            cloud_info = cloud_session_status(key, config_folder=folder) or cloud_info
+        except Exception:
+            pass
         cards.append({
             'account_key': key,
             'account': display_name,
@@ -918,6 +924,9 @@ def build_account_cards_data(folder='configs', day=None, now=None):
             'kuro_user_id': str(profile.get('kuro_user_id') or ''),
             'kuro_role_id': str(profile.get('kuro_role_id') or ''),
             'dev_code': str(profile.get('dev_code') or ''),
+            'has_cloud_session': bool(cloud_info.get('has_session')),
+            'cloud_session_updated_at': str(cloud_info.get('updated_at') or ''),
+            'cloud_cookie_count': int(cloud_info.get('cookie_count') or 0),
         })
 
     return {

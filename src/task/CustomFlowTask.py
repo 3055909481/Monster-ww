@@ -35,7 +35,8 @@ from src.task.account.RuntimeTaskConfig import account_task_config, isolated_tas
 from src.task.routine.AKStep import AK_START, AK_STOP, resolve_server, run_ak_step
 from src.task.routine.FlowSteps import (
     BOSS_CHALLENGE_COUNT_KEY, BOSS_CHALLENGE_NAME_KEY, BOSS_CHALLENGE_TASK_NAME,
-    CLAIM_DAILY_TASK_NAME, DEFAULT_FLOW_NAME, DOMAIN_REGION_KEY,
+    CLAIM_DAILY_TASK_NAME, DEFAULT_FLOW_NAME, DEVICE_CLOUD, DEVICE_FOLLOW,
+    DEVICE_KEY, DEVICE_PC, DOMAIN_REGION_KEY,
     ECHO_4C_BOSS_KEY, ECHO_4C_COUNT_KEY, ECHO_4C_TASK_NAME,
     EDIT_FLOWS, ENTRIES_BY_ID,
     FARM_ECHO_HEALER_KEY, FARM_ECHO_LEVEL_KEY, FARM_ECHO_LIBERATION_KEY,
@@ -78,6 +79,15 @@ def _flow_diag(event, level=logging.INFO, **fields):
         logger.warning(message)
     else:
         logger.info(message)
+
+
+def _normalize_flow_device(device):
+    text = str(device or '').strip().lower()
+    if text in ('pc', 'windows', 'pc 客户端', 'pc客户端'):
+        return 'pc'
+    if text in ('browser', 'cloud', '云鸣潮', '云游戏'):
+        return 'browser'
+    return None
 
 
 def _record_logged_in_account(task, account_key):
@@ -144,6 +154,7 @@ class CustomFlowTask(WWOneTimeTask, BaseCombatTask):
         self.results = []
         self._early_exit = False
         self.current_server = None
+        self._flow_device_override = None
 
     # ------------------------------------------------------------------ GUI
     def configure_flows(self, on_saved=None):
@@ -484,6 +495,11 @@ class CustomFlowTask(WWOneTimeTask, BaseCombatTask):
 
     def _is_cloud_flow(self):
         """Whether this CustomFlowTask run targets Cloud Wuthering Waves (browser)."""
+        override = getattr(self, '_flow_device_override', None)
+        if override == 'browser':
+            return True
+        if override == 'pc':
+            return False
         try:
             if hasattr(self, 'is_browser') and self.is_browser():
                 return True
@@ -505,6 +521,33 @@ class CustomFlowTask(WWOneTimeTask, BaseCombatTask):
         except Exception:
             pass
         return False
+
+    def _switch_device(self, target_kind):
+        """Switch DeviceManager preferred device synchronously between PC and cloud browser."""
+        from Mon import og
+        device_manager = getattr(og, 'device_manager', None)
+        if device_manager is None:
+            raise RuntimeError(self.tr('Device manager is not ready; cannot switch device.'))
+        desired = 'browser' if target_kind == 'browser' else 'windows'
+        devices = list((getattr(device_manager, 'device_dict', None) or {}).values())
+        matched = next((d for d in devices if d.get('device') == desired), None)
+        if matched is None:
+            if target_kind == 'browser':
+                raise RuntimeError(self.tr('云鸣潮设备未启用或不可用，请在设置中确认已开启云游戏。'))
+            raise RuntimeError(self.tr('PC 客户端设备不可用。'))
+
+        current_kind = None
+        if hasattr(device_manager, 'get_preferred_device'):
+            pref = device_manager.get_preferred_device() or {}
+            current_kind = pref.get('device')
+        if current_kind == 'browser' and desired != 'browser':
+            from src.cloud_compat import close_cloud_browser
+            close_cloud_browser(device_manager)
+
+        if isinstance(getattr(device_manager, 'config', None), dict):
+            device_manager.config['preferred'] = matched['imei']
+        if callable(getattr(device_manager, 'do_start', None)):
+            device_manager.do_start()
 
     def _wait_for_cloud_ready(self, account_key=None, time_out=600):
         """Wait for cloud game page -> queue -> game world, extending timeout while queued."""
@@ -541,7 +584,7 @@ class CustomFlowTask(WWOneTimeTask, BaseCombatTask):
             self.sleep(2)
         raise WaitFailedException(self.tr('Timed out waiting for cloud game to enter the world.'))
 
-    def _start_client(self, server):
+    def _start_client(self, server, device=DEVICE_FOLLOW):
         """Start the requested server's client, replacing a running one if needed.
 
         The framework normally starts a game before the task runs. When the flow
@@ -554,9 +597,19 @@ class CustomFlowTask(WWOneTimeTask, BaseCombatTask):
 
         if server in (SERVER_FOLLOW, None, ''):
             server = get_current_server()
+        target_device = _normalize_flow_device(device)
+        if target_device == 'browser' and server == SERVER_GLOBAL:
+            msg = self.tr('Cloud game currently supports CN server only; switch device to PC for Global server.')
+            self.log_warning(msg)
+            raise RuntimeError(msg)
+
         set_server_override(server)
         self.current_server = server
         self.set_flow_detail(f'正在检查 {server} 客户端状态...')
+
+        if target_device in ('pc', 'browser'):
+            self._flow_device_override = target_device
+            self._switch_device(target_device)
 
         # 若开启国际服 AK 自动加速且即将启动国际服客户端，确保先加速再拉起客户端。
         try:
@@ -744,8 +797,9 @@ class CustomFlowTask(WWOneTimeTask, BaseCombatTask):
         from config import set_server_override
         from src.schedule_runtime import scheduled_plan_for
 
-        # 每次任务流启动先清空上次残留的账号上下文，避免无 login 步骤的流被旧账号拦截
+        # 每次任务流启动先清空上次残留的账号与设备上下文，避免无 login 步骤的流被旧账号拦截
         self._flow_account_key = None
+        self._flow_device_override = None
         store = FlowStepStore(self.executor.config_folder)
         flows = store.load()
         # 只认本次由 -t 自动启动的任务携带的 --routine-plan；同一进程后续
@@ -910,6 +964,7 @@ class CustomFlowTask(WWOneTimeTask, BaseCombatTask):
         finally:
             self._remaining_steps = []
             self._flow_account_key = None
+            self._flow_device_override = None
             self._active_flow_settings = None
             try:
                 from src.schedule_runtime import set_current_account
@@ -956,7 +1011,10 @@ class CustomFlowTask(WWOneTimeTask, BaseCombatTask):
                 self.info_set('当前账号', display_account(account))
         self.log_info(self.tr('执行步骤：{params}').format(params=params))
         if step_id == 'start_game':
-            self._start_client(params.get('服务器', SERVER_CN))
+            self._start_client(
+                params.get('服务器', SERVER_CN),
+                device=params.get(DEVICE_KEY, DEVICE_FOLLOW),
+            )
         elif step_id in ('login', 'switch_account'):
             self._login_step(params, from_game=step_id == 'switch_account')
         elif step_id == 'run_task':

@@ -82,7 +82,7 @@ class TestFlowCatalog(unittest.TestCase):
     def test_normalize_fills_defaults_and_drops_unknown_params(self):
         items = normalize_items([{'id': 'start_game', 'params': {
             '服务器': SERVER_GLOBAL, '不存在': 'x'}}])
-        self.assertEqual(items[0]['params'], {'服务器': SERVER_GLOBAL})
+        self.assertEqual(items[0]['params'], {'服务器': SERVER_GLOBAL, '运行设备': '跟随默认'})
 
     def test_normalize_enabled_defaults_true(self):
         self.assertTrue(normalize_items([{'id': 'exit_game'}])[0]['enabled'])

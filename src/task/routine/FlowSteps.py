@@ -57,6 +57,13 @@ SERVER_GLOBAL = '国际服'
 SERVER_FOLLOW = '跟随全局'
 SERVER_OPTIONS = (SERVER_FOLLOW, SERVER_CN, SERVER_GLOBAL)
 
+# ------------------------------------------------------------------ devices
+DEVICE_KEY = '运行设备'
+DEVICE_FOLLOW = '跟随默认'
+DEVICE_PC = 'PC 客户端'
+DEVICE_CLOUD = '云鸣潮'
+DEVICE_OPTIONS = (DEVICE_FOLLOW, DEVICE_PC, DEVICE_CLOUD)
+
 # ------------------------------------------------------------------ accounts
 ACCOUNT_SOURCE_SELECT = '从已配置账号选择'
 ACCOUNT_SOURCE_MANUAL = '手动输入账号'
@@ -148,10 +155,12 @@ class FlowEntry:
 ENTRIES = [
     FlowEntry(
         'start_game', '启动游戏',
-        {'服务器': SERVER_CN},
-        {'服务器': '要启动的客户端服务器。若当前运行的是另一个服务器，会先关闭再启动。'},
-        {'服务器': {'type': 'drop_down', 'options': [SERVER_CN, SERVER_GLOBAL]}},
-        description='按指定服务器启动鸣潮客户端，并等待进入可登录状态。',
+        {'服务器': SERVER_CN, DEVICE_KEY: DEVICE_FOLLOW},
+        {'服务器': '要启动的客户端服务器。若当前运行的是另一个服务器，会先关闭再启动；云鸣潮当前仅支持国服。',
+         DEVICE_KEY: '本步骤使用的运行设备：跟随默认（使用当前设备或计划任务指定设备）、PC 客户端或云鸣潮。'},
+        {'服务器': {'type': 'drop_down', 'options': [SERVER_CN, SERVER_GLOBAL]},
+         DEVICE_KEY: {'type': 'drop_down', 'options': list(DEVICE_OPTIONS)}},
+        description='按指定服务器与运行设备启动鸣潮客户端或云鸣潮，并等待进入可登录状态。',
         icon='play',
     ),
     FlowEntry(
@@ -454,7 +463,7 @@ def describe_params(entry, params):
                 continue
             pairs.append(f'{key} {text}')
             continue
-        if value is None or value == '' or value == SERVER_FOLLOW or value == STAMINA_STEP_POLICY_FOLLOW:
+        if value is None or value == '' or value == SERVER_FOLLOW or value == DEVICE_FOLLOW or value == STAMINA_STEP_POLICY_FOLLOW:
             continue
         pairs.append(f'{key} {format_option_value(value)}')
     return pairs

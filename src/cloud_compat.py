@@ -1,16 +1,22 @@
 """Browser capture settings, per-account profile isolation, and per-task limits for cloud input."""
 
 import hashlib
+import json
 import logging
 import os
 import re
+import shutil
+import subprocess
 import time
+from datetime import datetime
 from time import monotonic
 
 from Mon import og
 
 logger = logging.getLogger(__name__)
 
+CLOUD_GAME_URL = 'https://mc.kurogames.com/cloud/#/'
+CLOUD_SESSION_META = 'cloud_session.json'
 MAIN_LIMIT = 3
 MAIN_WINDOW = 15.0
 BACK_LIMIT = 5
@@ -49,7 +55,7 @@ def safe_cloud_profile_name(account_key):
     return f'{base}-{digest}'
 
 
-def cloud_profile_dir_for_account(account_key, config_folder=None):
+def cloud_profile_dir_for_account(account_key, config_folder=None, create=True):
     """Return persistent per-account Chromium profile path outside working/cache/."""
     key = str(account_key or '').strip()
     if not key:
@@ -65,8 +71,210 @@ def cloud_profile_dir_for_account(account_key, config_folder=None):
     else:
         root = os.path.join('data', 'cloud_profiles')
     target = os.path.join(root, safe_cloud_profile_name(key))
-    os.makedirs(target, exist_ok=True)
+    if create:
+        os.makedirs(target, exist_ok=True)
     return target
+
+
+def save_cloud_session_meta(account_key, config_folder=None, *, cookie_count=0,
+                            browser='', domains=()):
+    """Persist metadata marking an account's cloud browser profile as logged in."""
+    profile_dir = cloud_profile_dir_for_account(account_key, config_folder=config_folder, create=True)
+    meta_path = os.path.join(profile_dir, CLOUD_SESSION_META)
+    payload = {
+        'logged_in': True,
+        'updated_at': datetime.now().isoformat(timespec='seconds'),
+        'cookie_count': max(0, int(cookie_count or 0)),
+        'browser': str(browser or ''),
+        'domains': list(dict.fromkeys(str(d) for d in (domains or ()) if d)),
+    }
+    tmp = meta_path + '.tmp'
+    with open(tmp, 'w', encoding='utf-8') as stream:
+        json.dump(payload, stream, ensure_ascii=False, indent=2)
+    os.replace(tmp, meta_path)
+    return meta_path
+
+
+def cloud_session_status(account_key, config_folder=None):
+    """Read whether ``account_key`` has a saved Cloud Wuthering Waves browser session."""
+    key = str(account_key or '').strip()
+    if not key:
+        return {
+            'has_session': False,
+            'profile_dir': '',
+            'updated_at': '',
+            'cookie_count': 0,
+            'browser': '',
+        }
+    profile_dir = cloud_profile_dir_for_account(key, config_folder=config_folder, create=False)
+    meta_path = os.path.join(profile_dir, CLOUD_SESSION_META)
+    updated_at = ''
+    cookie_count = 0
+    browser = ''
+    meta_logged_in = False
+    if os.path.isfile(meta_path):
+        try:
+            with open(meta_path, 'r', encoding='utf-8') as stream:
+                data = json.load(stream)
+            if isinstance(data, dict):
+                meta_logged_in = bool(data.get('logged_in'))
+                updated_at = str(data.get('updated_at') or '')
+                cookie_count = max(0, int(data.get('cookie_count') or 0))
+                browser = str(data.get('browser') or '')
+        except (OSError, ValueError, TypeError):
+            pass
+
+    cookie_files = (
+        os.path.join(profile_dir, 'Default', 'Network', 'Cookies'),
+        os.path.join(profile_dir, 'Default', 'Cookies'),
+    )
+    has_cookie_db = False
+    for path in cookie_files:
+        try:
+            if os.path.isfile(path) and os.path.getsize(path) > 0:
+                has_cookie_db = True
+                if not updated_at:
+                    updated_at = datetime.fromtimestamp(
+                        os.path.getmtime(path)
+                    ).isoformat(timespec='seconds')
+                break
+        except OSError:
+            continue
+
+    return {
+        'has_session': meta_logged_in or has_cookie_db,
+        'profile_dir': profile_dir,
+        'updated_at': updated_at,
+        'cookie_count': cookie_count,
+        'browser': browser,
+    }
+
+
+def clear_cloud_session(account_key, config_folder=None):
+    """Remove an account's saved Cloud Wuthering Waves profile and session metadata."""
+    key = str(account_key or '').strip()
+    if not key:
+        return False
+    profile_dir = cloud_profile_dir_for_account(key, config_folder=config_folder, create=False)
+    if not os.path.exists(profile_dir):
+        return False
+    shutil.rmtree(profile_dir, ignore_errors=True)
+    meta_path = os.path.join(profile_dir, CLOUD_SESSION_META)
+    if os.path.isfile(meta_path):
+        try:
+            os.unlink(meta_path)
+        except OSError:
+            pass
+    return True
+
+
+def find_cloud_browser_executable():
+    """Find installed Edge/Chrome executable matching BrowserCaptureMethod channel order."""
+    candidates = [
+        ('msedge', (
+            os.path.join(os.environ.get('ProgramFiles(x86)', ''), 'Microsoft', 'Edge', 'Application', 'msedge.exe'),
+            os.path.join(os.environ.get('ProgramFiles', ''), 'Microsoft', 'Edge', 'Application', 'msedge.exe'),
+            os.path.join(os.environ.get('LocalAppData', ''), 'Microsoft', 'Edge', 'Application', 'msedge.exe'),
+        )),
+        ('chrome', (
+            os.path.join(os.environ.get('ProgramFiles', ''), 'Google', 'Chrome', 'Application', 'chrome.exe'),
+            os.path.join(os.environ.get('ProgramFiles(x86)', ''), 'Google', 'Chrome', 'Application', 'chrome.exe'),
+            os.path.join(os.environ.get('LocalAppData', ''), 'Google', 'Chrome', 'Application', 'chrome.exe'),
+        )),
+    ]
+    for channel, paths in candidates:
+        for path in paths:
+            if path and os.path.isfile(path):
+                return path, channel
+    for channel, cmd in (('msedge', 'msedge'), ('chrome', 'chrome')):
+        found = shutil.which(cmd)
+        if found:
+            return found, channel
+    return None, ''
+
+
+def open_cloud_login_browser(account_key, config_folder=None, url=CLOUD_GAME_URL):
+    """Open a visible Edge/Chrome window bound to the account's isolated cloud profile."""
+    exe, channel = find_cloud_browser_executable()
+    if not exe:
+        raise RuntimeError('未检测到可用的 Edge/Chrome 浏览器，请先安装 Microsoft Edge 或 Google Chrome。')
+    profile_dir = cloud_profile_dir_for_account(account_key, config_folder=config_folder, create=True)
+    args = [
+        exe,
+        '--remote-debugging-port=0',
+        f'--user-data-dir={profile_dir}',
+        '--no-first-run',
+        '--no-default-browser-check',
+        '--edge-skip-compat-layer-relaunch',
+        url,
+    ]
+    proc = subprocess.Popen(args, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    return proc, profile_dir, channel
+
+
+def poll_cloud_cookies_via_cdp(profile_dir, proc):
+    """Best-effort query of Kuro cloud cookies over CDP. Returns ``(count, domains)``."""
+    if not profile_dir or proc is None or proc.poll() is not None:
+        return 0, []
+    port_file = os.path.join(profile_dir, 'DevToolsActivePort')
+    if not os.path.isfile(port_file):
+        return 0, []
+    try:
+        import urllib.request
+        from websockets.sync.client import connect as ws_connect
+    except Exception:
+        return 0, []
+    try:
+        with open(port_file, 'r', encoding='utf-8') as stream:
+            lines = [line.strip() for line in stream.read().splitlines() if line.strip()]
+        if not lines:
+            return 0, []
+        port = int(lines[0])
+        with urllib.request.urlopen(f'http://127.0.0.1:{port}/json/list', timeout=2) as resp:
+            targets = json.loads(resp.read().decode('utf-8', errors='replace'))
+        page_ws = next(
+            (t.get('webSocketDebuggerUrl') for t in (targets or [])
+             if isinstance(t, dict) and t.get('type') == 'page' and t.get('webSocketDebuggerUrl')),
+            None,
+        )
+        if not page_ws:
+            return 0, []
+        with ws_connect(page_ws, open_timeout=2, close_timeout=1) as ws:
+            ws.send(json.dumps({'id': 1, 'method': 'Network.getAllCookies'}))
+            deadline = monotonic() + 2.0
+            while monotonic() < deadline:
+                raw = ws.recv(timeout=1.0)
+                msg = json.loads(raw)
+                if isinstance(msg, dict) and msg.get('id') == 1:
+                    cookies = (msg.get('result') or {}).get('cookies') or []
+                    matched = [
+                        c for c in cookies
+                        if isinstance(c, dict)
+                        and ('kurogames.com' in str(c.get('domain') or '').lower()
+                             or 'kurogame.com' in str(c.get('domain') or '').lower())
+                    ]
+                    domains = sorted({
+                        str(c.get('domain') or '').lstrip('.')
+                        for c in matched if c.get('domain')
+                    })
+                    return len(matched), domains
+    except Exception:
+        return 0, []
+    return 0, []
+
+
+def close_cloud_login_browser(proc):
+    """Gracefully stop the login browser so Chromium flushes cookies/storage to disk."""
+    if proc is None or proc.poll() is not None:
+        return
+    try:
+        proc.terminate()
+        proc.wait(timeout=5)
+    except Exception:
+        try:
+            proc.kill()
+        except Exception:
+            pass
 
 
 def close_cloud_browser(device_manager):

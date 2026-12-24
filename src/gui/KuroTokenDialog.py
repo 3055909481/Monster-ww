@@ -2,7 +2,7 @@
 
 import threading
 
-from PySide6.QtCore import Signal
+from PySide6.QtCore import QTimer, Signal
 from PySide6.QtWidgets import QLineEdit
 
 from Mon.ui.qt.kit.dialogs import Dialog
@@ -133,3 +133,118 @@ class KuroWebCaptureDialog(Dialog):
             return
         self.login_result = result
         self.accept()
+
+
+class CloudLoginDialog(Dialog):
+    """Open Cloud Wuthering Waves with an account's isolated profile and save cookies/session."""
+
+    _poll_done = Signal(int, object)
+
+    def __init__(self, account_key, config_folder, display_name='', parent=None):
+        super().__init__(
+            parent,
+            f'云鸣潮登录 · {display_name or account_key}',
+            message=(
+                '已使用该账号独立浏览器配置打开云鸣潮官网（mc.kurogames.com/cloud）。\n'
+                '请在弹出的浏览器窗口中完成登录，确认进入云鸣潮界面后点击「已完成登录并保存」'
+                '（或直接关闭浏览器窗口），Cookie 与登录态将自动持久化保存。'
+            ),
+            ok_text='已完成登录并保存',
+            cancel_text='取消',
+            width=480,
+        )
+        self.account_key = account_key
+        self.config_folder = config_folder
+        self.saved = False
+        self._proc = None
+        self._profile_dir = ''
+        self._channel = ''
+        self._cookie_count = 0
+        self._domains = []
+        self._polling = False
+        self._closed = False
+
+        self.status_label = Label('正在启动浏览器…', role='caption', parent=self.panel, word_wrap=True)
+        self.body.addWidget(self.status_label)
+        self._poll_done.connect(self._on_poll_done)
+
+        self._timer = QTimer(self)
+        self._timer.setInterval(1500)
+        self._timer.timeout.connect(self._tick)
+
+        from src.cloud_compat import open_cloud_login_browser
+        try:
+            self._proc, self._profile_dir, self._channel = open_cloud_login_browser(
+                account_key, config_folder=config_folder
+            )
+            self.status_label.setText('浏览器已打开，等待登录云鸣潮…')
+            self._timer.start()
+        except Exception as err:  # noqa: BLE001
+            self.status_label.setText(f'启动浏览器失败：{err}')
+            self.ok_button.setEnabled(False)
+
+    def _tick(self):
+        if self._closed or self._proc is None:
+            return
+        if self._proc.poll() is not None:
+            self._timer.stop()
+            self._finish_save()
+            return
+        if self._polling:
+            return
+        self._polling = True
+        profile_dir = self._profile_dir
+        proc = self._proc
+
+        def work():
+            from src.cloud_compat import poll_cloud_cookies_via_cdp
+            count, domains = poll_cloud_cookies_via_cdp(profile_dir, proc)
+            self._poll_done.emit(count, domains)
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def _on_poll_done(self, count, domains):
+        self._polling = False
+        if self._closed:
+            return
+        if count > 0:
+            self._cookie_count = count
+            self._domains = list(domains or ())
+            self.status_label.setText(
+                f'已检测到云鸣潮相关 Cookie（{count} 条），确认登录后可点击「已完成登录并保存」。'
+            )
+
+    def _finish_save(self):
+        if self._closed:
+            return
+        self._closed = True
+        self._timer.stop()
+        from src.cloud_compat import (
+            close_cloud_login_browser, poll_cloud_cookies_via_cdp, save_cloud_session_meta,
+        )
+        if self._proc is not None and self._proc.poll() is None:
+            count, domains = poll_cloud_cookies_via_cdp(self._profile_dir, self._proc)
+            if count > self._cookie_count:
+                self._cookie_count = count
+                self._domains = list(domains or ())
+            close_cloud_login_browser(self._proc)
+        save_cloud_session_meta(
+            self.account_key,
+            config_folder=self.config_folder,
+            cookie_count=self._cookie_count,
+            browser=self._channel,
+            domains=self._domains,
+        )
+        self.saved = True
+        super().accept()
+
+    def accept(self):
+        self._finish_save()
+
+    def reject(self):
+        if not self._closed:
+            self._closed = True
+            self._timer.stop()
+            from src.cloud_compat import close_cloud_login_browser
+            close_cloud_login_browser(self._proc)
+        super().reject()
