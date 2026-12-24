@@ -696,6 +696,10 @@ class BaseChar:
         start = time.time()
         last_f_click = 0
         while not self.task.in_team()[0]:
+            disconnect_check = getattr(self.task, '_is_game_window_disconnected', None)
+            if callable(disconnect_check) and disconnect_check():
+                self.task.in_liberation = False
+                self.task.raise_not_in_combat('game window disconnected during liberation')
             self.task.in_liberation = True
             if not clicked:
                 clicked = True

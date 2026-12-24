@@ -1,12 +1,12 @@
 {
   "schema": 1,
-  "generated_at": "2026-12-23T16:35:49+00:00",
-  "run_id": "51380242414",
-  "commit": "bffa4476260c9ec60115c520f39d4e31cab6f851",
-  "build_tag": "v1.1.123",
-  "app_slug": "fjord-pebble",
-  "app_title": "Fjord-Pebble",
-  "log_basename": "Fjord-Pebble-runtime",
-  "notifier_app_user_model_id": "Fjord-Pebble.Shell",
-  "mutex_marker_prefix": "fjord-pebble-script-"
+  "generated_at": "2026-12-24T13:38:14+00:00",
+  "run_id": "51593525818",
+  "commit": "a8c6f6a372aee1e3334b804286a40c9ad57240d2",
+  "build_tag": "v1.1.126",
+  "app_slug": "grove-flint",
+  "app_title": "Grove-Flint",
+  "log_basename": "Grove-Flint-runtime",
+  "notifier_app_user_model_id": "Grove-Flint.Shell",
+  "mutex_marker_prefix": "grove-flint-script-"
 }

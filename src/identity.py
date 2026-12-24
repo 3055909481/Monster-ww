@@ -217,10 +217,14 @@ def _patch_logger_file():
     and the GUI signal stay plaintext. We wrap ``config_logger`` so that after
     the framework builds its handler, the handler's formatter is swapped for
     ``EncryptedFormatter``. The GUI log page decrypts on read (see
-    ``_patch_log_page``).
+    ``_patch_log_page``), and the MCP log reader uses the decryptor registered
+    with the framework logger.
     """
     from Mon.util import logger as logger_module
-    from src.log_crypto import EncryptedFormatter
+    from src.log_crypto import EncryptedFormatter, decrypt_line
+
+    if hasattr(logger_module, "set_log_decryptor"):
+        logger_module.set_log_decryptor(decrypt_line)
 
     original = logger_module.config_logger
     if getattr(original, "_appruntime_patched", False):
