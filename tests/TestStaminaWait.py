@@ -480,6 +480,22 @@ class TestBackupCrystalStamina(unittest.TestCase):
         self.assertEqual(len(cancels), 1)
         task.click.assert_not_called()
 
+    def test_use_stamina_falls_back_to_configured_cap_when_dialog_backup_is_zero(self):
+        task = BaseWWTask.__new__(BaseWWTask)
+        task.sleep = Mock()
+        task.get_stamina = Mock(return_value=(57, 0, 57))
+        task.click_dialog_left_button = Mock(return_value='claim_btn')
+        task.click_dialog_right_button = Mock()
+        task._confirm_backup_crystal_dialog = Mock(return_value=True)
+        task._record_profile_stamina = Mock()
+        task._routine_wait_stamina = True
+        task._routine_use_backup_crystal = True
+        task._routine_backup_crystal_max = 5
+
+        task.use_stamina(once=60, must_use=0)
+
+        task._confirm_backup_crystal_dialog.assert_called_once_with('claim_btn', max_amount=5)
+
 
 class TestGetStaminaBackupFiltering(unittest.TestCase):
     """get_stamina 仅读取 current/240 右侧最邻近的纯数字框作为备用结晶，不被左侧/非纯数字/远端噪点覆盖。"""
@@ -542,6 +558,25 @@ class TestGetStaminaBackupFiltering(unittest.TestCase):
             SimpleNamespace(name='56/240'),
         ])
         self.assertEqual(task.get_stamina(), (56, 156, 212))
+
+    def test_supports_x_slash_480_and_comma_or_space_digits(self):
+        task_480 = self._task_with_boxes([
+            SimpleNamespace(name='59/240', x=720),
+            SimpleNamespace(name='159/480', x=960),
+        ])
+        self.assertEqual(task_480.get_stamina(), (59, 159, 218))
+
+        task_comma = self._task_with_boxes([
+            SimpleNamespace(name='59/240', x=720),
+            SimpleNamespace(name='1,234', x=960),
+        ])
+        self.assertEqual(task_comma.get_stamina(), (59, 1234, 1293))
+
+        task_space = self._task_with_boxes([
+            SimpleNamespace(name='59/240', x=720),
+            SimpleNamespace(name='1 59', x=960),
+        ])
+        self.assertEqual(task_space.get_stamina(), (59, 159, 218))
 
 
 class TestBackupFlickerAndPostWaitContinuation(unittest.TestCase):

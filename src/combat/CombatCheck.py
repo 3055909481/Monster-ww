@@ -213,7 +213,20 @@ class CombatCheck(BaseWWTask):
             self.log_info(f'F 开始战斗: 还没锁到目标, 不判脱战({held:.0f}s)')
         return True
 
+    def _is_game_window_disconnected(self):
+        if self.is_browser_safe():
+            return False
+        executor = getattr(self, 'executor', None)
+        dm = getattr(executor, 'device_manager', None)
+        hwnd_window = getattr(dm, 'hwnd_window', None)
+        if hwnd_window is None:
+            return False
+        return getattr(hwnd_window, 'exists', True) is False
+
     def do_check_in_combat(self, target):
+        if self._is_game_window_disconnected():
+            logger.warning('game window disconnected during combat check; exiting combat')
+            return self.reset_to_false(reason='game window disconnected')
         if not self._in_combat and self.should_start_combat_by_key():
             return self.start_combat_by_key()
         if self.in_liberation:
@@ -357,8 +370,12 @@ class CombatCheck(BaseWWTask):
         return False
 
     def has_target(self, double_check=False):
+        if self._is_game_window_disconnected():
+            return False
         if self.is_browser_safe():
             return self.cloud_has_target()
+        if not getattr(self, 'width', 0) or not getattr(self, 'height', 0):
+            return False
         threshold = 0.6
         has_name, no_name = self.get_target_names()
         best = self.find_best_match_in_box(self.get_box_by_name(has_name).scale(1.1), [has_name, no_name],

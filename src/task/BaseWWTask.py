@@ -766,7 +766,7 @@ class BaseWWTask(BaseTask):
             return True
 
     def get_stamina(self):
-        boxes = self.wait_ocr(0.49, 0.0, 0.92, 0.10, raise_if_not_found=False,
+        boxes = self.wait_ocr(0.49, 0.0, 0.92, 0.12, raise_if_not_found=False,
                               match=[number_re, stamina_re])
         if not boxes:
             self._screenshot_stamina_error_throttled()
@@ -777,10 +777,15 @@ class BaseWWTask(BaseTask):
         for box in boxes:
             text = str(getattr(box, 'name', '') or '').strip()
             if match := stamina_re.search(text):
-                current = int(match.group(1))
-                stamina_box = box
-            elif re.fullmatch(r'\d+', text):
-                digit_boxes.append((box, int(text)))
+                if int(match.group(2)) == 480:
+                    digit_boxes.append((box, int(match.group(1))))
+                else:
+                    current = int(match.group(1))
+                    stamina_box = box
+            else:
+                cleaned = re.sub(r'[\s,]', '', text)
+                if re.fullmatch(r'\d+', cleaned):
+                    digit_boxes.append((box, int(cleaned)))
         if current < 0:
             # 仅读到零散数字（如延迟/FPS/备用结晶）而未读到「当前/240」时视为失败，
             # 绝不能退回 current=0 误判体力耗尽或触发 90 分钟空等。
@@ -802,6 +807,14 @@ class BaseWWTask(BaseTask):
                     _, back_up = min(right_boxes, key=lambda item: item[0].x)
             else:
                 back_up = digit_boxes[0][1]
+        if back_up == 0:
+            raw_desc = [(str(getattr(b, 'name', '') or '').strip(), getattr(b, 'x', None)) for b in boxes]
+            sig = tuple(raw_desc)
+            if getattr(self, '_last_zero_backup_raw_sig', None) != sig:
+                self._last_zero_backup_raw_sig = sig
+                logger.info(f'get_stamina backup=0 raw_boxes={raw_desc}')
+        else:
+            self._last_zero_backup_raw_sig = None
         self.info_set('current_stamina', current)
         self.info_set('back_up_stamina', back_up)
         self._record_profile_stamina(current, back_up)
@@ -963,12 +976,16 @@ class BaseWWTask(BaseTask):
                 self.sleep(self.STAMINA_READ_RETRY_SLEEP)
         return -1, -1, -1
 
-    def _effective_backup_budget(self, back_up=0):
-        """Return usable backup crystal points under the current routine stamina settings."""
+    def _configured_backup_crystal_cap(self):
+        """Return configured backup crystal max points if enabled, else 0."""
         if not (getattr(self, '_routine_wait_stamina', False)
                 and getattr(self, '_routine_use_backup_crystal', False)):
             return 0
-        cap = max(0, int(getattr(self, '_routine_backup_crystal_max', 0) or 0))
+        return max(0, int(getattr(self, '_routine_backup_crystal_max', 0) or 0))
+
+    def _effective_backup_budget(self, back_up=0):
+        """Return usable backup crystal points under the current routine stamina settings."""
+        cap = self._configured_backup_crystal_cap()
         if cap <= 0 or back_up is None or back_up < 0:
             return 0
         return min(cap, int(back_up))
@@ -1316,10 +1333,15 @@ class BaseWWTask(BaseTask):
             btn = self.click_dialog_right_button()
         else:
             btn = self.click_dialog_left_button()
-        exchanged = self._confirm_backup_crystal_dialog(
-            btn,
-            max_amount=(self._effective_backup_budget(back_up) if must_use == 0 else None),
-        )
+        if must_use == 0:
+            dialog_max = (
+                self._effective_backup_budget(back_up)
+                if back_up and back_up > 0
+                else self._configured_backup_crystal_cap()
+            )
+        else:
+            dialog_max = None
+        exchanged = self._confirm_backup_crystal_dialog(btn, max_amount=dialog_max)
         if ocr_ok and current < used and not exchanged:
             logger.warning(f'Backup crystal exchange refused/cancelled (current={current} < used={used}); skipping stamina accounting.')
             self._last_stamina_remaining = current
