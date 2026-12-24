@@ -107,6 +107,8 @@ class TestLogCryptoPatches(unittest.TestCase):
         self.assertIn('EncryptedFormatter', src)
         self.assertIn("logger_module, '_file_handler'", src)
         self.assertIn('handler.setFormatter', src)
+        self.assertIn('set_log_decryptor', src)
+        self.assertIn('decrypt_line', src)
 
     def test_gui_read_decrypts(self):
         src = ast.get_source_segment(IDENTITY_SRC, _method(IDENTITY_SRC, '_patch_log_page'))
