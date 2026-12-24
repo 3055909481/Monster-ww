@@ -221,6 +221,9 @@ class CombatCheck(BaseWWTask):
         hwnd_window = getattr(dm, 'hwnd_window', None)
         if hwnd_window is None:
             return False
+        capture_method = getattr(dm, 'capture_method', None)
+        if getattr(capture_method, 'hwnd_window', None) is not hwnd_window:
+            return False
         return getattr(hwnd_window, 'exists', True) is False
 
     def do_check_in_combat(self, target):

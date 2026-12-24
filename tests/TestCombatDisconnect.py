@@ -21,8 +21,12 @@ class TestCombatDisconnect(unittest.TestCase):
         checker.should_start_combat_by_key = Mock(return_value=False)
         checker.reset_to_false = Mock(return_value=False)
         checker.get_box_by_name = Mock(side_effect=AssertionError('should not query feature box when disconnected'))
+        hwnd = SimpleNamespace(exists=exists)
         checker._executor = SimpleNamespace(
-            device_manager=SimpleNamespace(hwnd_window=SimpleNamespace(exists=exists))
+            device_manager=SimpleNamespace(
+                hwnd_window=hwnd,
+                capture_method=SimpleNamespace(hwnd_window=hwnd),
+            )
         )
         checker._test_width = width
         checker._test_height = height
@@ -81,3 +85,8 @@ class TestCombatDisconnect(unittest.TestCase):
 
         self.assertFalse(char.task.in_liberation)
         char.task.raise_not_in_combat.assert_called_once_with('game window disconnected during liberation')
+
+    def test_image_capture_method_is_not_treated_as_disconnected(self):
+        checker = self._make_checker(exists=False)
+        checker._executor.device_manager.capture_method = SimpleNamespace()
+        self.assertFalse(checker._is_game_window_disconnected())
