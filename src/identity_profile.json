@@ -1,12 +1,12 @@
 {
   "schema": 1,
-  "generated_at": "2026-12-24T14:44:58+00:00",
-  "run_id": "51604556959",
-  "commit": "41cbdf2f3510e2181b9a99df2aeee6a3e61f741a",
-  "build_tag": "v1.1.127",
-  "app_slug": "sage-cobalt",
-  "app_title": "Sage-Cobalt",
-  "log_basename": "Sage-Cobalt-runtime",
-  "notifier_app_user_model_id": "Sage-Cobalt.Shell",
-  "mutex_marker_prefix": "sage-cobalt-script-"
+  "generated_at": "2026-12-24T15:37:09+00:00",
+  "run_id": "51614042927",
+  "commit": "5e7c0befec5a7fb2c184715d619ad2e53cf179ce",
+  "build_tag": "v1.1.128",
+  "app_slug": "coral-willow",
+  "app_title": "Coral-Willow",
+  "log_basename": "Coral-Willow-runtime",
+  "notifier_app_user_model_id": "Coral-Willow.Shell",
+  "mutex_marker_prefix": "coral-willow-script-"
 }
