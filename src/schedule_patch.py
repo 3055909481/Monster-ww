@@ -39,11 +39,32 @@ _LAST_EXTRAS = {
     'plan': '',
     'account': '',
     'server': '',
+    'device': '',
     'start_when_available': False,
+    'via_launcher': False,
     'wait_stamina': '',
     'use_backup_crystal': '',
 }
 _SCHEDULE_STAMINA_OPTIONS = ('跟随默认', '开启', '关闭')
+_SCHEDULE_DEVICE_OPTIONS = ('跟随默认', 'PC 客户端', '云鸣潮')
+
+
+def _device_to_cli(value):
+    text = str(value or '').strip().lower()
+    if text in ('pc 客户端', 'pc客户端', 'pc', 'windows'):
+        return 'pc'
+    if text in ('云鸣潮', '云游戏', 'browser', 'cloud'):
+        return 'browser'
+    return None
+
+
+def _cli_to_device(value):
+    norm = str(value or '').strip().lower()
+    if norm in ('pc', 'windows', 'pc 客户端', 'pc客户端'):
+        return 'PC 客户端'
+    if norm in ('browser', 'cloud', '云鸣潮', '云游戏'):
+        return '云鸣潮'
+    return '跟随默认'
 
 
 def _policy_to_cli(value):
@@ -70,7 +91,9 @@ def _reset_extras():
         'plan': '',
         'account': '',
         'server': '',
+        'device': '',
         'start_when_available': False,
+        'via_launcher': False,
         'wait_stamina': '',
         'use_backup_crystal': '',
     })
@@ -90,7 +113,9 @@ def _set_manager_extras(manager, extras):
     manager._next_plan = extras.get('plan', '') or ''
     manager._next_account = extras.get('account', '') or ''
     manager._next_server = extras.get('server', '') or ''
+    manager._next_device = extras.get('device', '') or ''
     manager._next_start_when_available = bool(extras.get('start_when_available', False))
+    manager._next_via_launcher = bool(extras.get('via_launcher', False))
     manager._next_wait_stamina = extras.get('wait_stamina', '') or ''
     manager._next_use_backup_crystal = extras.get('use_backup_crystal', '') or ''
 
@@ -102,7 +127,9 @@ def _clear_manager_extras(manager):
     manager._next_plan = ''
     manager._next_account = ''
     manager._next_server = ''
+    manager._next_device = ''
     manager._next_start_when_available = None
+    manager._next_via_launcher = False
     manager._next_wait_stamina = ''
     manager._next_use_backup_crystal = ''
 
@@ -453,6 +480,14 @@ def _patch_create_dialog():
             grid.addWidget(self.schedule_server_combo, row, 1)
             row += 1
 
+            device_options = [_tr(opt) for opt in _SCHEDULE_DEVICE_OPTIONS]
+            self.schedule_device_label = QLabel(_tr('运行设备'), self.panel)
+            self.schedule_device_combo = ComboBox(parent=self.panel)
+            self.schedule_device_combo.addItems(device_options)
+            grid.addWidget(self.schedule_device_label, row, 0)
+            grid.addWidget(self.schedule_device_combo, row, 1)
+            row += 1
+
             stamina_options = [_tr(opt) for opt in _SCHEDULE_STAMINA_OPTIONS]
             self.schedule_wait_label = QLabel(_tr('等待体力恢复'), self.panel)
             self.schedule_wait_combo = ComboBox(parent=self.panel)
@@ -476,6 +511,18 @@ def _patch_create_dialog():
             ))
             grid.addWidget(self.schedule_missed_label, row, 0)
             grid.addWidget(self.schedule_missed_check, row, 1)
+            row += 1
+
+            self.schedule_launcher_label = QLabel(_tr('启动方式'), self.panel)
+            self.schedule_launcher_check = QCheckBox(
+                _tr('通过启动器启动（启动前自动检测更新）'), self.panel
+            )
+            self.schedule_launcher_check.setChecked(False)
+            self.schedule_launcher_check.setToolTip(_tr(
+                '开启后，定时触发时先拉起启动器检查并应用更新，再自动启动并执行本次任务；需在启动器中保持「自动启动」开启。离线包或已有实例运行时自动回退为直接启动。'
+            ))
+            grid.addWidget(self.schedule_launcher_label, row, 0)
+            grid.addWidget(self.schedule_launcher_check, row, 1)
             row += 1
             self.form._row = row
 
@@ -544,9 +591,15 @@ def _patch_create_dialog():
                                        if hasattr(self, 'schedule_account_combo') else '')
             _LAST_EXTRAS['server'] = (self.schedule_server_combo.currentText()
                                       if hasattr(self, 'schedule_server_combo') else '')
+            _LAST_EXTRAS['device'] = (self.schedule_device_combo.currentText()
+                                      if hasattr(self, 'schedule_device_combo') else '')
             _LAST_EXTRAS['start_when_available'] = (
                 bool(self.schedule_missed_check.isChecked())
                 if hasattr(self, 'schedule_missed_check') else False
+            )
+            _LAST_EXTRAS['via_launcher'] = (
+                bool(self.schedule_launcher_check.isChecked())
+                if hasattr(self, 'schedule_launcher_check') else False
             )
             _LAST_EXTRAS['wait_stamina'] = (
                 self.schedule_wait_combo.currentText()
@@ -628,6 +681,15 @@ def _patch_modify_dialog():
             grid.addWidget(self.schedule_server_combo, row, 1)
             row += 1
 
+            device_options = [_tr(opt) for opt in _SCHEDULE_DEVICE_OPTIONS]
+            self.schedule_device_label = QLabel(_tr('运行设备'), self.panel)
+            self.schedule_device_combo = ComboBox(parent=self.panel)
+            self.schedule_device_combo.addItems(device_options)
+            self.schedule_device_combo.setCurrentText(_tr(_cli_to_device(old.get('device'))))
+            grid.addWidget(self.schedule_device_label, row, 0)
+            grid.addWidget(self.schedule_device_combo, row, 1)
+            row += 1
+
             stamina_options = [_tr(opt) for opt in _SCHEDULE_STAMINA_OPTIONS]
             self.schedule_wait_label = QLabel(_tr('等待体力恢复'), self.panel)
             self.schedule_wait_combo = ComboBox(parent=self.panel)
@@ -661,6 +723,19 @@ def _patch_modify_dialog():
             grid.addWidget(self.schedule_missed_label, row, 0)
             grid.addWidget(self.schedule_missed_check, row, 1)
             row += 1
+
+            via_launcher_value = bool(old.get('via_launcher', False))
+            self.schedule_launcher_label = QLabel(_tr('启动方式'), self.panel)
+            self.schedule_launcher_check = QCheckBox(
+                _tr('通过启动器启动（启动前自动检测更新）'), self.panel
+            )
+            self.schedule_launcher_check.setChecked(via_launcher_value)
+            self.schedule_launcher_check.setToolTip(_tr(
+                '开启后，定时触发时先拉起启动器检查并应用更新，再自动启动并执行本次任务；需在启动器中保持「自动启动」开启。离线包或已有实例运行时自动回退为直接启动。'
+            ))
+            grid.addWidget(self.schedule_launcher_label, row, 0)
+            grid.addWidget(self.schedule_launcher_check, row, 1)
+            row += 1
             self.form._row = row
         except Exception:
             logger.exception('failed to add schedule extras to modify dialog')
@@ -679,9 +754,15 @@ def _patch_modify_dialog():
                                        if hasattr(self, 'schedule_account_combo') else '')
             _LAST_EXTRAS['server'] = (self.schedule_server_combo.currentText()
                                       if hasattr(self, 'schedule_server_combo') else '')
+            _LAST_EXTRAS['device'] = (self.schedule_device_combo.currentText()
+                                      if hasattr(self, 'schedule_device_combo') else '')
             _LAST_EXTRAS['start_when_available'] = (
                 bool(self.schedule_missed_check.isChecked())
                 if hasattr(self, 'schedule_missed_check') else False
+            )
+            _LAST_EXTRAS['via_launcher'] = (
+                bool(self.schedule_launcher_check.isChecked())
+                if hasattr(self, 'schedule_launcher_check') else False
             )
             _LAST_EXTRAS['wait_stamina'] = (
                 self.schedule_wait_combo.currentText()
@@ -796,7 +877,9 @@ def _patch_create_task():
         plan = getattr(self, '_next_plan', '') or ''
         account = getattr(self, '_next_account', '') or ''
         server = getattr(self, '_next_server', '') or ''
+        device = getattr(self, '_next_device', '') or ''
         start_when_available = getattr(self, '_next_start_when_available', None)
+        via_launcher = bool(getattr(self, '_next_via_launcher', False))
         wait_stamina = getattr(self, '_next_wait_stamina', '') or ''
         use_backup_crystal = getattr(self, '_next_use_backup_crystal', '') or ''
         _clear_manager_extras(self)
@@ -806,17 +889,20 @@ def _patch_create_task():
         effective_plan = None if plan.startswith(('不限制', '当前账号')) or not plan else plan
         effective_account = None if account.startswith(('不限制', '当前账号')) or not account else account
         effective_server = None if server.startswith(('跟随全局', '不限制')) or server not in ('国服', '国际服') else server
+        effective_device = _device_to_cli(device)
         extra = build_task_args(
             effective_plan,
             effective_account,
             effective_server,
             wait_stamina=_policy_to_cli(wait_stamina),
             use_backup_crystal=_policy_to_cli(use_backup_crystal),
+            device=effective_device,
+            via_launcher=via_launcher,
         )
         if not extra:
             return xml
-        logger.info('schedule task args encoded: plan_set=%s, server=%s',
-                    bool(effective_plan), effective_server or '-')
+        logger.info('schedule task args encoded: plan_set=%s, server=%s, device=%s',
+                    bool(effective_plan), effective_server or '-', effective_device or '-')
         from xml.sax.saxutils import escape as xml_escape
         escaped_extra = xml_escape(extra)
         # 把自定义参数追加进 <Arguments>main.py -t ...</Arguments>

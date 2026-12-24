@@ -1,12 +1,12 @@
 {
   "schema": 1,
-  "generated_at": "2026-12-24T13:38:14+00:00",
-  "run_id": "51593525818",
-  "commit": "a8c6f6a372aee1e3334b804286a40c9ad57240d2",
-  "build_tag": "v1.1.126",
-  "app_slug": "grove-flint",
-  "app_title": "Grove-Flint",
-  "log_basename": "Grove-Flint-runtime",
-  "notifier_app_user_model_id": "Grove-Flint.Shell",
-  "mutex_marker_prefix": "grove-flint-script-"
+  "generated_at": "2026-12-24T14:44:58+00:00",
+  "run_id": "51604556959",
+  "commit": "41cbdf2f3510e2181b9a99df2aeee6a3e61f741a",
+  "build_tag": "v1.1.127",
+  "app_slug": "sage-cobalt",
+  "app_title": "Sage-Cobalt",
+  "log_basename": "Sage-Cobalt-runtime",
+  "notifier_app_user_model_id": "Sage-Cobalt.Shell",
+  "mutex_marker_prefix": "sage-cobalt-script-"
 }
