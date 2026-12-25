@@ -1,12 +1,12 @@
 {
   "schema": 1,
-  "generated_at": "2026-12-25T12:26:58+00:00",
-  "run_id": "51782809379",
-  "commit": "1ae01d5895ff90aa96c7d5c4cb02602be504123b",
-  "build_tag": "v1.1.138",
-  "app_slug": "larch-pine",
-  "app_title": "Larch-Pine",
-  "log_basename": "Larch-Pine-runtime",
-  "notifier_app_user_model_id": "Larch-Pine.Shell",
-  "mutex_marker_prefix": "larch-pine-script-"
+  "generated_at": "2026-12-25T15:24:54+00:00",
+  "run_id": "51804994600",
+  "commit": "1e1a4e19dac7a5a497c06cea17c5c28323af044e",
+  "build_tag": "v1.1.139",
+  "app_slug": "delta-yarrow",
+  "app_title": "Delta-Yarrow",
+  "log_basename": "Delta-Yarrow-runtime",
+  "notifier_app_user_model_id": "Delta-Yarrow.Shell",
+  "mutex_marker_prefix": "delta-yarrow-script-"
 }
