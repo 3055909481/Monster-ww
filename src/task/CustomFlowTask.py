@@ -127,6 +127,23 @@ def _no_scheduled_account():
         schedule_runtime.scheduled_account = original
 
 
+def resolve_flow_device(step_device, scheduled=None, default_device=None):
+    """Resolve effective device with priority: 计划任务 > 自定义任务流 > 全局默认.
+
+    When an earlier layer is unset / '跟随默认', resolution falls through to the next layer.
+    Returns ``(device_kind, source)`` where ``device_kind`` is ``'pc'`` or ``'browser'``
+    and ``source`` is ``'schedule'``, ``'flow'``, or ``'default'``.
+    """
+    sched = _normalize_flow_device(scheduled)
+    if sched in ('pc', 'browser'):
+        return sched, 'schedule'
+    step_dev = _normalize_flow_device(step_device)
+    if step_dev in ('pc', 'browser'):
+        return step_dev, 'flow'
+    fallback = 'browser' if _normalize_flow_device(default_device) == 'browser' else 'pc'
+    return fallback, 'default'
+
+
 class CustomFlowTask(WWOneTimeTask, BaseCombatTask):
     """Run a user-defined sequence of client/account/task steps."""
 
@@ -495,7 +512,19 @@ class CustomFlowTask(WWOneTimeTask, BaseCombatTask):
         self.current_server = server
 
     def _is_cloud_flow(self):
-        """Whether this CustomFlowTask run targets Cloud Wuthering Waves (browser)."""
+        """Whether this CustomFlowTask run targets Cloud Wuthering Waves (browser).
+
+        Priority: 计划任务 > 自定义任务流 > 当前/默认设备.
+        """
+        try:
+            from src.schedule_runtime import scheduled_device
+            sched_dev = scheduled_device()
+            if sched_dev == 'browser':
+                return True
+            if sched_dev == 'pc':
+                return False
+        except Exception:
+            pass
         override = getattr(self, '_flow_device_override', None)
         if override == 'browser':
             return True
@@ -513,12 +542,6 @@ class CustomFlowTask(WWOneTimeTask, BaseCombatTask):
                 pref = dm.get_preferred_device() or {}
                 if pref.get('device') == 'browser':
                     return True
-        except Exception:
-            pass
-        try:
-            from src.schedule_runtime import scheduled_device
-            if scheduled_device() == 'browser':
-                return True
         except Exception:
             pass
         return False
@@ -629,8 +652,14 @@ class CustomFlowTask(WWOneTimeTask, BaseCombatTask):
 
         if server in (SERVER_FOLLOW, None, ''):
             server = get_current_server()
-        target_device = _normalize_flow_device(device)
-        if target_device == 'browser' and server == SERVER_GLOBAL:
+        try:
+            from src.schedule_runtime import scheduled_device
+            sched_device = scheduled_device()
+        except Exception:
+            sched_device = None
+        step_device = _normalize_flow_device(device)
+        explicit_device = sched_device if sched_device in ('pc', 'browser') else step_device
+        if explicit_device == 'browser' and server == SERVER_GLOBAL:
             msg = self.tr('Cloud game currently supports CN server only; switch device to PC for Global server.')
             self.log_warning(msg)
             raise RuntimeError(msg)
@@ -644,7 +673,7 @@ class CustomFlowTask(WWOneTimeTask, BaseCombatTask):
             raise RuntimeError(self.tr('Device manager is not ready; cannot start the client.'))
 
         upcoming_account = None
-        if target_device == 'browser' or (target_device is None and self._is_cloud_flow()):
+        if explicit_device == 'browser' or (explicit_device is None and self._is_cloud_flow()):
             upcoming_account = self._next_cloud_account()
             if upcoming_account:
                 from src.cloud_compat import close_cloud_browser, cloud_profile_dir_for_account
@@ -664,9 +693,15 @@ class CustomFlowTask(WWOneTimeTask, BaseCombatTask):
                     )
                 )
 
-        if target_device in ('pc', 'browser'):
-            self._flow_device_override = target_device
-            self._switch_device(target_device)
+        if explicit_device in ('pc', 'browser'):
+            self._flow_device_override = explicit_device
+            active_kind = None
+            if hasattr(device_manager, 'get_preferred_device'):
+                pref = device_manager.get_preferred_device() or {}
+                active_kind = pref.get('device')
+            desired_kind = 'browser' if explicit_device == 'browser' else 'windows'
+            if not (sched_device == explicit_device and active_kind == desired_kind):
+                self._switch_device(explicit_device)
 
         # 若开启国际服 AK 自动加速且即将启动国际服客户端，确保先加速再拉起客户端。
         try:

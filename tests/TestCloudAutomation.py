@@ -671,3 +671,45 @@ class TestCustomFlowCloudMode(unittest.TestCase):
             flow2._stop_client(return_device=DEVICE_KEEP)
         self.assertEqual(dm2.config['preferred'], 'browser')
         dm2.do_start.assert_not_called()
+
+    def test_device_priority_schedule_over_flow_over_default(self):
+        from src.task.CustomFlowTask import resolve_flow_device
+        from src.task.routine.FlowSteps import DEVICE_CLOUD, DEVICE_FOLLOW, DEVICE_PC
+
+        # 计划任务显式指定 > 自定义任务流显式指定
+        self.assertEqual(resolve_flow_device(DEVICE_PC, scheduled='browser', default_device='pc'),
+                         ('browser', 'schedule'))
+        self.assertEqual(resolve_flow_device(DEVICE_CLOUD, scheduled='pc', default_device='browser'),
+                         ('pc', 'schedule'))
+        # 计划任务跟随默认 -> 顺延到自定义任务流
+        self.assertEqual(resolve_flow_device(DEVICE_CLOUD, scheduled=None, default_device='pc'),
+                         ('browser', 'flow'))
+        self.assertEqual(resolve_flow_device(DEVICE_PC, scheduled=None, default_device='browser'),
+                         ('pc', 'flow'))
+        # 计划任务和自定义任务流都跟随默认 -> 顺延到全局默认
+        self.assertEqual(resolve_flow_device(DEVICE_FOLLOW, scheduled=None, default_device='pc'),
+                         ('pc', 'default'))
+        self.assertEqual(resolve_flow_device(DEVICE_FOLLOW, scheduled=None, default_device='browser'),
+                         ('browser', 'default'))
+
+        # 验证 _start_client 与 _is_cloud_flow 运行时同样遵守 计划任务 > 自定义任务流
+        flow = CustomFlowTask.__new__(CustomFlowTask)
+        flow.tr = lambda msg, **kw: msg
+        flow.log_info = Mock()
+        flow.log_warning = Mock()
+        flow.set_flow_detail = Mock()
+        flow._switch_device = Mock()
+        flow._wait_for_cloud_ready = Mock(return_value=True)
+        flow._next_cloud_account = Mock(return_value=None)
+        dm = SimpleNamespace(
+            capture_method=None,
+            do_start=Mock(),
+            stop_hwnd=Mock(),
+            get_preferred_device=lambda: {'device': 'windows'},
+        )
+        with patch.object(og, 'device_manager', dm), \
+                patch('src.schedule_runtime.scheduled_device', return_value='browser'):
+            self.assertTrue(flow._is_cloud_flow())
+            flow._start_client('国服', device=DEVICE_PC)
+        self.assertEqual(flow._flow_device_override, 'browser')
+        flow._switch_device.assert_called_once_with('browser')
