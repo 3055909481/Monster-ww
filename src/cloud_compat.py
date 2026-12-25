@@ -97,15 +97,15 @@ def _write_cloud_session_meta(meta_path, payload):
 
 def save_cloud_session_meta(account_key, config_folder=None, *, cookie_count=0,
                             browser='', domains=()):
-    """Persist metadata marking an account's cloud browser profile as logged in."""
+    """Persist metadata marking an account's cloud browser profile as saved (unverified)."""
     profile_dir = cloud_profile_dir_for_account(account_key, config_folder=config_folder, create=True)
     meta_path = os.path.join(profile_dir, CLOUD_SESSION_META)
     now = datetime.now().isoformat(timespec='seconds')
     payload = {
         'logged_in': True,
-        'state': 'valid',
+        'state': 'saved',
         'updated_at': now,
-        'last_checked_at': now,
+        'last_checked_at': '',
         'expired_at': '',
         'expired_reason': '',
         'cookie_count': max(0, int(cookie_count or 0)),
@@ -172,6 +172,7 @@ def cloud_session_status(account_key, config_folder=None):
         return {
             'has_session': False,
             'state': 'none',
+            'verified': False,
             'expired': False,
             'profile_dir': '',
             'updated_at': '',
@@ -221,14 +222,17 @@ def cloud_session_status(account_key, config_folder=None):
 
     if meta_state == 'expired':
         state = 'expired'
-    elif meta_logged_in or has_cookie_db:
+    elif meta_state == 'valid':
         state = 'valid'
+    elif meta_state == 'saved' or meta_logged_in or has_cookie_db:
+        state = 'saved'
     else:
         state = 'none'
 
     return {
-        'has_session': state in ('valid', 'expired'),
+        'has_session': state in ('valid', 'saved', 'expired'),
         'state': state,
+        'verified': state == 'valid',
         'expired': state == 'expired',
         'profile_dir': profile_dir,
         'updated_at': updated_at,
@@ -473,6 +477,26 @@ _CLOUD_EXPIRED_PAGE_RE = re.compile(
     r'获取验证码|短信验证码|请输入手机号|请输入验证码|密码登录|扫码登录|请先登录',
     re.IGNORECASE,
 )
+_CLOUD_AUTH_KEY_RE = re.compile(
+    r'(?:token|auth|user|uid|session|login|account|ticket|sid|passport|sso|access|jwt)',
+    re.IGNORECASE,
+)
+_CLOUD_PROBE_JS = (
+    '(() => {'
+    '  const keys = [];'
+    '  const empty = new Set(["", "null", "undefined", "{}", "[]"]);'
+    '  for (const store of [window.localStorage, window.sessionStorage]) {'
+    '    try {'
+    '      for (let i = 0; i < store.length; i++) {'
+    '        const k = store.key(i);'
+    '        const v = String(store.getItem(k) ?? "").trim();'
+    '        if (k && !empty.has(v)) keys.push(k);'
+    '      }'
+    '    } catch (e) {}'
+    '  }'
+    '  return JSON.stringify({text: document.body ? document.body.innerText : "", storage_keys: keys});'
+    '})()'
+)
 
 
 def _is_cloud_profile_busy(profile_dir):
@@ -589,6 +613,7 @@ def verify_and_renew_cloud_session(account_key, config_folder=None, timeout=20):
             }
 
         page_text = ''
+        storage_keys = []
         cookies = []
         with ws_connect(page_ws, open_timeout=3, close_timeout=1) as ws:
             # Give the cloud SPA a few seconds to hydrate and refresh sliding cookies/tokens.
@@ -599,7 +624,7 @@ def verify_and_renew_cloud_session(account_key, config_folder=None, timeout=20):
                 ws.send(json.dumps({
                     'id': msg_id,
                     'method': 'Runtime.evaluate',
-                    'params': {'expression': 'document.body ? document.body.innerText : ""', 'returnByValue': True},
+                    'params': {'expression': _CLOUD_PROBE_JS, 'returnByValue': True},
                 }))
                 eval_resp = None
                 while monotonic() < eval_deadline:
@@ -608,7 +633,17 @@ def verify_and_renew_cloud_session(account_key, config_folder=None, timeout=20):
                         eval_resp = data
                         break
                 if eval_resp:
-                    page_text = str(((eval_resp.get('result') or {}).get('result') or {}).get('value') or '')
+                    raw_val = ((eval_resp.get('result') or {}).get('result') or {}).get('value')
+                    if isinstance(raw_val, str) and raw_val.startswith('{'):
+                        try:
+                            parsed = json.loads(raw_val)
+                            if isinstance(parsed, dict):
+                                page_text = str(parsed.get('text') or '')
+                                storage_keys = [str(k) for k in (parsed.get('storage_keys') or ()) if k]
+                        except (ValueError, TypeError):
+                            page_text = raw_val
+                    else:
+                        page_text = str(raw_val or '')
                 if page_text and _CLOUD_EXPIRED_PAGE_RE.search(page_text):
                     break
                 time.sleep(1.5)
@@ -630,13 +665,17 @@ def verify_and_renew_cloud_session(account_key, config_folder=None, timeout=20):
         ]
         domains = sorted({str(c.get('domain') or '').lstrip('.') for c in matched if c.get('domain')})
         count = len(matched)
-        if page_text and _CLOUD_EXPIRED_PAGE_RE.search(page_text):
-            mark_cloud_session_expired(account_key, config_folder=config_folder, reason='网页登录态已过期')
+        modal_expired = bool(page_text and _CLOUD_EXPIRED_PAGE_RE.search(page_text))
+        has_auth_cookie = any(_CLOUD_AUTH_KEY_RE.search(str(c.get('name') or '')) for c in matched)
+        has_auth_storage = any(_CLOUD_AUTH_KEY_RE.search(str(k or '')) for k in storage_keys)
+        if modal_expired or (not has_auth_cookie and not has_auth_storage):
+            reason = '网页登录态已过期' if modal_expired else '未检测到有效登录凭据'
+            mark_cloud_session_expired(account_key, config_folder=config_folder, reason=reason)
             return {
                 'ok': False,
                 'state': 'expired',
                 'cookie_count': count,
-                'message': '云鸣潮登录态已过期，请点击「云鸣潮登录并保存」重新登录',
+                'message': '云鸣潮登录态已过期或未登录，请点击「云鸣潮登录并保存」重新登录',
             }
         mark_cloud_session_valid(
             account_key, config_folder=config_folder,

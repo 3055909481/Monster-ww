@@ -737,10 +737,15 @@ class DailyReportTab(CustomTab):
                 STATUS_COLORS_DARK['success'] if card_data.get('kuro_checkin_done') else STATUS_COLORS_DARK['partial'],
             ))
         if card_data.get('has_cloud_session'):
-            if card_data.get('cloud_session_expired'):
+            cloud_state = card_data.get('cloud_session_state') or (
+                'expired' if card_data.get('cloud_session_expired') else 'saved'
+            )
+            if cloud_state == 'expired':
                 status_tags.append((self.tr('云鸣潮 Cookie：✕ 已过期'), '#EF4444'))
-            else:
+            elif cloud_state == 'valid':
                 status_tags.append((self.tr('云鸣潮 Cookie：✓ 有效'), STATUS_COLORS_DARK['success']))
+            else:
+                status_tags.append((self.tr('云鸣潮 Cookie：○ 已保存'), STATUS_COLORS_DARK['partial']))
         outer.addWidget(_tag_grid(card, status_tags, dark, columns=3, limit=6))
 
         # --- 4. Today's dungeon & task farming records -------------------------
@@ -1073,8 +1078,10 @@ class DailyReportTab(CustomTab):
                     parts = [self.tr('云鸣潮登录态已过期（需重新登录）')]
                     if st.get('expired_reason'):
                         parts.append(str(st['expired_reason']))
+                elif st.get('state') == 'valid':
+                    parts = [self.tr('云鸣潮登录态已验证有效')]
                 else:
-                    parts = [self.tr('云鸣潮登录态有效')]
+                    parts = [self.tr('已保存云鸣潮登录态（尚未检测，可点击「检测并续期 Cookie」验证）')]
                 if st.get('cookie_count'):
                     parts.append(f"Cookie {st['cookie_count']} 条")
                 if st.get('updated_at'):

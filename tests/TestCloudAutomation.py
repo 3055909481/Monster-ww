@@ -214,7 +214,8 @@ class TestCloudProfiles(unittest.TestCase):
                 browser='msedge', domains=['mc.kurogames.com'],
             )
             st = cloud_compat.cloud_session_status('1317250', config_folder=cfg_dir)
-            self.assertEqual(st['state'], 'valid')
+            self.assertEqual(st['state'], 'saved')
+            self.assertFalse(st['verified'])
             self.assertFalse(st['expired'])
             self.assertTrue(st['has_session'])
 
@@ -222,6 +223,7 @@ class TestCloudProfiles(unittest.TestCase):
             st_exp = cloud_compat.cloud_session_status('1317250', config_folder=cfg_dir)
             self.assertEqual(st_exp['state'], 'expired')
             self.assertTrue(st_exp['expired'])
+            self.assertFalse(st_exp['verified'])
             self.assertTrue(st_exp['has_session'])
             self.assertEqual(st_exp['expired_reason'], '会话失效')
             self.assertEqual(st_exp['cookie_count'], 6)
@@ -229,6 +231,7 @@ class TestCloudProfiles(unittest.TestCase):
             cloud_compat.mark_cloud_session_valid('1317250', config_folder=cfg_dir, cookie_count=8)
             st_ok = cloud_compat.cloud_session_status('1317250', config_folder=cfg_dir)
             self.assertEqual(st_ok['state'], 'valid')
+            self.assertTrue(st_ok['verified'])
             self.assertFalse(st_ok['expired'])
             self.assertEqual(st_ok['expired_reason'], '')
             self.assertEqual(st_ok['cookie_count'], 8)
@@ -241,10 +244,12 @@ class TestCloudProfiles(unittest.TestCase):
             profile_dir = cloud_compat.cloud_profile_dir_for_account('1317250', config_folder=cfg_dir, create=True)
             cloud_compat.save_cloud_session_meta('1317250', config_folder=cfg_dir, cookie_count=2, browser='msedge')
 
-            for page_text, expected_ok, expected_state in (
-                ('开始游戏', True, 'valid'),
-                ('KURO GAMES +86 请输入手机号 获取验证码', False, 'expired'),
-            ):
+            cases = (
+                ('开始游戏', ['kuro_token'], [{'domain': '.kurogames.com', 'name': 'token'}, {'domain': 'mc.kurogames.com', 'name': 'sid'}], True, 'valid'),
+                ('KURO GAMES +86 请输入手机号 获取验证码', [], [{'domain': '.kurogames.com', 'name': 'acw_tc'}], False, 'expired'),
+                ('开始游戏', [], [{'domain': '.kurogames.com', 'name': 'acw_tc'}, {'domain': 'mc.kurogames.com', 'name': 'sensorsdata'}], False, 'expired'),
+            )
+            for page_text, storage_keys, cookie_list, expected_ok, expected_state in cases:
                 class FakeProc:
                     pid = 9999
 
@@ -277,12 +282,10 @@ class TestCloudProfiles(unittest.TestCase):
                     def send(self, payload):
                         req = _json.loads(payload)
                         if req.get('method') == 'Runtime.evaluate':
-                            self._pending = {'id': req['id'], 'result': {'result': {'value': page_text}}}
+                            val = _json.dumps({'text': page_text, 'storage_keys': storage_keys})
+                            self._pending = {'id': req['id'], 'result': {'result': {'value': val}}}
                         elif req.get('method') == 'Network.getAllCookies':
-                            self._pending = {'id': req['id'], 'result': {'cookies': [
-                                {'domain': '.kurogames.com', 'name': 'token'},
-                                {'domain': 'mc.kurogames.com', 'name': 'sid'},
-                            ]}}
+                            self._pending = {'id': req['id'], 'result': {'cookies': cookie_list}}
 
                     def recv(self, timeout=None):
                         return _json.dumps(self._pending)
@@ -300,9 +303,9 @@ class TestCloudProfiles(unittest.TestCase):
                         patch('websockets.sync.client.connect', return_value=FakeWS()), \
                         patch.object(cloud_compat.time, 'sleep'):
                     res = cloud_compat.verify_and_renew_cloud_session('1317250', config_folder=cfg_dir, timeout=5)
-                self.assertEqual(res['ok'], expected_ok, msg=expected_state)
+                self.assertEqual(res['ok'], expected_ok, msg=(page_text, storage_keys, cookie_list))
                 self.assertEqual(res['state'], expected_state)
-                self.assertEqual(res['cookie_count'], 2)
+                self.assertEqual(res['cookie_count'], len(cookie_list))
                 close_mock.assert_called_once()
                 self.assertEqual(
                     cloud_compat.cloud_session_status('1317250', config_folder=cfg_dir)['state'],
@@ -321,12 +324,16 @@ class TestCloudProfiles(unittest.TestCase):
             MultiAccountConfigStore(cfg_dir).save([
                 {'account_key': '1317250', 'server': '国服', 'task': None, 'config': {}, 'enabled': True},
                 {'account_key': '1327523', 'server': '国服', 'task': None, 'config': {}, 'enabled': True},
+                {'account_key': '1510531', 'server': '国服', 'task': None, 'config': {}, 'enabled': True},
             ])
+            cloud_compat.save_cloud_session_meta('1510531', config_folder=cfg_dir, cookie_count=3, browser='msedge')
             cloud_compat.save_cloud_session_meta('1317250', config_folder=cfg_dir, cookie_count=4, browser='msedge')
+            cloud_compat.mark_cloud_session_valid('1317250', config_folder=cfg_dir, cookie_count=4)
             cloud_compat.mark_cloud_session_expired('1327523', config_folder=cfg_dir, reason='过期')
 
             data = build_account_cards_data(cfg_dir)
             by_key = {c['account_key']: c for c in data['cards']}
+            self.assertEqual(by_key['1510531']['cloud_session_state'], 'saved')
             self.assertEqual(by_key['1317250']['cloud_session_state'], 'valid')
             self.assertFalse(by_key['1317250']['cloud_session_expired'])
             self.assertEqual(by_key['1327523']['cloud_session_state'], 'expired')
@@ -340,10 +347,14 @@ class TestCloudProfiles(unittest.TestCase):
             tab._syncing = set()
             tab.cards_host = None
             tab.tr = lambda s: s
+            card_saved = tab._build_account_card(by_key['1510531'], True)
             card_valid = tab._build_account_card(by_key['1317250'], True)
             card_expired = tab._build_account_card(by_key['1327523'], True)
+            texts_saved = [lbl.text() for lbl in card_saved.findChildren(QLabel)]
             texts_valid = [lbl.text() for lbl in card_valid.findChildren(QLabel)]
             texts_expired = [lbl.text() for lbl in card_expired.findChildren(QLabel)]
+            self.assertIn('云鸣潮', texts_saved)
+            self.assertIn('云鸣潮 Cookie：○ 已保存', texts_saved)
             self.assertIn('云鸣潮', texts_valid)
             self.assertIn('云鸣潮 Cookie：✓ 有效', texts_valid)
             self.assertIn('云鸣潮：已过期', texts_expired)
