@@ -40,6 +40,12 @@ CLOUD_TIME_EXHAUSTED_RE = re.compile(
     re.IGNORECASE,
 )
 CLOUD_QUEUE_RE = re.compile(r'排队中|前方还有\s*\d+|当前排队|预计等待|队列中', re.IGNORECASE)
+CLOUD_QUEUE_PREF_TITLE_RE = re.compile(r'排队模式偏好', re.IGNORECASE)
+CLOUD_QUEUE_PREF_OPTION_RE = re.compile(r'排队速度优先', re.IGNORECASE)
+CLOUD_QUEUE_PREF_FALLBACK_RE = re.compile(r'游戏体验优先', re.IGNORECASE)
+CLOUD_FREE_TIME_TITLE_RE = re.compile(r'免费时长|每日免费|领取.*时长|赠送.*时长', re.IGNORECASE)
+CLOUD_FREE_TIME_CLAIM_BTN_RE = re.compile(r'^(?:立即领取|领取免费时长|确认领取|领取)$')
+CLOUD_FREE_TIME_CLOSE_BTN_RE = re.compile(r'^(?:我知道了|知道了|确定|确认)$')
 CLOUD_WEB_AUTH_RE = re.compile(
     r'获取验证码|短信验证码|密码登录|扫码登录|请先登录|账号密码登录|手机验证码',
     re.IGNORECASE,
@@ -1965,6 +1971,29 @@ class BaseWWTask(BaseTask):
             texts = self.ocr(log=self.debug)
         if not texts:
             return None
+        # 先处理「排队模式偏好」弹窗（正文含「当前排队」，必须早于 CLOUD_QUEUE_RE 判定）
+        if self.find_boxes(texts, match=CLOUD_QUEUE_PREF_TITLE_RE):
+            target = (
+                self.find_boxes(texts, match=CLOUD_QUEUE_PREF_OPTION_RE)
+                or self.find_boxes(texts, match=CLOUD_QUEUE_PREF_FALLBACK_RE)
+            )
+            if target:
+                self.log_info(self.tr('云鸣潮：自动选择排队模式偏好（排队速度优先）'))
+                self.click(target[0], after_sleep=1.5)
+                self.login_screen_visible = True
+                return 'popup'
+        # 自动领取首次登录弹出的「免费时长」弹窗（排除时长耗尽提示）
+        if (self.find_boxes(texts, match=CLOUD_FREE_TIME_TITLE_RE)
+                and not self.find_boxes(texts, match=CLOUD_TIME_EXHAUSTED_RE)):
+            btn = (
+                self.find_boxes(texts, match=CLOUD_FREE_TIME_CLAIM_BTN_RE)
+                or self.find_boxes(texts, match=CLOUD_FREE_TIME_CLOSE_BTN_RE)
+            )
+            if btn:
+                self.log_info(self.tr('云鸣潮：自动点击领取免费时长弹窗'))
+                self.click(btn[0], after_sleep=1.5)
+                self.login_screen_visible = True
+                return 'popup'
         if self.find_boxes(texts, match=CLOUD_TIME_EXHAUSTED_RE):
             msg = self.tr('Cloud game playtime exhausted; please recharge or wait for daily reset.')
             self.log_error(msg, notify=True)
@@ -2731,8 +2760,9 @@ class BaseWWTask(BaseTask):
                 return False
             texts = self.ocr(log=self.debug)
 
-            # 云鸣潮特有状态：时长不足/网页需重登立刻报错通知；排队中跳过点击防止误触。
-            if hasattr(self, 'check_cloud_status') and self.check_cloud_status(texts) == 'queue':
+            # 云鸣潮特有状态：时长不足/网页需重登立刻报错通知；排队中或已点弹窗跳过本轮避免误触。
+            cloud_status = self.check_cloud_status(texts) if hasattr(self, 'check_cloud_status') else None
+            if cloud_status in ('queue', 'popup'):
                 return False
 
             # 优先处理热更新重启弹窗，防止背景里的「登录」字样遮蔽弹窗判定。

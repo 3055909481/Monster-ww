@@ -335,7 +335,14 @@ class TacetTask(WWOneTimeTask, BaseCombatTask):
         except Exception as first_error:
             if hasattr(self, 'find_challenge_failed_exit') and self.find_challenge_failed_exit():
                 raise ClaimRewardException('challenge failed') from first_error
-            if not self.in_realm() or not self.wait_combat(target=True, time_out=5, raise_if_not_found=False):
+            if not self.in_realm():
+                raise ClaimRewardException(str(first_error) or type(first_error).__name__) from first_error
+            in_combat = self.wait_combat(target=True, time_out=3, raise_if_not_found=False)
+            if not in_combat and hasattr(self, 'send_key'):
+                # 副本内宝箱未出现且原地锁不到怪时，向前迈一步再查一次战斗状态（应对残留残血/被击退敌人）
+                self.send_key('w', down_time=0.35)
+                in_combat = self.wait_combat(target=True, time_out=4, raise_if_not_found=False)
+            if not in_combat:
                 raise ClaimRewardException(str(first_error) or type(first_error).__name__) from first_error
             logger.info('Tacet reward is unavailable and combat is still active. Resuming in the same arena.')
             self.combat_once(target=True, wait_combat_time=5)

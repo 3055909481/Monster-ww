@@ -447,6 +447,11 @@ class CombatCheck(BaseWWTask):
         self._unlocked_health_since = 0.0
         self._last_unlocked_retarget = 0.0
 
+    def _nudge_retarget_search(self):
+        """战斗中重锁持续失败时轻轻向前迈一步，帮助重新接近被击退或脱离锁定范围的敌人。"""
+        if getattr(self, '_executor', None) is not None and hasattr(self, 'send_key'):
+            self.send_key('w', down_time=0.25)
+
     def target_enemy(self, wait=True, time_out=None, check_health=False):
         if not wait:
             self.middle_click()
@@ -477,6 +482,7 @@ class CombatCheck(BaseWWTask):
 
             logger.info(f'target lost try retarget {timeout}')
             start = time.time()
+            last_nudge = start
             health_lost_start = None
             is_browser = self.is_browser_safe()
             if is_browser:
@@ -484,6 +490,10 @@ class CombatCheck(BaseWWTask):
             else:
                 interval, settle = RETARGET_CLICK_INTERVAL, RETARGET_SETTLE
             while time.time() - start < timeout:
+                now = time.time()
+                if in_combat and not check_health and now - last_nudge >= 3.5:
+                    last_nudge = now
+                    self._nudge_retarget_search()
                 # 点锁定键 -> 等游戏应用锁定 -> 刷新帧 -> 再判定。
                 # 不能用点击前的旧帧判定后马上补点: 已锁定时再按中键会解除锁定。
                 # 使用 BaseTask.sleep 避免经由 BaseWWTask.sleep -> check_for_monthly_card 重入 in_combat。
@@ -544,8 +554,10 @@ class CombatCheck(BaseWWTask):
         boxes = find_color_rectangles(self.frame, enemy_health_color_red, min_width, min_height,
                                        max_height=max_height, threshold=CLOUD_HEALTH_BAR_FILL if browser else 0.95)
         if browser:
-            # 放宽颜色填充后仍要求横向条形, 排除伤害数字和零散红色特效。
-            boxes = [box for box in boxes if box.width >= box.height * 3]
+            # 放宽颜色填充后仍要求横向条形, 排除伤害数字和零散红色特效；
+            # 战斗中残血敌人的红条会变短，放宽到 2:1 以免误判脱战。
+            min_ratio = 2 if self._in_combat else 3
+            boxes = [box for box in boxes if box.width >= box.height * min_ratio]
 
         if len(boxes) > 0:
             self.draw_boxes('enemy_health_bar_red', boxes, color='blue')

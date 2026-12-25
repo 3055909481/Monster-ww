@@ -570,6 +570,9 @@ class CustomFlowTask(WWOneTimeTask, BaseCombatTask):
                 status = self.check_cloud_status() if hasattr(self, 'check_cloud_status') else None
             except (CloudTimeExhaustedException, CloudAuthRequiredException):
                 raise
+            if status == 'popup':
+                self.sleep(1)
+                continue
             if status == 'queue':
                 self.set_flow_detail('云鸣潮排队中，等待进入游戏...')
                 deadline = min(hard_deadline, max(deadline, time.monotonic() + 120))

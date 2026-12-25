@@ -355,6 +355,39 @@ class TestRetargetFrameOrder(unittest.TestCase):
         self.assertIn('has_target_cloud', features)
         self.assertIn('no_target_cloud', features)
 
+    def test_cloud_has_health_bar_allows_shortened_bar_in_combat(self):
+        from types import SimpleNamespace
+        from src.combat.CombatCheck import CombatCheck, enemy_health_color_red
+        from Mon.feature.Box import Box
+
+        checker = CombatCheck.__new__(CombatCheck)
+        checker._executor = SimpleNamespace(
+            frame=object(),
+            method=SimpleNamespace(width=1920, height=1080),
+            device_manager=SimpleNamespace(supported_ratio=None),
+        )
+        checker.is_browser = lambda: True
+        checker.height_of_screen = lambda ratio: 10
+        checker.width_of_screen = lambda ratio: 12
+        checker.draw_boxes = lambda *args, **kwargs: None
+
+        def _fake_find(bars):
+            return lambda frame, color, *args, **kwargs: bars if color is enemy_health_color_red else []
+
+        # Low-HP enemy red bar: width=22, height=10 (ratio 2.2)
+        short_bar = [Box(0, 0, 22, 10)]
+        with patch('src.combat.CombatCheck.find_color_rectangles', side_effect=_fake_find(short_bar)):
+            checker._in_combat = True
+            self.assertTrue(checker.has_health_bar())
+            checker._in_combat = False
+            self.assertFalse(checker.has_health_bar())
+
+        # Square-ish red particle: width=15, height=10 (ratio 1.5)
+        blob = [Box(0, 0, 15, 10)]
+        with patch('src.combat.CombatCheck.find_color_rectangles', side_effect=_fake_find(blob)):
+            checker._in_combat = True
+            self.assertFalse(checker.has_health_bar())
+
 
 if __name__ == '__main__':
     unittest.main()

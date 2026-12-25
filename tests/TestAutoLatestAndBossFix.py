@@ -759,6 +759,21 @@ class TestAutoLatestAndBossFix(unittest.TestCase):
         )
         tacet.info_set.assert_any_call('Teleport to Tacet Suppression', '沉心域无音区')
 
+    def test_clear_tacet_nudges_forward_and_resumes_combat_on_treasure_timeout(self):
+        tacet = TacetTask.__new__(TacetTask)
+        tacet.combat_once = Mock()
+        tacet.walk_to_treasure = Mock(side_effect=[RuntimeError('walk to treasure timed out'), None])
+        tacet.find_challenge_failed_exit = Mock(return_value=None)
+        tacet.in_realm = Mock(return_value=True)
+        tacet.send_key = Mock()
+        tacet.wait_combat = Mock(side_effect=[False, True])
+
+        tacet.clear_tacet_and_reach_reward()
+
+        tacet.send_key.assert_called_once_with('w', down_time=0.35)
+        self.assertEqual(tacet.combat_once.call_count, 2)
+        self.assertEqual(tacet.walk_to_treasure.call_count, 2)
+
 
 if __name__ == '__main__':
     unittest.main()

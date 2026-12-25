@@ -263,6 +263,36 @@ class TestCloudStatusDetection(unittest.TestCase):
         self.assertIsNone(task.check_cloud_status([SimpleNamespace(name='时长不足')]))
         task.log_error.assert_not_called()
 
+    def test_queue_preference_popup_clicks_speed_priority_instead_of_queue(self):
+        task = self._make_task(is_browser=True)
+        task.log_info = Mock()
+        task.click = Mock()
+        boxes = [
+            SimpleNamespace(name='排队模式偏好'),
+            SimpleNamespace(name='游戏体验优先'),
+            SimpleNamespace(name='排队速度优先'),
+            SimpleNamespace(name='选择当前排队人数较少的大区进入游戏'),
+        ]
+        result = task.check_cloud_status(boxes)
+        self.assertEqual(result, 'popup')
+        task.click.assert_called_once()
+        self.assertEqual(task.click.call_args[0][0].name, '排队速度优先')
+        self.assertTrue(task.login_screen_visible)
+
+    def test_free_time_popup_clicks_claim_button(self):
+        task = self._make_task(is_browser=True)
+        task.log_info = Mock()
+        task.click = Mock()
+        boxes = [
+            SimpleNamespace(name='每日免费时长'),
+            SimpleNamespace(name='立即领取'),
+        ]
+        result = task.check_cloud_status(boxes)
+        self.assertEqual(result, 'popup')
+        task.click.assert_called_once()
+        self.assertEqual(task.click.call_args[0][0].name, '立即领取')
+        self.assertTrue(task.login_screen_visible)
+
 
 class TestCustomFlowCloudMode(unittest.TestCase):
     def _make_flow(self):
