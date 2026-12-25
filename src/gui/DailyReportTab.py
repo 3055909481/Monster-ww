@@ -27,6 +27,7 @@ from Mon.ui.qt.kit.cards import Card
 from Mon.ui.qt.kit.dialogs import Dialog
 from Mon.ui.qt.kit.feedback import show_toast
 from Mon.ui.qt.kit.labels import Label
+from Mon.ui.qt.kit.layout import FlowLayout
 from Mon.ui.qt.kit.theme import theme
 from Mon.ui.qt.widget.CustomTab import CustomTab
 
@@ -141,17 +142,15 @@ def _pill(text, color, dark):
 def _tag_grid(parent, tags, dark, columns=3, limit=9):
     tags = list(tags)
     holder = QWidget(parent)
-    grid = QGridLayout(holder)
-    grid.setContentsMargins(0, 2, 0, 2)
-    grid.setSpacing(5)
-    grid.setAlignment(Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignLeft)
+    holder.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
+    flow = FlowLayout(holder, spacing=5)
+    flow.setContentsMargins(0, 2, 0, 2)
     shown = tags[:limit]
-    for index, (text, color) in enumerate(shown):
-        grid.addWidget(_pill(text, color, dark), index // columns, index % columns)
+    for text, color in shown:
+        flow.addWidget(_pill(text, color, dark))
     extra = len(tags) - len(shown)
     if extra > 0:
-        grid.addWidget(Label('+%d' % extra, 'caption'),
-                       (len(shown) + columns - 1) // columns, 0)
+        flow.addWidget(Label('+%d' % extra, 'caption'))
     return holder
 
 

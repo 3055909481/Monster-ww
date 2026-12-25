@@ -363,5 +363,39 @@ class TestDailyReportTabQtCards(unittest.TestCase):
         self.assertEqual(offenders, [])
 
 
+    def test_tag_grid_flows_single_row_and_wraps_when_narrow(self):
+        import os
+        os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
+        from PySide6.QtCore import QRect
+        from PySide6.QtWidgets import QApplication, QWidget
+        app = QApplication.instance() or QApplication([])
+        from src.gui.DailyReportTab import _tag_grid
+
+        tags = [
+            ('活跃奖励：○ 未领取', '#F5B83D'),
+            ('战歌重奏：剩余 0/3', '#4ADE80'),
+            ('周度游园：○ 待获取', '#E2C07F'),
+            ('库街区签到：✓ 已签到', '#4ADE80'),
+        ]
+        parent = QWidget()
+        holder = _tag_grid(parent, tags, dark=True, columns=3, limit=6)
+        layout = holder.layout()
+        self.assertEqual(layout.count(), 4)
+
+        item_widths = [layout.itemAt(i).sizeHint().width() for i in range(4)]
+        wide_w = sum(item_widths) + layout.spacing() * 3 + 4
+        layout.setGeometry(QRect(0, 0, wide_w, layout.heightForWidth(wide_w)))
+        wide_ys = {layout.itemAt(i).widget().y() for i in range(4)}
+        self.assertEqual(len(wide_ys), 1, f'Expected single row at width {wide_w}, got ys={wide_ys}')
+
+        narrow_w = max(item_widths) + 20
+        layout.setGeometry(QRect(0, 0, narrow_w, layout.heightForWidth(narrow_w)))
+        narrow_ys = {layout.itemAt(i).widget().y() for i in range(4)}
+        self.assertGreater(len(narrow_ys), 1, f'Expected wrap at width {narrow_w}, got ys={narrow_ys}')
+
+        parent.deleteLater()
+        app.processEvents()
+
+
 if __name__ == '__main__':
     unittest.main()
