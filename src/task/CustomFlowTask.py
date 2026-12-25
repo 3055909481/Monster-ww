@@ -933,6 +933,20 @@ class CustomFlowTask(WWOneTimeTask, BaseCombatTask):
         self.set_flow_detail('正在关闭客户端...')
         with suppress_auto_exit():
             device_manager.stop_hwnd()
+            for attr, val in (('hwnd', 0), ('top_hwnd', 0), ('exists', False)):
+                if hasattr(hwnd_window, attr):
+                    try:
+                        setattr(hwnd_window, attr, val)
+                    except Exception:
+                        pass
+            interaction = getattr(device_manager, 'interaction', None)
+            if interaction is not None:
+                for attr, val in (('_dynamic_target_hwnd', 0), ('_activated_hwnds', ())):
+                    if hasattr(interaction, attr):
+                        try:
+                            setattr(interaction, attr, val)
+                        except Exception:
+                            pass
             getattr(self, 'sleep_unattended', self.sleep)(3)
             device_manager.do_refresh(True)
         self.logged_in = False

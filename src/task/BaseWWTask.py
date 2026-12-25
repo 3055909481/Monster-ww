@@ -595,7 +595,12 @@ class BaseWWTask(BaseTask):
                     y = max(0, y - self.height_of_screen(y_offset))
                     x_abs = abs(x - self.width_of_screen(0.5))
                     threshold = 0.04 if not last_direction else x_threshold
-                    centered = centered or x_abs <= self.width_of_screen(threshold)
+                    recenter_threshold = max(x_threshold * 1.6, 0.12)
+                    if centered:
+                        if x_abs > self.width_of_screen(recenter_threshold):
+                            centered = False
+                    elif x_abs <= self.width_of_screen(threshold):
+                        centered = True
                     if not centered:
                         if x > self.width_of_screen(0.5):
                             next_direction = 'd'
@@ -687,9 +692,13 @@ class BaseWWTask(BaseTask):
         return "w" if delta_y > 0 else "s"
 
     def find_treasure_icon(self):
-        return self.find_one('treasure_icon', box=self.box_of_screen(0.03, 0.1, 0.97, 0.81, hcenter=True, vcenter=True),
-                             threshold=0.8,
-                             target_height=720)
+        threshold = 0.72 if _cloud_mode(self) else 0.8
+        return self.find_one(
+            'treasure_icon',
+            box=self.box_of_screen(0.03, 0.1, 0.97, 0.88, hcenter=True, vcenter=True),
+            threshold=threshold,
+            target_height=720,
+        )
 
     # 前台输入(SendInput)下脚本自己按的 F 会改按键状态, 让 "按 F 开战" 把
     # 开箱/领奖的 F 误判成玩家开战。发键前通知 watcher, 这段上升沿会被忽略。

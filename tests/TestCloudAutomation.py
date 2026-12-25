@@ -1062,3 +1062,73 @@ class TestCustomFlowCloudMode(unittest.TestCase):
             statuses = [entry['status'] for entry in flow.step_status]
             self.assertEqual(statuses[1:3], ['skipped', 'skipped'], msg=type(exc).__name__)
             self.assertEqual(statuses[3:], ['success', 'success', 'success'], msg=type(exc).__name__)
+
+    def test_find_treasure_icon_uses_wider_box_and_cloud_threshold(self):
+        for is_cloud, expected_threshold in ((True, 0.72), (False, 0.8)):
+            task = BaseWWTask.__new__(BaseWWTask)
+            task.is_browser = Mock(return_value=is_cloud)
+            task.box_of_screen = Mock(return_value='box')
+            task.find_one = Mock(return_value='icon')
+            self.assertEqual(task.find_treasure_icon(), 'icon')
+            task.box_of_screen.assert_called_once_with(0.03, 0.1, 0.97, 0.88, hcenter=True, vcenter=True)
+            task.find_one.assert_called_once_with('treasure_icon', box='box', threshold=expected_threshold, target_height=720)
+
+    def test_do_walk_to_box_recenters_when_treasure_drifts_laterally(self):
+        task = BaseWWTask.__new__(BaseWWTask)
+        task.wait_until = lambda pred, **_kw: pred()
+        task.next_frame = Mock()
+        task.width_of_screen = lambda ratio: 1920 * ratio
+        task.height_of_screen = lambda ratio: 1080 * ratio
+        task.find_one = Mock(return_value=None)
+        task.log_info = Mock()
+        task.tr = lambda s, **_kw: s
+        keys_down = []
+        task.send_key_down = lambda k: keys_down.append(k)
+        task.send_key_up = Mock()
+
+        positions = iter([
+            SimpleNamespace(center=lambda: (960, 760)),   # wait_until
+            SimpleNamespace(center=lambda: (960, 760)),   # centered bottom -> 's'
+            SimpleNamespace(center=lambda: (1350, 760)),  # drifted right -> 'd'
+            SimpleNamespace(center=lambda: (960, 760)),   # back to center -> 's'
+        ])
+        end_states = iter([False, False, False, False, True])
+
+        result = task.do_walk_to_box(
+            lambda: next(positions),
+            time_out=10,
+            end_condition=lambda: next(end_states),
+        )
+        self.assertTrue(result)
+        self.assertEqual(keys_down, ['s', 'd', 's'])
+
+    def test_stop_client_clears_stale_pc_hwnd_and_interaction_state(self):
+        flow = CustomFlowTask.__new__(CustomFlowTask)
+        flow.tr = lambda msg, **kw: msg
+        flow.log_info = Mock()
+        flow.set_flow_detail = Mock()
+        flow.sleep = Mock()
+        flow._is_cloud_flow = Mock(return_value=False)
+        flow._apply_return_device = Mock()
+        hwnd_window = SimpleNamespace(hwnd=13632780, top_hwnd=13632780, exists=True)
+        interaction = SimpleNamespace(_dynamic_target_hwnd=13632780, _activated_hwnds=(13632780,))
+        dm = SimpleNamespace(
+            hwnd_window=hwnd_window,
+            interaction=interaction,
+            stop_hwnd=Mock(),
+            do_refresh=Mock(),
+        )
+        with patch.object(og, 'device_manager', dm), \
+                patch.object(og, 'my_app', SimpleNamespace(logged_in=True)), \
+                patch('src.bootstrap.suppress_auto_exit') as sup, \
+                patch('src.schedule_runtime.set_current_account'):
+            sup.return_value.__enter__ = Mock()
+            sup.return_value.__exit__ = Mock(return_value=False)
+            flow._stop_client()
+        dm.stop_hwnd.assert_called_once()
+        dm.do_refresh.assert_called_once_with(True)
+        self.assertEqual(hwnd_window.hwnd, 0)
+        self.assertEqual(hwnd_window.top_hwnd, 0)
+        self.assertFalse(hwnd_window.exists)
+        self.assertEqual(interaction._dynamic_target_hwnd, 0)
+        self.assertEqual(interaction._activated_hwnds, ())
