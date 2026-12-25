@@ -334,6 +334,28 @@ class TestRetargetFrameOrder(unittest.TestCase):
         self.assertAlmostEqual(now[0] - 1000.0, 3.0)
 
 
+    def test_no_duplicate_template_categories(self):
+        from collections import defaultdict
+        from pathlib import Path
+        import re
+        from Mon.feature.FeatureSet import read_feature_crops
+
+        pat = re.compile(r'^(.+?)_(\d+)x(\d+)_(\d+)_(\d+)\.png$')
+        by_cat = defaultdict(list)
+        templates_dir = Path('assets/templates')
+        for p in sorted(templates_dir.glob('*.png')):
+            m = pat.match(p.name)
+            if m:
+                by_cat[m.group(1)].append(p.name)
+        dups = {k: v for k, v in by_cat.items() if len(v) > 1}
+        self.assertEqual(dups, {}, f'Duplicate template categories found: {dups}')
+        features, boxes, _, _, _ = read_feature_crops(
+            str(templates_dir), width=1920, height=1080, adjust=True
+        )
+        self.assertIn('has_target_cloud', features)
+        self.assertIn('no_target_cloud', features)
+
+
 if __name__ == '__main__':
     unittest.main()
 
