@@ -1,12 +1,12 @@
 {
   "schema": 1,
-  "generated_at": "2026-12-25T03:16:20+00:00",
-  "run_id": "51713411134",
-  "commit": "1c5cfa728e1f20d50667434f63f51e28912f4912",
-  "build_tag": "v1.1.130",
-  "app_slug": "cinder-kestrel",
-  "app_title": "Cinder-Kestrel",
-  "log_basename": "Cinder-Kestrel-runtime",
-  "notifier_app_user_model_id": "Cinder-Kestrel.Shell",
-  "mutex_marker_prefix": "cinder-kestrel-script-"
+  "generated_at": "2026-12-25T04:09:58+00:00",
+  "run_id": "51720847191",
+  "commit": "8158f91f5b2c6fbc3b3ae38c3033ba09350f808a",
+  "build_tag": "v1.1.131",
+  "app_slug": "cobalt-linden",
+  "app_title": "Cobalt-Linden",
+  "log_basename": "Cobalt-Linden-runtime",
+  "notifier_app_user_model_id": "Cobalt-Linden.Shell",
+  "mutex_marker_prefix": "cobalt-linden-script-"
 }
