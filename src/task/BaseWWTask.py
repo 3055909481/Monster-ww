@@ -2065,10 +2065,17 @@ class BaseWWTask(BaseTask):
         if not device_manager:
             return False
         device = device_manager.get_preferred_device()
+        capture_method = getattr(device_manager, 'capture_method', None)
+        if device and device.get('device') == 'browser':
+            try:
+                return bool(capture_method
+                            and callable(getattr(capture_method, 'connected', None))
+                            and capture_method.connected())
+            except Exception:
+                return False
         if device and device.get('device') == 'windows' and device.get('connected'):
             return True
         hwnd_window = getattr(device_manager, 'hwnd_window', None)
-        capture_method = getattr(device_manager, 'capture_method', None)
         try:
             return bool(hwnd_window and hwnd_window.exists and capture_method
                         and callable(getattr(capture_method, 'connected', None))

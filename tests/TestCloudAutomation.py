@@ -456,3 +456,137 @@ class TestCustomFlowCloudMode(unittest.TestCase):
             self.assertIn('1510531', seen_profile.get('dir', ''))
             self.assertIn('cloud_profiles', seen_profile.get('dir', ''))
             flow._wait_for_cloud_ready.assert_called_once_with(account_key='1510531')
+
+    def test_cloud_window_liveness_ignores_dead_pc_hwnd(self):
+        from src.task.RoutineTask import RoutineTask
+
+        dead_hwnd = SimpleNamespace(exists=False, hwnd=0)
+        cm_alive = SimpleNamespace(page=object(), connected=Mock(return_value=True))
+        cm_dead = SimpleNamespace(page=object(), connected=Mock(return_value=False))
+        dm_alive = SimpleNamespace(
+            hwnd_window=dead_hwnd,
+            capture_method=cm_alive,
+            get_preferred_device=lambda: {'device': 'browser'},
+        )
+        dm_dead = SimpleNamespace(
+            hwnd_window=dead_hwnd,
+            capture_method=cm_dead,
+            get_preferred_device=lambda: {'device': 'browser'},
+        )
+
+        # RoutineTask._is_game_window_alive
+        rt = RoutineTask.__new__(RoutineTask)
+        rt._executor = SimpleNamespace(device_manager=dm_alive)
+        rt.is_browser = lambda: True
+        self.assertTrue(rt._is_game_window_alive())
+        rt._executor = SimpleNamespace(device_manager=dm_dead)
+        self.assertFalse(rt._is_game_window_alive())
+
+        # CustomFlowTask._is_game_window_alive
+        flow = CustomFlowTask.__new__(CustomFlowTask)
+        flow._executor = SimpleNamespace(device_manager=dm_alive)
+        flow._is_cloud_flow = lambda: True
+        self.assertTrue(flow._is_game_window_alive())
+        flow._executor = SimpleNamespace(device_manager=dm_dead)
+        self.assertFalse(flow._is_game_window_alive())
+
+        # BaseWWTask._game_window_connected
+        task = BaseWWTask.__new__(BaseWWTask)
+        with patch.object(og, 'device_manager', dm_alive):
+            self.assertTrue(task._game_window_connected())
+        with patch.object(og, 'device_manager', dm_dead):
+            self.assertFalse(task._game_window_connected())
+
+    def test_custom_flow_raises_when_nested_routine_all_failed(self):
+        from src.task.RoutineTask import RoutineTask
+
+        with tempfile.TemporaryDirectory() as tmp:
+            routine_stub = SimpleNamespace(
+                config={},
+                results=[
+                    ('无音清剿', 'failed', '游戏窗口已关闭'),
+                    ('活跃度', 'failed', '游戏窗口已关闭'),
+                ],
+                _stamina_overrides=None,
+                run_selected_plan=Mock(),
+            )
+            flow = CustomFlowTask.__new__(CustomFlowTask)
+            flow.tr = lambda msg, **kw: msg
+            flow.set_flow_detail = Mock()
+            flow._flow_account_key = None
+            flow._active_flow_settings = {}
+            flow._executor = SimpleNamespace(
+                config_folder=tmp,
+                get_task_by_class=lambda cls: routine_stub if cls is RoutineTask else None,
+                get_all_tasks=lambda: [],
+            )
+            with patch('src.task.CustomFlowTask.routine_plan_options', return_value=['临时']), \
+                    patch('src.schedule_runtime.scheduled_stamina_overrides', return_value={}):
+                with self.assertRaises(RuntimeError) as ctx:
+                    flow._run_task_step({'任务': '日常一条龙', '计划': '临时'})
+            self.assertIn('0/2', str(ctx.exception))
+
+    def test_exit_game_step_exposes_return_device_and_switches_back(self):
+        from src.task.routine.FlowSteps import (
+            DEVICE_CLOUD, DEVICE_FOLLOW, DEVICE_KEEP, DEVICE_PC,
+            ENTRIES_BY_ID, SWITCH_BACK_DEVICE_KEY, describe_params,
+        )
+
+        entry = ENTRIES_BY_ID['exit_game']
+        self.assertEqual(entry.default_config.get(SWITCH_BACK_DEVICE_KEY), DEVICE_FOLLOW)
+        self.assertEqual(
+            entry.config_type[SWITCH_BACK_DEVICE_KEY]['options'],
+            [DEVICE_FOLLOW, DEVICE_PC, DEVICE_CLOUD, DEVICE_KEEP],
+        )
+        self.assertEqual(describe_params(entry, {SWITCH_BACK_DEVICE_KEY: DEVICE_FOLLOW}), [])
+        self.assertEqual(
+            describe_params(entry, {SWITCH_BACK_DEVICE_KEY: DEVICE_PC}),
+            ['切回运行设备 PC 客户端'],
+        )
+
+        # Follow default (pc) switches back from cloud to PC and calls do_start()
+        flow = self._make_flow()
+        flow._flow_device_override = 'browser'
+        cm = SimpleNamespace(close=Mock())
+        dm = SimpleNamespace(
+            config={'preferred': 'browser'},
+            device_dict={
+                'pc': {'imei': 'pc', 'device': 'windows'},
+                'browser': {'imei': 'browser', 'device': 'browser'},
+            },
+            capture_method=cm,
+            do_start=Mock(),
+            stop_hwnd=Mock(),
+        )
+        with patch.object(og, 'device_manager', dm), \
+                patch.object(og, 'my_app', SimpleNamespace(logged_in=True)), \
+                patch('config.get_default_device', return_value='pc'), \
+                patch('src.bootstrap.suppress_auto_exit') as sup:
+            sup.return_value.__enter__ = Mock()
+            sup.return_value.__exit__ = Mock(return_value=False)
+            flow._stop_client(return_device=DEVICE_FOLLOW)
+        self.assertIsNone(flow._flow_device_override)
+        self.assertEqual(dm.config['preferred'], 'pc')
+        dm.do_start.assert_called_once()
+
+        # DEVICE_KEEP leaves preferred device untouched
+        flow2 = self._make_flow()
+        flow2._flow_device_override = 'browser'
+        dm2 = SimpleNamespace(
+            config={'preferred': 'browser'},
+            device_dict={
+                'pc': {'imei': 'pc', 'device': 'windows'},
+                'browser': {'imei': 'browser', 'device': 'browser'},
+            },
+            capture_method=SimpleNamespace(close=Mock()),
+            do_start=Mock(),
+            stop_hwnd=Mock(),
+        )
+        with patch.object(og, 'device_manager', dm2), \
+                patch.object(og, 'my_app', SimpleNamespace(logged_in=True)), \
+                patch('src.bootstrap.suppress_auto_exit') as sup:
+            sup.return_value.__enter__ = Mock()
+            sup.return_value.__exit__ = Mock(return_value=False)
+            flow2._stop_client(return_device=DEVICE_KEEP)
+        self.assertEqual(dm2.config['preferred'], 'browser')
+        dm2.do_start.assert_not_called()

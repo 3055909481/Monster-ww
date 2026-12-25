@@ -2593,6 +2593,9 @@ msgstr "副本内阵亡先退出副本"
 msgid "Fallback Domain Region If Not Found"
 msgstr "副本区域找不到时自动回退"
 
+msgid "Default Game Device"
+msgstr "默认运行设备"
+
 msgid "Game Server"
 msgstr "游戏服务器"
 

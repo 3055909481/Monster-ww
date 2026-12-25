@@ -157,6 +157,25 @@ SERVER_GLOBAL = '国际服'
 SERVER_OPTIONS = (SERVER_CN, SERVER_GLOBAL)
 SERVER_KEY = 'Game Server'
 SERVER_PATH_KEYS = {SERVER_CN: 'CN Client Path', SERVER_GLOBAL: 'Global Client Path'}
+
+# 全局默认运行设备：启动/刷新设备时默认选 PC 客户端，不沿用上次任务切过的非默认窗口。
+DEFAULT_DEVICE_KEY = 'Default Game Device'
+DEFAULT_DEVICE_PC = 'PC 客户端'
+DEFAULT_DEVICE_CLOUD = '云鸣潮'
+DEFAULT_DEVICE_OPTIONS = (DEFAULT_DEVICE_PC, DEFAULT_DEVICE_CLOUD)
+
+
+def get_default_device():
+    """Return global default game device ('pc' or 'browser'); defaults to 'pc'."""
+    try:
+        from Mon import og
+        value = og.global_config.get_config('Basic Options').get(DEFAULT_DEVICE_KEY, DEFAULT_DEVICE_PC)
+    except Exception:
+        value = DEFAULT_DEVICE_PC
+    norm = str(value or '').strip().lower()
+    if norm in ('云鸣潮', '云游戏', 'browser', 'cloud'):
+        return 'browser'
+    return 'pc'
 # 多账号执行时按账号临时切换服；None 表示跟随全局配置。
 _server_override = None
 
@@ -371,13 +390,18 @@ _basic_desc.update({
 # 客户端服选择与路径：放在 Game 分组，紧邻「Auto Start Game When App Starts」。
 # 留空则沿用原有的「最近运行 → 注册表」自动探测，老用户无需改动即可保持原行为。
 _SERVER_OPTION_KEYS = (SERVER_KEY, *SERVER_PATH_KEYS.values())
-basic_config_option.default_config.update({SERVER_KEY: SERVER_CN,
+basic_config_option.default_config.update({DEFAULT_DEVICE_KEY: DEFAULT_DEVICE_PC,
+                                           SERVER_KEY: SERVER_CN,
                                            SERVER_PATH_KEYS[SERVER_CN]: '',
                                            SERVER_PATH_KEYS[SERVER_GLOBAL]: ''})
+_basic_type[DEFAULT_DEVICE_KEY] = {
+    'group': 'Game', 'type': 'drop_down', 'options': list(DEFAULT_DEVICE_OPTIONS),
+}
 _basic_type[SERVER_KEY] = {'group': 'Game', 'type': 'drop_down', 'options': list(SERVER_OPTIONS)}
 for _path_key in SERVER_PATH_KEYS.values():
     _basic_type[_path_key] = {'group': 'Game', 'type': 'file_selector', 'selector_type': 'file'}
 _basic_desc.update({
+    DEFAULT_DEVICE_KEY: '程序启动与刷新设备时默认选中的运行设备（默认 PC 客户端）；不会沿用上一次任务切过的非默认窗口。如需在单个任务中使用其他设备，请在自定义任务流或计划任务中单独指定。',
     SERVER_KEY: '选择要启动的鸣潮客户端服务器（国服/国际服）；多账号任务可按账号单独覆盖',
     SERVER_PATH_KEYS[SERVER_CN]: '国服客户端 Wuthering Waves.exe 完整路径；留空则自动探测',
     SERVER_PATH_KEYS[SERVER_GLOBAL]: '国际服客户端 Wuthering Waves.exe 完整路径；留空则自动探测',

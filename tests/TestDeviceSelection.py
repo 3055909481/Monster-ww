@@ -74,11 +74,21 @@ class TestDefaultSelection(unittest.TestCase):
         dsp._set_preferred_device(mgr)
         self.assertEqual(('pc', -1), self.calls[-1])
 
-    def test_auto_respects_saved_manual_choice(self):
+    def test_auto_ignores_saved_non_default_and_uses_global_default(self):
         mgr = FakeDeviceManager([adb(), browser(), pc()])
-        mgr.config['preferred'] = 'adb'  # 用户上次手动选的
-        dsp._set_preferred_device(mgr)
-        self.assertEqual(('adb', -1), self.calls[-1])
+        mgr.config['preferred'] = 'adb'  # 上一次切换过的非默认设备不得残留
+        with patch('config.get_default_device', return_value='pc'):
+            dsp._set_preferred_device(mgr)
+        self.assertEqual(('pc', -1), self.calls[-1])
+
+        mgr.config['preferred'] = 'browser'
+        with patch('config.get_default_device', return_value='pc'):
+            dsp._set_preferred_device(mgr)
+        self.assertEqual(('pc', -1), self.calls[-1])
+
+        with patch('config.get_default_device', return_value='browser'):
+            dsp._set_preferred_device(mgr)
+        self.assertEqual(('browser', -1), self.calls[-1])
 
     def test_explicit_imei_passed_through_untouched(self):
         mgr = FakeDeviceManager([adb(), browser(), pc()])

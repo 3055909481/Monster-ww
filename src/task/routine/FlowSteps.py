@@ -63,6 +63,9 @@ DEVICE_FOLLOW = '跟随默认'
 DEVICE_PC = 'PC 客户端'
 DEVICE_CLOUD = '云鸣潮'
 DEVICE_OPTIONS = (DEVICE_FOLLOW, DEVICE_PC, DEVICE_CLOUD)
+SWITCH_BACK_DEVICE_KEY = '切回运行设备'
+DEVICE_KEEP = '不切换'
+SWITCH_BACK_DEVICE_OPTIONS = (DEVICE_FOLLOW, DEVICE_PC, DEVICE_CLOUD, DEVICE_KEEP)
 
 # ------------------------------------------------------------------ accounts
 ACCOUNT_SOURCE_SELECT = '从已配置账号选择'
@@ -377,8 +380,10 @@ ENTRIES = [
     ),
     FlowEntry(
         'exit_game', '退出游戏',
-        {}, {}, {},
-        description='关闭当前鸣潮客户端，为启动另一个服务器做准备。',
+        {SWITCH_BACK_DEVICE_KEY: DEVICE_FOLLOW},
+        {SWITCH_BACK_DEVICE_KEY: '退出游戏后切回的运行设备：跟随默认（按全局「默认运行设备」切回，默认 PC）、PC 客户端、云鸣潮或不切换。'},
+        {SWITCH_BACK_DEVICE_KEY: {'type': 'drop_down', 'options': list(SWITCH_BACK_DEVICE_OPTIONS)}},
+        description='关闭当前鸣潮客户端或云鸣潮会话，并按配置切回默认运行设备。',
         icon='power',
     ),
     FlowEntry(

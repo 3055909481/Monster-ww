@@ -36,7 +36,7 @@ from src.task.routine.AKStep import AK_START, AK_STOP, resolve_server, run_ak_st
 from src.task.routine.FlowSteps import (
     BOSS_CHALLENGE_COUNT_KEY, BOSS_CHALLENGE_NAME_KEY, BOSS_CHALLENGE_TASK_NAME,
     CLAIM_DAILY_TASK_NAME, DEFAULT_FLOW_NAME, DEVICE_CLOUD, DEVICE_FOLLOW,
-    DEVICE_KEY, DEVICE_PC, DOMAIN_REGION_KEY,
+    DEVICE_KEEP, DEVICE_KEY, DEVICE_PC, DOMAIN_REGION_KEY,
     ECHO_4C_BOSS_KEY, ECHO_4C_COUNT_KEY, ECHO_4C_TASK_NAME,
     EDIT_FLOWS, ENTRIES_BY_ID,
     FARM_ECHO_HEALER_KEY, FARM_ECHO_LEVEL_KEY, FARM_ECHO_LIBERATION_KEY,
@@ -49,6 +49,7 @@ from src.task.routine.FlowSteps import (
     REDEEM_CLAIM_MAIL_KEY, REDEEM_CODES_KEY, REDEEM_SKIP_KEY, REDEEM_TASK_NAME,
     ROUTINE_PLAN_KEY, ROUTINE_TASK_NAME, SERVER_CN, SERVER_FOLLOW, SERVER_GLOBAL,
     SIMULATION_MATERIAL_KEY, SIMULATION_TASK_NAME, STAMINA_COUNT_KEY,
+    SWITCH_BACK_DEVICE_KEY,
     TACET_TASK_NAME, TACET_ZONE_KEY, TRAINING_GUIDE_TASK_NAME,
     WEEKLY_BOSS_COUNT_KEY, WEEKLY_BOSS_NAME_KEY, WEEKLY_BOSS_TASK_NAME,
     FlowStepStore, describe_params, entry_config_type, normalize_items,
@@ -795,7 +796,33 @@ class CustomFlowTask(WWOneTimeTask, BaseCombatTask):
             break
         self.sleep(1)
 
-    def _stop_client(self):
+    def _apply_return_device(self, device_manager, return_device):
+        """After exiting a client, switch preferred device back according to config."""
+        if return_device is None or return_device == DEVICE_KEEP or device_manager is None:
+            return
+        if return_device == DEVICE_FOLLOW:
+            try:
+                from config import get_default_device
+                target = get_default_device()
+            except Exception:
+                target = 'pc'
+        else:
+            target = _normalize_flow_device(return_device)
+        if target not in ('pc', 'browser'):
+            return
+        self._flow_device_override = None
+        desired = 'browser' if target == 'browser' else 'windows'
+        devices = list((getattr(device_manager, 'device_dict', None) or {}).values())
+        matched = next((d for d in devices if d.get('device') == desired), None)
+        if matched is None:
+            return
+        if isinstance(getattr(device_manager, 'config', None), dict):
+            device_manager.config['preferred'] = matched['imei']
+        if target == 'pc' and callable(getattr(device_manager, 'do_start', None)):
+            device_manager.do_start()
+        self.log_info(self.tr('Switched preferred device back to {device}').format(device=target))
+
+    def _stop_client(self, return_device=None):
         from Mon import og
         from src.bootstrap import suppress_auto_exit
         from src.schedule_runtime import set_current_account
@@ -812,10 +839,12 @@ class CustomFlowTask(WWOneTimeTask, BaseCombatTask):
             self.current_server = None
             self._flow_account_key = None
             set_current_account(None)
+            self._apply_return_device(device_manager, return_device)
             return
         hwnd_window = getattr(device_manager, 'hwnd_window', None)
         if not hwnd_window:
             self.log_info(self.tr('No running client to exit.'))
+            self._apply_return_device(device_manager, return_device)
             return
         self.log_info(self.tr('Exiting current client'))
         self.set_flow_detail('正在关闭客户端...')
@@ -827,6 +856,7 @@ class CustomFlowTask(WWOneTimeTask, BaseCombatTask):
         self.current_server = None
         self._flow_account_key = None
         set_current_account(None)
+        self._apply_return_device(device_manager, return_device)
 
     # ------------------------------------------------------------------ run
     def run(self):
@@ -1063,7 +1093,9 @@ class CustomFlowTask(WWOneTimeTask, BaseCombatTask):
         elif step_id in (AK_START, AK_STOP):
             self._ak_flow_step(step_id, params)
         elif step_id == 'exit_game':
-            self._stop_client()
+            self._stop_client(
+                return_device=params.get(SWITCH_BACK_DEVICE_KEY, DEVICE_FOLLOW),
+            )
         elif step_id == 'exit_app':
             self._exit_app_step()
         else:
@@ -1613,6 +1645,12 @@ class CustomFlowTask(WWOneTimeTask, BaseCombatTask):
                         task.run_selected_plan(plan)
                 finally:
                     task._stamina_overrides = prev_stamina_overrides
+                routine_results = getattr(task, 'results', None) or []
+                failed = [r for r in routine_results if len(r) >= 2 and r[1] == 'failed']
+                succeeded = [r for r in routine_results if len(r) >= 2 and r[1] == 'success']
+                if failed and not succeeded:
+                    detail = failed[0][2] if len(failed[0]) >= 3 and failed[0][2] else failed[0][0]
+                    raise RuntimeError(f'日常一条龙全部失败（0/{len(failed)}）：{detail}')
             elif task_name == CLAIM_DAILY_TASK_NAME and class_name == 'DailyTask':
                 task.ensure_main(time_out=180)
                 task.claim_daily_with_echo_box_topup(bool(params.get(USE_ECHO_BOX_KEY, False)))
@@ -1755,7 +1793,22 @@ class CustomFlowTask(WWOneTimeTask, BaseCombatTask):
         self.ensure_main(time_out=180)
 
     def _is_game_window_alive(self):
-        """检查游戏窗口是否仍存在且未失联；无 hwnd 上下文时保守返回 True。"""
+        """检查游戏窗口是否仍存在且未失联；云鸣潮模式下改为检查浏览器会话，无上下文时保守返回 True。"""
+        if self._is_cloud_flow():
+            dm = getattr(getattr(self, 'executor', None), 'device_manager', None)
+            if dm is None:
+                try:
+                    from Mon import og
+                    dm = getattr(og, 'device_manager', None)
+                except Exception:
+                    dm = None
+            cm = getattr(dm, 'capture_method', None) if dm is not None else None
+            if cm is not None and callable(getattr(cm, 'connected', None)):
+                try:
+                    return bool(cm.connected())
+                except Exception:
+                    return False
+            return True
         hwnd_obj = getattr(self, 'hwnd', None)
         if hwnd_obj is None:
             dm = getattr(getattr(self, 'executor', None), 'device_manager', None)

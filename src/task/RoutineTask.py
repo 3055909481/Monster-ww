@@ -742,10 +742,40 @@ class RoutineTask(WWOneTimeTask, BaseCombatTask):
             skipped=sum(status == 'skipped' for _, status, _ in self.results)), notify=True)
 
     def _is_game_window_alive(self):
-        """检查游戏窗口是否仍存在且未失联；无 hwnd 上下文时保守返回 True。"""
+        """检查游戏窗口是否仍存在且未失联；云鸣潮模式下改为检查浏览器会话，无上下文时保守返回 True。"""
+        dm = getattr(getattr(self, 'executor', None), 'device_manager', None)
+        if dm is None:
+            try:
+                from Mon import og
+                dm = getattr(og, 'device_manager', None)
+            except Exception:
+                dm = None
+        cm = getattr(dm, 'capture_method', None) if dm is not None else None
+        is_cloud = False
+        try:
+            if hasattr(self, 'is_browser') and self.is_browser():
+                is_cloud = True
+        except Exception:
+            pass
+        if not is_cloud and dm is not None:
+            try:
+                pref = dm.get_preferred_device() if hasattr(dm, 'get_preferred_device') else None
+                if isinstance(pref, dict) and pref.get('device') == 'browser':
+                    is_cloud = True
+            except Exception:
+                pass
+        if not is_cloud and cm is not None and getattr(cm, 'page', None) is not None:
+            is_cloud = True
+        if is_cloud:
+            if cm is not None and callable(getattr(cm, 'connected', None)):
+                try:
+                    return bool(cm.connected())
+                except Exception:
+                    return False
+            return True
+
         hwnd_obj = getattr(self, 'hwnd', None)
         if hwnd_obj is None:
-            dm = getattr(getattr(self, 'executor', None), 'device_manager', None)
             hwnd_obj = getattr(dm, 'hwnd_window', None) if dm is not None else None
         if hwnd_obj is None:
             return True

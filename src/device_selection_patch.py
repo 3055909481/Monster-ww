@@ -76,7 +76,7 @@ def _sorted_devices(self):
 
 
 def _set_preferred_device(self, imei=None, index=-1):
-    """无参自动调用时锁定 PC；显式指定（用户手动）保持框架行为。"""
+    """无参自动调用时使用全局默认设备（默认 PC），不沿用上次窗口；显式指定保持框架行为。"""
     auto = imei is None and index == -1
     if auto:
         try:
@@ -92,19 +92,19 @@ def _set_preferred_device(self, imei=None, index=-1):
                 imei = matched['imei']
                 logger.info(f'scheduled device override: {sched_dev} -> {imei}')
                 return _original_set_preferred(self, imei, index)
-        # 已保存的首选若仍有效，尊重它（用户上次手动选的）
-        saved = self.config.get('preferred')
-        if saved and saved in self.device_dict:
-            imei = saved
-        else:
-            # 未指定或失效：固定选 PC，绝不自动挑 adb/browser
-            pc = next((d for d in self.device_dict.values()
-                       if d.get('device') == 'windows'), None)
-            if pc is None:
-                logger.info('no PC device available; leaving preferred device unchanged')
-                return
-            imei = pc['imei']
-            logger.info(f'auto device selection locked to PC: {imei}')
+        try:
+            from config import get_default_device
+            default_dev = get_default_device()
+        except Exception:
+            default_dev = 'pc'
+        target_kind = 'browser' if default_dev == 'browser' else 'windows'
+        matched = next((d for d in self.device_dict.values()
+                        if d.get('device') == target_kind), None)
+        if matched is None:
+            logger.info(f'no {default_dev} device available; leaving preferred device unchanged')
+            return
+        imei = matched['imei']
+        logger.info(f'auto device selection locked to global default ({default_dev}): {imei}')
 
     # 以下与框架原逻辑一致（用 _original 完成实际切换与 start）
     return _original_set_preferred(self, imei, index)
