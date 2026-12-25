@@ -1,12 +1,12 @@
 {
   "schema": 1,
-  "generated_at": "2026-12-25T11:36:20+00:00",
-  "run_id": "51776869032",
-  "commit": "d62981427191e255a55d2c6d7bef55681481e8f8",
-  "build_tag": "v1.1.135",
-  "app_slug": "cobalt-marlow",
-  "app_title": "Cobalt-Marlow",
-  "log_basename": "Cobalt-Marlow-runtime",
-  "notifier_app_user_model_id": "Cobalt-Marlow.Shell",
-  "mutex_marker_prefix": "cobalt-marlow-script-"
+  "generated_at": "2026-12-25T12:26:58+00:00",
+  "run_id": "51782809379",
+  "commit": "1ae01d5895ff90aa96c7d5c4cb02602be504123b",
+  "build_tag": "v1.1.138",
+  "app_slug": "larch-pine",
+  "app_title": "Larch-Pine",
+  "log_basename": "Larch-Pine-runtime",
+  "notifier_app_user_model_id": "Larch-Pine.Shell",
+  "mutex_marker_prefix": "larch-pine-script-"
 }
