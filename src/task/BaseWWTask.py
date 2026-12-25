@@ -44,10 +44,12 @@ CLOUD_QUEUE_PREF_TITLE_RE = re.compile(r'排队模式偏好', re.IGNORECASE)
 CLOUD_QUEUE_PREF_OPTION_RE = re.compile(r'排队速度优先', re.IGNORECASE)
 CLOUD_QUEUE_PREF_FALLBACK_RE = re.compile(r'游戏体验优先', re.IGNORECASE)
 CLOUD_FREE_TIME_TITLE_RE = re.compile(r'免费时长|每日免费|领取.*时长|赠送.*时长', re.IGNORECASE)
-CLOUD_FREE_TIME_CLAIM_BTN_RE = re.compile(r'^(?:立即领取|领取免费时长|确认领取|领取)$')
+CLOUD_FREE_TIME_CLAIM_BTN_RE = re.compile(
+    r'^(?:立即领取|免费领取|点击领取|领取免费时长|确认领取|领取(?:\s*\d+\s*分钟)?)$'
+)
 CLOUD_FREE_TIME_CLOSE_BTN_RE = re.compile(r'^(?:我知道了|知道了|确定|确认)$')
 CLOUD_WEB_AUTH_RE = re.compile(
-    r'获取验证码|短信验证码|密码登录|扫码登录|请先登录|账号密码登录|手机验证码',
+    r'获取验证码|短信验证码|请输入手机号|请输入验证码|密码登录|扫码登录|请先登录|账号密码登录|手机验证码',
     re.IGNORECASE,
 )
 CLOUD_RELOGIN_TIMEOUT = 600
@@ -2007,8 +2009,7 @@ class BaseWWTask(BaseTask):
             msg = self.tr('Cloud game playtime exhausted; please recharge or wait for daily reset.')
             self.log_error(msg, notify=True)
             raise CloudTimeExhaustedException(msg)
-        if (self.find_boxes(texts, match=CLOUD_WEB_AUTH_RE)
-                and not self.find_boxes(texts, match=re.compile(r'进入游戏|开始游戏'))):
+        if self.find_boxes(texts, match=CLOUD_WEB_AUTH_RE):
             msg = self.tr('Cloud game web session expired; please sign in manually in the browser profile.')
             self.log_warning(msg, notify=True)
             raise CloudAuthRequiredException(msg)

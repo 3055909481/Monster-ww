@@ -109,6 +109,69 @@ class TestCloudProfiles(unittest.TestCase):
         cm.close.assert_called_once()
         self.assertIsNone(dm.capture_method)
 
+    def test_open_cloud_login_browser_uses_consistent_cdp_flags_and_cleans_port_file(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg_dir = os.path.join(tmp, 'configs')
+            os.makedirs(cfg_dir)
+            profile_dir = cloud_compat.cloud_profile_dir_for_account('1317250', config_folder=cfg_dir, create=True)
+            stale_port = os.path.join(profile_dir, 'DevToolsActivePort')
+            with open(stale_port, 'w', encoding='utf-8') as f:
+                f.write('9222\n/devtools/browser/stale\n')
+            fake_proc = Mock()
+            with patch.object(cloud_compat, 'find_cloud_browser_executable', return_value=('C:/Edge/msedge.exe', 'msedge')), \
+                    patch.object(cloud_compat.subprocess, 'Popen', return_value=fake_proc) as popen_mock:
+                proc, used_dir, channel = cloud_compat.open_cloud_login_browser('1317250', config_folder=cfg_dir)
+            self.assertIs(proc, fake_proc)
+            self.assertEqual(used_dir, profile_dir)
+            self.assertEqual(channel, 'msedge')
+            self.assertFalse(os.path.exists(stale_port))
+            args = popen_mock.call_args[0][0]
+            self.assertIn('--password-store=basic', args)
+            self.assertIn(f'--user-data-dir={profile_dir}', args)
+            disable_arg = next((a for a in args if a.startswith('--disable-features=')), '')
+            self.assertIn('ThirdPartyStoragePartitioning', disable_arg)
+
+    def test_close_cloud_login_browser_prefers_graceful_cdp_browser_close(self):
+        import json as _json
+        with tempfile.TemporaryDirectory() as tmp:
+            port_file = os.path.join(tmp, 'DevToolsActivePort')
+            with open(port_file, 'w', encoding='utf-8') as f:
+                f.write('9333\n/devtools/browser/test-id\n')
+            sent = []
+            state = {'exited': False}
+
+            class FakeProc:
+                pid = 12345
+                terminate = Mock()
+                kill = Mock()
+
+                def poll(self):
+                    return 0 if state['exited'] else None
+
+                def wait(self, timeout=None):
+                    return 0 if state['exited'] else None
+
+            class FakeWS:
+                def __enter__(self):
+                    return self
+
+                def __exit__(self, *args):
+                    return False
+
+                def send(self, payload):
+                    data = _json.loads(payload)
+                    sent.append(data)
+                    if data.get('method') == 'Browser.close':
+                        state['exited'] = True
+
+            proc = FakeProc()
+            with patch('websockets.sync.client.connect', return_value=FakeWS()) as connect_mock:
+                cloud_compat.close_cloud_login_browser(proc, profile_dir=tmp)
+            connect_mock.assert_called_once()
+            self.assertEqual(sent, [{'id': 1, 'method': 'Browser.close'}])
+            proc.terminate.assert_not_called()
+            proc.kill.assert_not_called()
+
     def test_cloud_session_meta_status_and_clear(self):
         with tempfile.TemporaryDirectory() as tmp:
             cfg_dir = os.path.join(tmp, 'configs')
@@ -713,3 +776,109 @@ class TestCustomFlowCloudMode(unittest.TestCase):
             flow._start_client('国服', device=DEVICE_PC)
         self.assertEqual(flow._flow_device_override, 'browser')
         flow._switch_device.assert_called_once_with('browser')
+
+    def test_web_auth_modal_over_start_game_button_raises(self):
+        task = BaseWWTask.__new__(BaseWWTask)
+        task.is_browser = Mock(return_value=True)
+        task.tr = lambda msg, **kw: msg
+        task.log_error = Mock()
+        task.log_warning = Mock()
+        task.set_flow_detail = Mock()
+        task.login_screen_visible = False
+        task.find_boxes = BaseWWTask.find_boxes.__get__(task, BaseWWTask) if hasattr(BaseWWTask, 'find_boxes') else (
+            lambda texts, boundary=None, match=None: [
+                b for b in texts if match is not None and match.search(b.name)
+            ]
+        )
+        boxes = [
+            SimpleNamespace(name='KURO GAMES'),
+            SimpleNamespace(name='+86'),
+            SimpleNamespace(name='请输入手机号'),
+            SimpleNamespace(name='获取验证码'),
+            SimpleNamespace(name='登录'),
+            SimpleNamespace(name='开始游戏'),
+        ]
+        with self.assertRaises(CloudAuthRequiredException):
+            task.check_cloud_status(boxes)
+        task.log_warning.assert_called_once()
+
+    def test_free_time_popup_clicks_variant_claim_buttons(self):
+        for label in ('免费领取', '点击领取', '领取15分钟'):
+            task = BaseWWTask.__new__(BaseWWTask)
+            task.is_browser = Mock(return_value=True)
+            task.tr = lambda msg, **kw: msg
+            task.log_info = Mock()
+            task.log_error = Mock()
+            task.log_warning = Mock()
+            task.click = Mock()
+            task.set_flow_detail = Mock()
+            task.login_screen_visible = False
+            task.find_boxes = BaseWWTask.find_boxes.__get__(task, BaseWWTask) if hasattr(BaseWWTask, 'find_boxes') else (
+                lambda texts, boundary=None, match=None: [
+                    b for b in texts if match is not None and match.search(b.name)
+                ]
+            )
+            boxes = [
+                SimpleNamespace(name='每日免费时长'),
+                SimpleNamespace(name=label),
+            ]
+            self.assertEqual(task.check_cloud_status(boxes), 'popup', msg=label)
+            task.click.assert_called_once()
+            self.assertEqual(task.click.call_args[0][0].name, label)
+
+    def test_multi_account_cloud_start_game_failure_continues_at_switch_account(self):
+        from src.task.BaseWWTask import AccountBannedException, CloudAuthRequiredException
+
+        for exc in (
+            CloudAuthRequiredException('web session expired'),
+            AccountBannedException('account banned'),
+        ):
+            executed = []
+            flow = CustomFlowTask.__new__(CustomFlowTask)
+            flow.tr = lambda msg, **kw: msg
+            flow.log_info = Mock()
+            flow.log_warning = Mock()
+            flow.log_error = Mock()
+            flow.info_set = Mock()
+            flow.screenshot = Mock()
+            flow.record_account_ban = Mock()
+            flow._game_window_connected = Mock(return_value=False)
+            flow._step_label = lambda sid, params: f'{sid}:{params.get("账号", "")}'
+            flow._resolve_flow_name = lambda cfg: 'test_cloud_multi'
+            from src.task.CustomFlowTask import FLOW_SELECTOR
+            flow.config = {FLOW_SELECTOR: 'test_cloud_multi'}
+
+            steps = [
+                {'id': 'start_game', 'enabled': True, 'params': {'服务器': '国服', '运行设备': '云鸣潮'}},
+                {'id': 'login', 'enabled': True, 'params': {'账号': 'acct1'}},
+                {'id': 'run_task', 'enabled': True, 'params': {'账号': 'acct1'}},
+                {'id': 'switch_account', 'enabled': True, 'params': {'账号': 'acct2'}},
+                {'id': 'run_task', 'enabled': True, 'params': {'账号': 'acct2'}},
+                {'id': 'exit_game', 'enabled': True, 'params': {}},
+            ]
+
+            def fake_run_step(step_id, params):
+                executed.append(step_id)
+                if step_id == 'start_game':
+                    raise exc
+
+            flow._run_step_with_restart_retry = fake_run_step
+            fake_store = SimpleNamespace(
+                load=lambda: {'test_cloud_multi': steps},
+                settings_for=lambda *a, **kw: {},
+                settings_path=SimpleNamespace(exists=lambda: False),
+            )
+            flow._executor = SimpleNamespace(config_folder='.')
+            with patch('src.task.CustomFlowTask.FlowStepStore', return_value=fake_store), \
+                    patch('src.task.CustomFlowTask.WWOneTimeTask.run', return_value=None), \
+                    patch('src.schedule_runtime.scheduled_plan_for', return_value='test_cloud_multi'):
+                flow.run()
+
+            self.assertEqual(
+                executed,
+                ['start_game', 'switch_account', 'run_task', 'exit_game'],
+                msg=type(exc).__name__,
+            )
+            statuses = [entry['status'] for entry in flow.step_status]
+            self.assertEqual(statuses[1:3], ['skipped', 'skipped'], msg=type(exc).__name__)
+            self.assertEqual(statuses[3:], ['success', 'success', 'success'], msg=type(exc).__name__)

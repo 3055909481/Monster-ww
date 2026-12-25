@@ -227,7 +227,7 @@ class CloudLoginDialog(Dialog):
             if count > self._cookie_count:
                 self._cookie_count = count
                 self._domains = list(domains or ())
-            close_cloud_login_browser(self._proc)
+            close_cloud_login_browser(self._proc, profile_dir=self._profile_dir)
         save_cloud_session_meta(
             self.account_key,
             config_folder=self.config_folder,
@@ -246,5 +246,5 @@ class CloudLoginDialog(Dialog):
             self._closed = True
             self._timer.stop()
             from src.cloud_compat import close_cloud_login_browser
-            close_cloud_login_browser(self._proc)
+            close_cloud_login_browser(self._proc, profile_dir=self._profile_dir)
         super().reject()

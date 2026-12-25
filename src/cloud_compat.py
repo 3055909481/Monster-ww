@@ -199,13 +199,28 @@ def open_cloud_login_browser(account_key, config_folder=None, url=CLOUD_GAME_URL
     if not exe:
         raise RuntimeError('未检测到可用的 Edge/Chrome 浏览器，请先安装 Microsoft Edge 或 Google Chrome。')
     profile_dir = cloud_profile_dir_for_account(account_key, config_folder=config_folder, create=True)
+    port_file = os.path.join(profile_dir, 'DevToolsActivePort')
+    try:
+        os.remove(port_file)
+    except FileNotFoundError:
+        pass
+    try:
+        from Mon.device.browser_cdp import build_args
+        switches = build_args([], headless=False)
+    except ImportError:
+        switches = [
+            '--no-first-run',
+            '--no-default-browser-check',
+            '--edge-skip-compat-layer-relaunch',
+            '--password-store=basic',
+            '--use-mock-keychain',
+            '--disable-features=ThirdPartyStoragePartitioning,DestroyProfileOnBrowserClose',
+        ]
     args = [
         exe,
+        *switches,
         '--remote-debugging-port=0',
         f'--user-data-dir={profile_dir}',
-        '--no-first-run',
-        '--no-default-browser-check',
-        '--edge-skip-compat-layer-relaunch',
         url,
     ]
     proc = subprocess.Popen(args, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -263,9 +278,96 @@ def poll_cloud_cookies_via_cdp(profile_dir, proc):
     return 0, []
 
 
-def close_cloud_login_browser(proc):
+def _graceful_close_via_cdp(profile_dir, proc):
+    """Send CDP Browser.close so Chromium flushes Cookies and Local Storage cleanly."""
+    if not profile_dir:
+        return False
+    port_file = os.path.join(profile_dir, 'DevToolsActivePort')
+    if not os.path.isfile(port_file):
+        return False
+    try:
+        import urllib.request
+        from websockets.sync.client import connect as ws_connect
+    except Exception:
+        return False
+    try:
+        with open(port_file, 'r', encoding='utf-8') as stream:
+            lines = [line.strip() for line in stream.read().splitlines() if line.strip()]
+        if not lines:
+            return False
+        port = int(lines[0])
+        ws_url = f'ws://127.0.0.1:{port}{lines[1]}' if len(lines) >= 2 and lines[1].startswith('/') else ''
+        if not ws_url:
+            try:
+                with urllib.request.urlopen(f'http://127.0.0.1:{port}/json/version', timeout=2) as resp:
+                    ver = json.loads(resp.read().decode('utf-8', errors='replace'))
+                if isinstance(ver, dict):
+                    ws_url = str(ver.get('webSocketDebuggerUrl') or '')
+            except Exception:
+                ws_url = ''
+        if not ws_url:
+            with urllib.request.urlopen(f'http://127.0.0.1:{port}/json/list', timeout=2) as resp:
+                targets = json.loads(resp.read().decode('utf-8', errors='replace'))
+            ws_url = next(
+                (t.get('webSocketDebuggerUrl') for t in (targets or [])
+                 if isinstance(t, dict) and t.get('type') == 'page' and t.get('webSocketDebuggerUrl')),
+                '',
+            )
+        if not ws_url:
+            return False
+        with ws_connect(ws_url, open_timeout=2, close_timeout=1) as ws:
+            ws.send(json.dumps({'id': 1, 'method': 'Browser.close'}))
+        proc.wait(timeout=8)
+        return proc.poll() is not None
+    except Exception:
+        return proc.poll() is not None
+
+
+def _graceful_close_via_wm_close(proc):
+    """Post WM_CLOSE to top-level windows owned by proc.pid on Windows."""
+    if os.name != 'nt':
+        return False
+    try:
+        import ctypes
+        from ctypes import wintypes
+
+        user32 = ctypes.windll.user32
+        target_pid = int(getattr(proc, 'pid', 0) or 0)
+        if target_pid <= 0:
+            return False
+        wm_close = 0x0010
+        found = []
+
+        @ctypes.WINFUNCTYPE(ctypes.c_bool, wintypes.HWND, wintypes.LPARAM)
+        def enum_cb(hwnd, _lparam):
+            pid = wintypes.DWORD()
+            user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+            if pid.value == target_pid and user32.IsWindowVisible(hwnd):
+                found.append(hwnd)
+            return True
+
+        user32.EnumWindows(enum_cb, 0)
+        if not found:
+            return False
+        for hwnd in found:
+            user32.PostMessageW(hwnd, wm_close, 0, 0)
+        proc.wait(timeout=5)
+        return proc.poll() is not None
+    except Exception:
+        return proc.poll() is not None
+
+
+def close_cloud_login_browser(proc, profile_dir=None):
     """Gracefully stop the login browser so Chromium flushes cookies/storage to disk."""
     if proc is None or proc.poll() is not None:
+        return
+    if _graceful_close_via_cdp(profile_dir, proc):
+        return
+    if proc.poll() is not None:
+        return
+    if _graceful_close_via_wm_close(proc):
+        return
+    if proc.poll() is not None:
         return
     try:
         proc.terminate()

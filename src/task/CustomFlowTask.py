@@ -581,6 +581,7 @@ class CustomFlowTask(WWOneTimeTask, BaseCombatTask):
         self.sleep(3)
         self.logged_in = False
         launch_at = time.monotonic()
+        last_diag_at = launch_at
         auth_fail_count = 0
         deadline = launch_at + time_out
         hard_deadline = launch_at + max(time_out, 1800)
@@ -620,6 +621,23 @@ class CustomFlowTask(WWOneTimeTask, BaseCombatTask):
                     set_current_account(account_key)
                     self.info_set('当前账号', display_account(account_key))
                 return True
+            now = time.monotonic()
+            if now - last_diag_at >= 15:
+                last_diag_at = now
+                if callable(getattr(self, 'ocr', None)):
+                    try:
+                        sample_boxes = self.ocr(log=False) or []
+                        snippets = []
+                        for box in sample_boxes[:8]:
+                            raw = str(getattr(box, 'name', '') or '').strip().replace('\n', ' ')
+                            if not raw:
+                                continue
+                            masked = re.sub(r'\d{7,}', lambda m: m.group(0)[:3] + '****' + m.group(0)[-2:], raw)
+                            snippets.append(masked[:24])
+                        if snippets:
+                            self.log_info(f'云鸣潮等待就绪中，当前屏幕文字样本：{snippets}')
+                    except Exception:
+                        pass
             self.sleep(2)
         raise WaitFailedException(self.tr('Timed out waiting for cloud game to enter the world.'))
 
@@ -1023,7 +1041,7 @@ class CustomFlowTask(WWOneTimeTask, BaseCombatTask):
                     elif step_id == 'start_game':
                         skip_until_next_boundary = True
                         skip_reason = str(error)
-                        skip_boundaries = ('start_game', 'exit_game', 'exit_app', 'ak_stop')
+                        skip_boundaries = ('start_game', 'switch_account', 'exit_game', 'exit_app', 'ak_stop')
                     continue
                 except Exception as error:
                     entry['status'] = 'failed'
@@ -1055,11 +1073,19 @@ class CustomFlowTask(WWOneTimeTask, BaseCombatTask):
                         self.log_warning(self.tr('Login/switch account failed; remaining steps cancelled for this account.'))
                         continue
                     elif step_id == 'start_game':
-                        reason = self.tr('Start game failed; skipping dependent steps for this server')
-                        skip_until_next_boundary = True
-                        skip_reason = reason
-                        skip_boundaries = server_boundaries
-                        self.log_warning(reason)
+                        from src.task.BaseWWTask import CloudAuthRequiredException, CloudTimeExhaustedException
+                        if isinstance(error, (CloudAuthRequiredException, CloudTimeExhaustedException)):
+                            reason = self.tr('Current cloud account failed; continuing at next switch_account or server boundary')
+                            skip_until_next_boundary = True
+                            skip_reason = reason
+                            skip_boundaries = ('start_game', 'switch_account', 'exit_game', 'exit_app', 'ak_stop')
+                            self.log_warning(f'云鸣潮当前账号启动失败，跳过该账号并继续后续账号：{error}')
+                        else:
+                            reason = self.tr('Start game failed; skipping dependent steps for this server')
+                            skip_until_next_boundary = True
+                            skip_reason = reason
+                            skip_boundaries = server_boundaries
+                            self.log_warning(reason)
                         continue
                     # 非账号步骤失败后尽力回到大世界，避免残留在副本或弹窗内拖垮后续切号/任务。
                     if self._game_window_connected():
