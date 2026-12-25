@@ -1,12 +1,12 @@
 {
   "schema": 1,
-  "generated_at": "2026-12-25T08:57:15+00:00",
-  "run_id": "51756739213",
-  "commit": "5efa0f79d65402228fa7b9d1de1385c29c47bb6e",
-  "build_tag": "v1.1.132",
-  "app_slug": "slate-reed",
-  "app_title": "Slate-Reed",
-  "log_basename": "Slate-Reed-runtime",
-  "notifier_app_user_model_id": "Slate-Reed.Shell",
-  "mutex_marker_prefix": "slate-reed-script-"
+  "generated_at": "2026-12-25T09:48:04+00:00",
+  "run_id": "51763803067",
+  "commit": "18573b1355ca0782485b0c01b692a0e9720a34cd",
+  "build_tag": "v1.1.133",
+  "app_slug": "sable-willow",
+  "app_title": "Sable-Willow",
+  "log_basename": "Sable-Willow-runtime",
+  "notifier_app_user_model_id": "Sable-Willow.Shell",
+  "mutex_marker_prefix": "sable-willow-script-"
 }
