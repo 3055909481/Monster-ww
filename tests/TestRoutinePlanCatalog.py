@@ -249,5 +249,98 @@ class TestPlanOptionsForFolder(unittest.TestCase):
         self.assertNotIn("RoutinePlanStore('configs').load()", source)
 
 
+class DomainIconsAndNewFederationTest(unittest.TestCase):
+
+    def test_new_federation_forgery_and_echo_nest(self):
+        from src.task.routine import RoutineCatalog as catalog
+        nf = next(r for r in catalog.forgery_regions() if r['name'] == '新联邦')
+        self.assertTrue(nf.get('names_verified'))
+        self.assertEqual(nf['dungeons'], {
+            '迅刃': '午夜的追忆',
+            '音感仪': '午夜的暴雨',
+            '长刃': '午夜的污羽',
+            '臂铠': '午夜的轰燃',
+            '佩枪': '午夜的低鸣',
+        })
+        echo_nest = catalog.load_catalog()['echo_nest']
+        self.assertIn('新联邦', echo_nest['regions'])
+        self.assertEqual(echo_nest['nests']['新联邦'], ['荒弃平原残象聚落'])
+
+    def test_all_domain_options_have_existing_icon_files(self):
+        from pathlib import Path
+        from src.task.routine import RoutineCatalog as catalog
+        sim_icons = catalog.simulation_material_icons()
+        for opt in catalog.simulation_options():
+            self.assertTrue(sim_icons.get(opt), f'missing simulation icon for {opt}')
+            self.assertTrue(all(Path(p).is_file() for p in sim_icons[opt]))
+
+        wp_icons = catalog.forgery_weapon_icons()
+        for wp in catalog.forgery_weapon_types():
+            self.assertTrue(wp_icons.get(wp), f'missing forgery icon for {wp}')
+            self.assertTrue(all(Path(p).is_file() for p in wp_icons[wp]))
+
+        tacet_icons = catalog.tacet_zone_icons()
+        for zone in catalog.tacet_zones():
+            self.assertEqual(len(tacet_icons.get(zone, [])), 2, f'expected 2 icons for {zone}')
+            self.assertTrue(all(Path(p).is_file() for p in tacet_icons[zone]))
+
+        boss_icons = catalog.boss_challenge_icons()
+        for boss in catalog.boss_challenges():
+            self.assertTrue(boss_icons.get(boss), f'missing boss icon for {boss}')
+            self.assertTrue(all(Path(p).is_file() for p in boss_icons[boss]))
+
+        weekly_icons = catalog.weekly_boss_icons()
+        for boss in catalog.weekly_display_names():
+            self.assertEqual(len(weekly_icons.get(boss, [])), 2, f'expected 2 icons for weekly {boss}')
+            self.assertTrue(all(Path(p).is_file() for p in weekly_icons[boss]))
+
+        echo_4c_icons = catalog.echo_4c_boss_icons()
+        for boss in catalog.echo_4c_bosses():
+            self.assertTrue(echo_4c_icons.get(boss), f'missing 4c echo icon for {boss}')
+            self.assertTrue(all(Path(p).is_file() for p in echo_4c_icons[boss]))
+
+    def test_dropdown_editor_renders_icons_and_preserves_keys(self):
+        import os
+        import sys
+        os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
+        from PySide6.QtCore import QSize
+        from PySide6.QtWidgets import QApplication
+        from Mon.ui.qt.tasks.config_editors import DropDownEditor
+
+        QApplication.instance() or QApplication(sys.argv[:1])
+
+        class _Cfg(dict):
+            def get_default(self, key):
+                return self.get(key)
+
+        tacet_type = ENTRIES_BY_ID['tacet'].config_type['无音区']
+        tacet_editor = DropDownEditor(
+            {'无音区': ''},
+            tacet_type['options'],
+            _Cfg({'无音区': '无法地带无音区'}),
+            '无音区',
+            option_icons=tacet_type['option_icons'],
+        )
+        self.assertEqual(tacet_editor.combo_box.iconSize(), QSize(48, 22))
+        self.assertFalse(tacet_editor.combo_box.itemIcon(1).isNull())
+
+        sim_type = ENTRIES_BY_ID['simulation'].config_type['材料']
+        sim_cfg = _Cfg({'材料': 'Shell Credit'})
+        sim_editor = DropDownEditor(
+            {'材料': ''},
+            sim_type['options'],
+            sim_cfg,
+            '材料',
+            option_icons=sim_type['option_icons'],
+            option_labels=sim_type['option_labels'],
+        )
+        self.assertEqual(sim_editor.combo_box.iconSize(), QSize(22, 22))
+        self.assertFalse(sim_editor.combo_box.itemIcon(0).isNull())
+        self.assertIn('共鸣者经验', [sim_editor.combo_box.itemText(i) for i in range(sim_editor.combo_box.count())])
+        idx = next(i for i in range(sim_editor.combo_box.count()) if sim_editor.combo_box.itemText(i) == '武器经验')
+        sim_editor.combo_box.setCurrentIndex(idx)
+        self.assertEqual(sim_cfg['材料'], 'Weapon EXP')
+
+
 if __name__ == '__main__':
     unittest.main()

@@ -10,8 +10,113 @@ from functools import lru_cache
 from pathlib import Path
 
 CATALOG_PATH = Path(__file__).resolve().parents[3] / 'assets' / 'data' / 'domain_catalog.json'
+DOMAIN_ICONS_DIR = Path(__file__).resolve().parents[3] / 'assets' / 'domain_icons'
+CHAR_HEADS_DIR = Path(__file__).resolve().parents[3] / 'assets' / 'char_heads'
 AUTO_LATEST_OPTION = '自动'
 BY_SERIAL_OPTION = '按编号'
+
+
+def _resolve_icon_paths(rel_icons):
+    """Resolve relative icon path(s) under ``assets/domain_icons`` to existing absolute strings."""
+    if not rel_icons:
+        return []
+    items = rel_icons if isinstance(rel_icons, (list, tuple)) else [rel_icons]
+    resolved = []
+    for rel in items:
+        if not rel:
+            continue
+        p = DOMAIN_ICONS_DIR / str(rel)
+        if p.is_file():
+            resolved.append(str(p))
+    return resolved
+
+
+def simulation_material_icons():
+    raw = load_catalog().get('simulation', {}).get('material_icons', {})
+    return {k: paths for k, v in raw.items() if (paths := _resolve_icon_paths(v))}
+
+
+def forgery_weapon_icons():
+    raw = load_catalog().get('forgery', {}).get('weapon_icons', {})
+    return {k: paths for k, v in raw.items() if (paths := _resolve_icon_paths(v))}
+
+
+def tacet_zone_icons():
+    raw = load_catalog().get('tacet', {}).get('zone_icons', {})
+    return {k: paths for k, v in raw.items() if (paths := _resolve_icon_paths(v))}
+
+
+def boss_challenge_icons():
+    out = {}
+    for entry in load_catalog().get('boss_challenge', {}).get('bosses', []):
+        paths = _resolve_icon_paths(entry.get('icons'))
+        if paths:
+            out[entry['name']] = paths
+    return out
+
+
+def boss_challenge_labels():
+    out = {}
+    for entry in load_catalog().get('boss_challenge', {}).get('bosses', []):
+        name = entry['name']
+        drop = entry.get('drop')
+        out[name] = f'{name} · {drop}' if drop else name
+    return out
+
+
+def weekly_boss_icons():
+    out = {}
+    for entry in load_catalog().get('weekly', {}).get('entries', []):
+        paths = _resolve_icon_paths(entry.get('icons'))
+        if paths:
+            out[entry['boss']] = paths
+    return out
+
+
+def weekly_boss_labels():
+    out = {}
+    for entry in load_catalog().get('weekly', {}).get('entries', []):
+        boss = entry['boss']
+        dungeon = entry.get('dungeon')
+        out[boss] = f'{boss} · {dungeon}' if dungeon else boss
+    return out
+
+
+def echo_4c_boss_icons():
+    out = {}
+    for name, paths in boss_challenge_icons().items():
+        out[f'{ECHO_4C_PREFIX_BOSS}{name}'] = paths
+    for name, paths in weekly_boss_icons().items():
+        out[f'{ECHO_4C_PREFIX_WEEKLY}{name}'] = paths
+    return out
+
+
+def echo_4c_boss_labels():
+    out = {}
+    for name, label in boss_challenge_labels().items():
+        out[f'{ECHO_4C_PREFIX_BOSS}{name}'] = f'{ECHO_4C_PREFIX_BOSS}{label}'
+    for name, label in weekly_boss_labels().items():
+        out[f'{ECHO_4C_PREFIX_WEEKLY}{name}'] = f'{ECHO_4C_PREFIX_WEEKLY}{label}'
+    return out
+
+
+def training_role_options_and_icons():
+    """Return (options, labels, icons) for TrainingGuide role selector using ``assets/char_heads``."""
+    from src.endgame.characters import ZH_NAMES
+    options = ['']
+    labels = {'': '沿用游戏当前目标'}
+    icons = {}
+    seen = set()
+    for cls_name, zh_name in ZH_NAMES.items():
+        if not zh_name or zh_name in seen:
+            continue
+        seen.add(zh_name)
+        options.append(zh_name)
+        labels[zh_name] = zh_name
+        head = CHAR_HEADS_DIR / f'{cls_name}.png'
+        if head.is_file():
+            icons[zh_name] = [str(head)]
+    return options, labels, icons
 
 
 def is_auto_latest(value):

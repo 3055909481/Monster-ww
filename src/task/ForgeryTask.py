@@ -35,7 +35,11 @@ class ForgeryTask(DomainTask):
             'options': region_options,
             'sub_configs': sub_configs,
         }
-        self.config_type['Weapon Type'] = {'type': 'drop_down', 'options': weapons}
+        self.config_type['Weapon Type'] = {
+            'type': 'drop_down',
+            'options': weapons,
+            'option_icons': catalog.forgery_weapon_icons(),
+        }
         self.config_description = {
             'Region Selection': '按编号 / 自动 / 指定地区；选「自动」将选择对应武器最新可直接挑战的副本。',
             'Which Forgery Challenge to Farm': 'The Forgery Challenge number in the F2 list.',
@@ -43,7 +47,8 @@ class ForgeryTask(DomainTask):
             AUTO_LATEST_DOMAIN_KEY: '即使未将地区设为「自动」，开启后也会自动选择对应武器类型最新可直接挑战的副本（跳过未开图区域），适配多账号开图差异。',
         }
         self.stamina_once = 40
-        self.structure = [5, 5, 5, 5]
+        from src.task.routine import RoutineCatalog as catalog
+        self.structure = [len(catalog.forgery_weapon_types())] * len(catalog.forgery_regions())
         self.total_number = sum(self.structure)
         self.material_mat = None
 

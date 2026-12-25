@@ -197,7 +197,7 @@ class TestAutoLatestAndBossFix(unittest.TestCase):
 
         def fake_sim_tp(sel, reg):
             tried.append((sel, reg))
-            if reg in ('瑾珑·梦州', '索拉里斯之极·拉海洛'):
+            if reg in ('新联邦', '瑾珑·梦州', '索拉里斯之极·拉海洛'):
                 raise DomainNotFoundException('前往')
 
         sim.teleport_into_domain = fake_sim_tp
@@ -206,7 +206,7 @@ class TestAutoLatestAndBossFix(unittest.TestCase):
         sim.log_info = lambda *a, **kw: None
         sim.log_warning = lambda *a, **kw: None
         sim.farm_simulation()
-        self.assertEqual([r for _, r in tried], ['瑾珑·梦州', '索拉里斯之极·拉海洛', '黎那汐塔'])
+        self.assertEqual([r for _, r in tried], ['新联邦', '瑾珑·梦州', '索拉里斯之极·拉海洛', '黎那汐塔'])
 
         forg = ForgeryTask.__new__(ForgeryTask)
         forg.total_number = 20
@@ -728,6 +728,36 @@ class TestAutoLatestAndBossFix(unittest.TestCase):
         with delegate_sleep_check(parent, child):
             parent.sleep_check()
         child.sleep_check.assert_not_called()
+
+    def test_named_tacet_zone_uses_ocr_lookup_instead_of_fixed_serial(self):
+        from src.task.TacetTask import TacetTask, _tacet_target_names
+        from src.task.routine import RoutineCatalog as catalog
+
+        self.assertEqual(_tacet_target_names('沉心域无音区'), ('沉心域无音区', '沉心域'))
+        self.assertEqual(_tacet_target_names('荒石高地无音区Ⅰ'), ('荒石高地无音区Ⅰ', '荒石高地Ⅰ'))
+
+        tacet = TacetTask.__new__(TacetTask)
+        tacet.stamina_once = 60
+        tacet.info_incr = Mock()
+        tacet.info_set = Mock()
+        tacet.sleep = Mock()
+        tacet.openF2Book = Mock()
+        tacet.open_boss_book = Mock()
+        tacet.get_stamina = Mock(return_value=(120, 0, 120))
+        tacet._can_afford_with_backup = Mock(return_value=True)
+        tacet._can_probe_attr = lambda name: name in ('ocr', 'scroll_relative')
+        tacet.click_latest_direct_challenge_in_book = Mock(return_value='沉心域无音区')
+        tacet.click_team_challenge = Mock(side_effect=RuntimeError('stop-after-select'))
+
+        with self.assertRaises(RuntimeError) as ctx:
+            tacet.farm_tacet(config={'Tacet Suppression Selection': '沉心域无音区'})
+        self.assertEqual(str(ctx.exception), 'stop-after-select')
+        tacet.click_latest_direct_challenge_in_book.assert_called_once_with(
+            'wuyin',
+            target_names=('沉心域无音区', '沉心域'),
+            region_names=catalog.tacet_region_groups(),
+        )
+        tacet.info_set.assert_any_call('Teleport to Tacet Suppression', '沉心域无音区')
 
 
 if __name__ == '__main__':

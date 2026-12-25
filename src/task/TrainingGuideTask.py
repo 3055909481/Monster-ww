@@ -96,11 +96,18 @@ class TrainingGuideTask(DomainTask):
         self.support_schedule_task = True
 
         # 目标角色：留空表示沿用游戏里当前已设置的培养目标
+        from src.task.routine import RoutineCatalog as catalog
+        role_options, role_labels, role_icons = catalog.training_role_options_and_icons()
         self.default_config[ROLE_KEY] = ''
         self.config_description[ROLE_KEY] = (
             '要补齐的目标角色中文名（如 西格莉卡）。留空则使用游戏里当前已设置的培养目标。'
         )
-        self.config_type[ROLE_KEY] = {'type': 'line_edit'}
+        self.config_type[ROLE_KEY] = {
+            'type': 'drop_down',
+            'options': role_options,
+            'option_labels': role_labels,
+            'option_icons': role_icons,
+        }
 
         self.default_config[BUDGET_KEY] = 240
         self.config_description[BUDGET_KEY] = (

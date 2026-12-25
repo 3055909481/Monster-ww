@@ -13,6 +13,17 @@ logger = Logger.get_logger(__name__)
 RECHALLENGE_TEXT = re.compile(r'^\s*(?:重新挑战|重新挑戰|再次挑战|再次挑戰|Rechallenge)\s*$', re.IGNORECASE)
 
 
+def _tacet_target_names(zone_name: str) -> tuple[str, ...]:
+    """Return OCR match candidates for a named Tacet Suppression zone."""
+    name = str(zone_name or '').strip()
+    if not name:
+        return ()
+    stripped = name.replace('无音区', '').strip()
+    if stripped and stripped != name:
+        return (name, stripped)
+    return (name,)
+
+
 class TacetTask(WWOneTimeTask, BaseCombatTask):
 
     _abort_walk_in_combat = True
@@ -33,13 +44,14 @@ class TacetTask(WWOneTimeTask, BaseCombatTask):
             'Which Tacet Suppression to Farm': 1,  # starts with 1
             AUTO_LATEST_DOMAIN_KEY: False,
         }
-        self.structure = [4, 5, 5, 7]
+        self.structure = list(catalog.load_catalog()['tacet']['structure'])
         self.total_number = sum(self.structure)
         self.target_enemy_time_out = 10
         default_config.update(self.default_config)
         self.config_type['Tacet Suppression Selection'] = {
             'type': 'drop_down',
             'options': selection_options,
+            'option_icons': catalog.tacet_zone_icons(),
             'sub_configs': {
                 catalog.BY_SERIAL_OPTION: ['Which Tacet Suppression to Farm'],
                 **{opt: [] for opt in (catalog.AUTO_LATEST_OPTION, *zones)},
@@ -144,7 +156,19 @@ class TacetTask(WWOneTimeTask, BaseCombatTask):
                         'wuyin', region_names=catalog.tacet_region_groups())
                     self.info_set('Teleport to Tacet Suppression', chosen)
                 elif selection != catalog.BY_SERIAL_OPTION and selection in catalog.tacet_zones():
-                    self.teleport_to_tacet(catalog.tacet_serial(selection) - 1)
+                    can_probe = getattr(self, '_can_probe_attr', None)
+                    if ('teleport_to_tacet' not in getattr(self, '__dict__', {})
+                            and callable(can_probe)
+                            and can_probe('ocr')
+                            and can_probe('scroll_relative')):
+                        chosen = self.click_latest_direct_challenge_in_book(
+                            'wuyin',
+                            target_names=_tacet_target_names(selection),
+                            region_names=catalog.tacet_region_groups(),
+                        )
+                        self.info_set('Teleport to Tacet Suppression', chosen)
+                    else:
+                        self.teleport_to_tacet(catalog.tacet_serial(selection) - 1)
                 else:
                     index = config.get('Which Tacet Suppression to Farm', 1) - 1
                     self.teleport_to_tacet(index)

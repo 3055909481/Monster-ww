@@ -22,18 +22,22 @@ class SimulationTask(DomainTask):
             'Material Selection': 'Shell Credit',
             AUTO_LATEST_DOMAIN_KEY: False,
         }
-        material_option_list = ['Resonator EXP', 'Weapon EXP', 'Shell Credit']
-        region_option_list = ['自动', '瑾珑·梦州', '索拉里斯之极·拉海洛', '黎那汐塔', '瑾珑·今州']
-        self.config_type['Material Selection'] = {'type': 'drop_down', 'options': material_option_list}
+        from src.task.routine import RoutineCatalog as catalog
+        material_option_list = catalog.simulation_options()
+        region_option_list = [catalog.AUTO_LATEST_OPTION, *catalog.simulation_regions()]
+        self.config_type['Material Selection'] = {
+            'type': 'drop_down',
+            'options': material_option_list,
+            'option_icons': catalog.simulation_material_icons(),
+        }
         self.config_type['Region Selection'] = {'type': 'drop_down', 'options': region_option_list}
         self.config_description = {
-            'Region Selection': '自动 / 瑾珑·梦州 / 索拉里斯之极·拉海洛 / 黎那汐塔 / 瑾珑·今州（自动将选择对应材料最新可直接挑战的副本）',
+            'Region Selection': ' / '.join(region_option_list) + '（自动将选择对应材料最新可直接挑战的副本）',
             'Material Selection': 'Resonator EXP / Weapon EXP / Shell Credit',
             AUTO_LATEST_DOMAIN_KEY: '即使未将地区设为「自动」，开启后也会自动选择对应材料最新可直接挑战的副本（跳过未开图区域），适配多账号开图差异。',
         }
         self.stamina_once = 40
-        # F2 simulation book: 4 regions x 3 materials, grouped by region.
-        self.structure = [3, 3, 3, 3]
+        self.structure = [len(material_option_list)] * len(catalog.simulation_regions())
         self.total_number = sum(self.structure)
 
     def run(self):
