@@ -553,23 +553,35 @@ class CustomFlowTask(WWOneTimeTask, BaseCombatTask):
     def _wait_for_cloud_ready(self, account_key=None, time_out=600):
         """Wait for cloud game page -> queue -> game world, extending timeout while queued."""
         from src.task.BaseWWTask import CloudAuthRequiredException, CloudTimeExhaustedException
+        if account_key:
+            self._flow_account_key = account_key
         self.sleep(3)
         self.logged_in = False
-        deadline = time.monotonic() + time_out
-        hard_deadline = time.monotonic() + max(time_out, 1800)
+        launch_at = time.monotonic()
+        auth_fail_count = 0
+        deadline = launch_at + time_out
+        hard_deadline = launch_at + max(time_out, 1800)
         while time.monotonic() < deadline:
             self.sleep_check()
             if hasattr(self, 'handle_cloud_disconnect'):
                 try:
                     self.handle_cloud_disconnect()
-                except (CloudTimeExhaustedException, CloudAuthRequiredException):
+                except (CloudTimeExhaustedException, CloudAuthRequiredException, AccountBannedException):
                     raise
                 except Exception:
                     pass
             try:
                 status = self.check_cloud_status() if hasattr(self, 'check_cloud_status') else None
-            except (CloudTimeExhaustedException, CloudAuthRequiredException):
+            except (CloudTimeExhaustedException, AccountBannedException):
                 raise
+            except CloudAuthRequiredException:
+                auth_fail_count += 1
+                if auth_fail_count < 3 and (time.monotonic() - launch_at) < 15:
+                    self.log_info(f'云鸣潮网页登录态暂未就绪，等待重试 ({auth_fail_count}/3)...')
+                    self.sleep(2)
+                    continue
+                raise
+            auth_fail_count = 0
             if status == 'popup':
                 self.sleep(1)
                 continue
@@ -973,6 +985,10 @@ class CustomFlowTask(WWOneTimeTask, BaseCombatTask):
                         skip_until_next_boundary = True
                         skip_reason = str(error)
                         skip_boundaries = account_boundaries
+                    elif step_id == 'start_game':
+                        skip_until_next_boundary = True
+                        skip_reason = str(error)
+                        skip_boundaries = ('start_game', 'exit_game', 'exit_app', 'ak_stop')
                     continue
                 except Exception as error:
                     entry['status'] = 'failed'

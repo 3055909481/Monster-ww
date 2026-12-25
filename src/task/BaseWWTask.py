@@ -121,7 +121,10 @@ _BAN_DURATION_EN_RE = re.compile(
     r'remaining\s*time[:：]?\s*(?:(\d+)\s*d(?:ays?)?)?\s*(?:(\d+)\s*h(?:ours?|rs?)?)?\s*(?:(\d+)\s*m(?:in(?:utes?)?)?)?\s*(?:(\d+)\s*s(?:ec(?:onds?)?)?)?',
     re.IGNORECASE,
 )
-_BAN_EXIT_TEXT_RE = re.compile(r'^(?:退出游戏|退出遊戲|Exit\s*Game)$', re.IGNORECASE)
+_BAN_EXIT_TEXT_RE = re.compile(
+    r'^(?:确认登出|確認登出|退出游戏|退出遊戲|Exit\s*Game|Confirm\s*Logout)$',
+    re.IGNORECASE,
+)
 _DISCONNECT_RETURN_LOGIN_RE = re.compile(
     r'与服务器断开连接|與伺服器斷開連接|点击确认返回登录界面|點擊確認返回登錄界面|disconnected\s*from\s*(?:the\s*)?server|return\s*to\s*(?:the\s*)?login\s*screen',
     re.IGNORECASE,
@@ -136,7 +139,11 @@ def parse_ban_popup_text(text, now=None):
         return None
     compact = re.sub(r'\s+', '', raw)
     if not _BAN_POPUP_TEXT_RE.search(compact):
-        if not ('封禁' in compact and ('剩余时间' in compact or '剩餘時間' in compact or '退出游戏' in compact or '退出遊戲' in compact)):
+        if not ('封禁' in compact and (
+            '剩余时间' in compact or '剩餘時間' in compact
+            or '退出游戏' in compact or '退出遊戲' in compact
+            or '确认登出' in compact or '確認登出' in compact
+        )):
             return None
     days = hours = minutes = seconds = 0
     remaining_text = ''
@@ -1971,6 +1978,8 @@ class BaseWWTask(BaseTask):
             texts = self.ocr(log=self.debug)
         if not texts:
             return None
+        if hasattr(self, 'handle_account_banned'):
+            self.handle_account_banned(texts)
         # 先处理「排队模式偏好」弹窗（正文含「当前排队」，必须早于 CLOUD_QUEUE_RE 判定）
         if self.find_boxes(texts, match=CLOUD_QUEUE_PREF_TITLE_RE):
             target = (
@@ -1998,7 +2007,8 @@ class BaseWWTask(BaseTask):
             msg = self.tr('Cloud game playtime exhausted; please recharge or wait for daily reset.')
             self.log_error(msg, notify=True)
             raise CloudTimeExhaustedException(msg)
-        if self.find_boxes(texts, match=CLOUD_WEB_AUTH_RE):
+        if (self.find_boxes(texts, match=CLOUD_WEB_AUTH_RE)
+                and not self.find_boxes(texts, match=re.compile(r'进入游戏|开始游戏'))):
             msg = self.tr('Cloud game web session expired; please sign in manually in the browser profile.')
             self.log_warning(msg, notify=True)
             raise CloudAuthRequiredException(msg)
@@ -2666,17 +2676,21 @@ class BaseWWTask(BaseTask):
         unban_at = ban_info.get('unban_at') or ''
         msg = f'账号已被封禁（剩余 {rem}' + (f'，预计解封 {unban_at[:16].replace("T", " ")}' if unban_at else '') + '）'
         self.log_warning(msg)
-        # 优先点击弹窗右上 X 返回登录界面，若弹窗仍在则点击「退出游戏」。
+        # 优先点击弹窗内明确的「确认登出 / 退出游戏」按钮；若未找到再尝试关闭右上 X 并复查。
         try:
-            self.click_relative(0.758, 0.355, after_sleep=1.5)
-            after_texts = self.ocr(log=self.debug)
-            after_joined = ' '.join(str(getattr(box, 'name', '') or '') for box in (after_texts or []))
-            if parse_ban_popup_text(after_joined):
-                exit_btns = self.find_boxes(after_texts, match=_BAN_EXIT_TEXT_RE)
-                if exit_btns:
-                    self.click(exit_btns[0], after_sleep=2.0)
-                else:
-                    self.click_relative(0.655, 0.642, after_sleep=2.0)
+            exit_btns = self.find_boxes(texts, match=_BAN_EXIT_TEXT_RE)
+            if exit_btns:
+                self.click(exit_btns[0], after_sleep=1.5)
+            else:
+                self.click_relative(0.758, 0.355, after_sleep=1.5)
+                after_texts = self.ocr(log=self.debug)
+                after_joined = ' '.join(str(getattr(box, 'name', '') or '') for box in (after_texts or []))
+                if parse_ban_popup_text(after_joined):
+                    exit_btns = self.find_boxes(after_texts, match=_BAN_EXIT_TEXT_RE)
+                    if exit_btns:
+                        self.click(exit_btns[0], after_sleep=2.0)
+                    else:
+                        self.click_relative(0.655, 0.642, after_sleep=2.0)
         except Exception:
             pass
         raise AccountBannedException(

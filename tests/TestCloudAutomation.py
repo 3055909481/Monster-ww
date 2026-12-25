@@ -293,6 +293,57 @@ class TestCloudStatusDetection(unittest.TestCase):
         self.assertEqual(task.click.call_args[0][0].name, '立即领取')
         self.assertTrue(task.login_screen_visible)
 
+    def test_ban_popup_324_parsed_and_clicks_confirm_logout(self):
+        from src.task.BaseWWTask import AccountBannedException, parse_ban_popup_text
+
+        raw_text = '【网络错误】【错误码：324】该账号由于第三方软件，已被封禁，剩余时间\n2小时33分钟，如有疑问请联系客服处理。'
+        info = parse_ban_popup_text(raw_text)
+        self.assertIsNotNone(info)
+        self.assertEqual(info['remaining_text'], '2小时33分钟')
+
+        task = self._make_task(is_browser=True)
+        task._flow_account_key = '1327523'
+        task._target_account_key = lambda: '1327523'
+        task.record_account_ban = Mock()
+        task.screenshot = Mock()
+        task.click = Mock()
+        task.click_relative = Mock()
+        boxes = [
+            SimpleNamespace(name=raw_text),
+            SimpleNamespace(name='确认登出'),
+        ]
+        with self.assertRaises(AccountBannedException):
+            task.check_cloud_status(boxes)
+        task.record_account_ban.assert_called_once()
+        task.click.assert_called_once()
+        self.assertEqual(task.click.call_args[0][0].name, '确认登出')
+        task.click_relative.assert_not_called()
+
+    def test_wait_for_cloud_ready_retries_transient_web_auth_before_failing(self):
+        from src.task.BaseWWTask import CloudAuthRequiredException
+
+        flow = CustomFlowTask.__new__(CustomFlowTask)
+        flow.tr = lambda msg, **kw: msg
+        flow.log_info = Mock()
+        flow.sleep = Mock()
+        flow.sleep_check = Mock()
+        flow.set_flow_detail = Mock()
+        flow.info_set = Mock()
+        flow.wait_login = Mock(return_value=True)
+        with patch.object(og, 'my_app', SimpleNamespace(logged_in=False)):
+            flow.check_cloud_status = Mock(side_effect=[
+                CloudAuthRequiredException('transient 1'),
+                CloudAuthRequiredException('transient 2'),
+                None,
+            ])
+            self.assertTrue(flow._wait_for_cloud_ready(account_key='1327523'))
+            self.assertEqual(flow.check_cloud_status.call_count, 3)
+
+            flow.check_cloud_status = Mock(side_effect=CloudAuthRequiredException('persistent'))
+            with self.assertRaises(CloudAuthRequiredException):
+                flow._wait_for_cloud_ready(account_key='1327523')
+            self.assertEqual(flow.check_cloud_status.call_count, 3)
+
 
 class TestCustomFlowCloudMode(unittest.TestCase):
     def _make_flow(self):
