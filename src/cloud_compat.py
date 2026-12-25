@@ -76,23 +76,93 @@ def cloud_profile_dir_for_account(account_key, config_folder=None, create=True):
     return target
 
 
-def save_cloud_session_meta(account_key, config_folder=None, *, cookie_count=0,
-                            browser='', domains=()):
-    """Persist metadata marking an account's cloud browser profile as logged in."""
-    profile_dir = cloud_profile_dir_for_account(account_key, config_folder=config_folder, create=True)
-    meta_path = os.path.join(profile_dir, CLOUD_SESSION_META)
-    payload = {
-        'logged_in': True,
-        'updated_at': datetime.now().isoformat(timespec='seconds'),
-        'cookie_count': max(0, int(cookie_count or 0)),
-        'browser': str(browser or ''),
-        'domains': list(dict.fromkeys(str(d) for d in (domains or ()) if d)),
-    }
+def _load_cloud_session_meta(meta_path):
+    if not os.path.isfile(meta_path):
+        return {}
+    try:
+        with open(meta_path, 'r', encoding='utf-8') as stream:
+            data = json.load(stream)
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError, TypeError):
+        return {}
+
+
+def _write_cloud_session_meta(meta_path, payload):
     tmp = meta_path + '.tmp'
     with open(tmp, 'w', encoding='utf-8') as stream:
         json.dump(payload, stream, ensure_ascii=False, indent=2)
     os.replace(tmp, meta_path)
     return meta_path
+
+
+def save_cloud_session_meta(account_key, config_folder=None, *, cookie_count=0,
+                            browser='', domains=()):
+    """Persist metadata marking an account's cloud browser profile as logged in."""
+    profile_dir = cloud_profile_dir_for_account(account_key, config_folder=config_folder, create=True)
+    meta_path = os.path.join(profile_dir, CLOUD_SESSION_META)
+    now = datetime.now().isoformat(timespec='seconds')
+    payload = {
+        'logged_in': True,
+        'state': 'valid',
+        'updated_at': now,
+        'last_checked_at': now,
+        'expired_at': '',
+        'expired_reason': '',
+        'cookie_count': max(0, int(cookie_count or 0)),
+        'browser': str(browser or ''),
+        'domains': list(dict.fromkeys(str(d) for d in (domains or ()) if d)),
+    }
+    return _write_cloud_session_meta(meta_path, payload)
+
+
+def mark_cloud_session_expired(account_key, config_folder=None, reason=''):
+    """Mark an account's cloud browser session as expired without deleting its profile."""
+    key = str(account_key or '').strip()
+    if not key:
+        return ''
+    profile_dir = cloud_profile_dir_for_account(key, config_folder=config_folder, create=True)
+    meta_path = os.path.join(profile_dir, CLOUD_SESSION_META)
+    existing = _load_cloud_session_meta(meta_path)
+    now = datetime.now().isoformat(timespec='seconds')
+    payload = {
+        'logged_in': False,
+        'state': 'expired',
+        'updated_at': str(existing.get('updated_at') or ''),
+        'last_checked_at': now,
+        'expired_at': now,
+        'expired_reason': str(reason or ''),
+        'cookie_count': max(0, int(existing.get('cookie_count') or 0)),
+        'browser': str(existing.get('browser') or ''),
+        'domains': list(dict.fromkeys(str(d) for d in (existing.get('domains') or ()) if d)),
+    }
+    return _write_cloud_session_meta(meta_path, payload)
+
+
+def mark_cloud_session_valid(account_key, config_folder=None, *, cookie_count=None,
+                             browser=None, domains=None):
+    """Mark an account's cloud browser session as valid and refresh its check timestamp."""
+    key = str(account_key or '').strip()
+    if not key:
+        return ''
+    profile_dir = cloud_profile_dir_for_account(key, config_folder=config_folder, create=True)
+    meta_path = os.path.join(profile_dir, CLOUD_SESSION_META)
+    existing = _load_cloud_session_meta(meta_path)
+    now = datetime.now().isoformat(timespec='seconds')
+    eff_count = existing.get('cookie_count') if cookie_count is None else cookie_count
+    eff_browser = existing.get('browser') if browser is None else browser
+    eff_domains = existing.get('domains') if domains is None else domains
+    payload = {
+        'logged_in': True,
+        'state': 'valid',
+        'updated_at': str(existing.get('updated_at') or now),
+        'last_checked_at': now,
+        'expired_at': '',
+        'expired_reason': '',
+        'cookie_count': max(0, int(eff_count or 0)),
+        'browser': str(eff_browser or ''),
+        'domains': list(dict.fromkeys(str(d) for d in (eff_domains or ()) if d)),
+    }
+    return _write_cloud_session_meta(meta_path, payload)
 
 
 def cloud_session_status(account_key, config_folder=None):
@@ -101,28 +171,36 @@ def cloud_session_status(account_key, config_folder=None):
     if not key:
         return {
             'has_session': False,
+            'state': 'none',
+            'expired': False,
             'profile_dir': '',
             'updated_at': '',
+            'last_checked_at': '',
+            'expired_at': '',
+            'expired_reason': '',
             'cookie_count': 0,
             'browser': '',
         }
     profile_dir = cloud_profile_dir_for_account(key, config_folder=config_folder, create=False)
     meta_path = os.path.join(profile_dir, CLOUD_SESSION_META)
     updated_at = ''
+    last_checked_at = ''
+    expired_at = ''
+    expired_reason = ''
     cookie_count = 0
     browser = ''
     meta_logged_in = False
-    if os.path.isfile(meta_path):
-        try:
-            with open(meta_path, 'r', encoding='utf-8') as stream:
-                data = json.load(stream)
-            if isinstance(data, dict):
-                meta_logged_in = bool(data.get('logged_in'))
-                updated_at = str(data.get('updated_at') or '')
-                cookie_count = max(0, int(data.get('cookie_count') or 0))
-                browser = str(data.get('browser') or '')
-        except (OSError, ValueError, TypeError):
-            pass
+    meta_state = ''
+    data = _load_cloud_session_meta(meta_path)
+    if data:
+        meta_logged_in = bool(data.get('logged_in'))
+        meta_state = str(data.get('state') or '').strip().lower()
+        updated_at = str(data.get('updated_at') or '')
+        last_checked_at = str(data.get('last_checked_at') or '')
+        expired_at = str(data.get('expired_at') or '')
+        expired_reason = str(data.get('expired_reason') or '')
+        cookie_count = max(0, int(data.get('cookie_count') or 0))
+        browser = str(data.get('browser') or '')
 
     cookie_files = (
         os.path.join(profile_dir, 'Default', 'Network', 'Cookies'),
@@ -141,10 +219,22 @@ def cloud_session_status(account_key, config_folder=None):
         except OSError:
             continue
 
+    if meta_state == 'expired':
+        state = 'expired'
+    elif meta_logged_in or has_cookie_db:
+        state = 'valid'
+    else:
+        state = 'none'
+
     return {
-        'has_session': meta_logged_in or has_cookie_db,
+        'has_session': state in ('valid', 'expired'),
+        'state': state,
+        'expired': state == 'expired',
         'profile_dir': profile_dir,
         'updated_at': updated_at,
+        'last_checked_at': last_checked_at,
+        'expired_at': expired_at,
+        'expired_reason': expired_reason,
         'cookie_count': cookie_count,
         'browser': browser,
     }
@@ -377,6 +467,197 @@ def close_cloud_login_browser(proc, profile_dir=None):
             proc.kill()
         except Exception:
             pass
+
+
+_CLOUD_EXPIRED_PAGE_RE = re.compile(
+    r'获取验证码|短信验证码|请输入手机号|请输入验证码|密码登录|扫码登录|请先登录',
+    re.IGNORECASE,
+)
+
+
+def _is_cloud_profile_busy(profile_dir):
+    dm = getattr(og, 'device_manager', None)
+    if dm is None:
+        return False
+    cm = getattr(dm, 'capture_method', None)
+    if cm is None:
+        return False
+    bcfg = getattr(dm, 'browser_config', None)
+    if not isinstance(bcfg, dict):
+        return False
+    active = str(bcfg.get('user_data_dir') or '').strip()
+    if not active or not profile_dir:
+        return False
+    try:
+        return os.path.abspath(active).lower() == os.path.abspath(profile_dir).lower()
+    except OSError:
+        return active == profile_dir
+
+
+def verify_and_renew_cloud_session(account_key, config_folder=None, timeout=20):
+    """Launch a headless browser for the account profile to verify and refresh cloud cookies."""
+    st = cloud_session_status(account_key, config_folder=config_folder)
+    profile_dir = st.get('profile_dir') or ''
+    if st.get('state') == 'none' and (not profile_dir or not os.path.isdir(profile_dir)):
+        return {
+            'ok': False,
+            'state': 'none',
+            'cookie_count': 0,
+            'message': '尚未保存云鸣潮登录态，请先登录',
+        }
+    if _is_cloud_profile_busy(profile_dir):
+        return {
+            'ok': False,
+            'state': 'busy',
+            'cookie_count': int(st.get('cookie_count') or 0),
+            'message': '云鸣潮浏览器正在运行中，请稍后再检测',
+        }
+    exe, channel = find_cloud_browser_executable()
+    if not exe:
+        return {
+            'ok': False,
+            'state': 'error',
+            'cookie_count': 0,
+            'message': '未检测到可用的 Edge/Chrome 浏览器',
+        }
+
+    port_file = os.path.join(profile_dir, 'DevToolsActivePort')
+    try:
+        os.remove(port_file)
+    except FileNotFoundError:
+        pass
+    try:
+        from Mon.device.browser_cdp import build_args
+        switches = build_args([], headless=True)
+    except ImportError:
+        switches = [
+            '--headless',
+            '--no-first-run',
+            '--no-default-browser-check',
+            '--edge-skip-compat-layer-relaunch',
+            '--password-store=basic',
+            '--use-mock-keychain',
+            '--disable-features=ThirdPartyStoragePartitioning,DestroyProfileOnBrowserClose',
+        ]
+    args = [
+        exe,
+        *switches,
+        '--remote-debugging-port=0',
+        f'--user-data-dir={profile_dir}',
+        CLOUD_GAME_URL,
+    ]
+    proc = None
+    try:
+        import urllib.request
+        from websockets.sync.client import connect as ws_connect
+
+        proc = subprocess.Popen(args, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        deadline = monotonic() + max(5, float(timeout or 20))
+        page_ws = ''
+        while monotonic() < deadline:
+            if proc.poll() is not None:
+                return {
+                    'ok': False,
+                    'state': 'error',
+                    'cookie_count': 0,
+                    'message': '检测浏览器提前退出，请确认该账号未在其他窗口打开',
+                }
+            if os.path.isfile(port_file):
+                try:
+                    with open(port_file, 'r', encoding='utf-8') as stream:
+                        lines = [line.strip() for line in stream.read().splitlines() if line.strip()]
+                    if lines:
+                        port = int(lines[0])
+                        with urllib.request.urlopen(f'http://127.0.0.1:{port}/json/list', timeout=2) as resp:
+                            targets = json.loads(resp.read().decode('utf-8', errors='replace'))
+                        page_ws = next(
+                            (t.get('webSocketDebuggerUrl') for t in (targets or [])
+                             if isinstance(t, dict) and t.get('type') == 'page' and t.get('webSocketDebuggerUrl')),
+                            '',
+                        )
+                        if page_ws:
+                            break
+                except Exception:
+                    pass
+            time.sleep(0.5)
+        if not page_ws:
+            return {
+                'ok': False,
+                'state': 'error',
+                'cookie_count': 0,
+                'message': '连接检测浏览器超时，请稍后重试',
+            }
+
+        page_text = ''
+        cookies = []
+        with ws_connect(page_ws, open_timeout=3, close_timeout=1) as ws:
+            # Give the cloud SPA a few seconds to hydrate and refresh sliding cookies/tokens.
+            eval_deadline = monotonic() + 6.0
+            msg_id = 0
+            while monotonic() < eval_deadline:
+                msg_id += 1
+                ws.send(json.dumps({
+                    'id': msg_id,
+                    'method': 'Runtime.evaluate',
+                    'params': {'expression': 'document.body ? document.body.innerText : ""', 'returnByValue': True},
+                }))
+                eval_resp = None
+                while monotonic() < eval_deadline:
+                    data = json.loads(ws.recv(timeout=2.0))
+                    if isinstance(data, dict) and data.get('id') == msg_id:
+                        eval_resp = data
+                        break
+                if eval_resp:
+                    page_text = str(((eval_resp.get('result') or {}).get('result') or {}).get('value') or '')
+                if page_text and _CLOUD_EXPIRED_PAGE_RE.search(page_text):
+                    break
+                time.sleep(1.5)
+
+            msg_id += 1
+            ws.send(json.dumps({'id': msg_id, 'method': 'Network.getAllCookies'}))
+            cookie_deadline = monotonic() + 3.0
+            while monotonic() < cookie_deadline:
+                data = json.loads(ws.recv(timeout=2.0))
+                if isinstance(data, dict) and data.get('id') == msg_id:
+                    cookies = (data.get('result') or {}).get('cookies') or []
+                    break
+
+        matched = [
+            c for c in cookies
+            if isinstance(c, dict)
+            and ('kurogames.com' in str(c.get('domain') or '').lower()
+                 or 'kurogame.com' in str(c.get('domain') or '').lower())
+        ]
+        domains = sorted({str(c.get('domain') or '').lstrip('.') for c in matched if c.get('domain')})
+        count = len(matched)
+        if page_text and _CLOUD_EXPIRED_PAGE_RE.search(page_text):
+            mark_cloud_session_expired(account_key, config_folder=config_folder, reason='网页登录态已过期')
+            return {
+                'ok': False,
+                'state': 'expired',
+                'cookie_count': count,
+                'message': '云鸣潮登录态已过期，请点击「云鸣潮登录并保存」重新登录',
+            }
+        mark_cloud_session_valid(
+            account_key, config_folder=config_folder,
+            cookie_count=count, browser=channel, domains=domains,
+        )
+        return {
+            'ok': True,
+            'state': 'valid',
+            'cookie_count': count,
+            'message': f'云鸣潮 Cookie 有效并已刷新保活（{count} 条）',
+        }
+    except Exception as err:
+        return {
+            'ok': False,
+            'state': 'error',
+            'cookie_count': 0,
+            'message': f'检测失败：{err}',
+        }
+    finally:
+        if proc is not None:
+            close_cloud_login_browser(proc, profile_dir=profile_dir)
 
 
 def close_cloud_browser(device_manager):

@@ -600,7 +600,11 @@ class DailyReportTab(CustomTab):
             name_line.addWidget(
                 _pill(self.tr('库街区'), '#79D3DF', dark),
                 0, Qt.AlignmentFlag.AlignVCenter)
-        if card_data.get('has_cloud_session'):
+        if card_data.get('cloud_session_expired'):
+            name_line.addWidget(
+                _pill(self.tr('云鸣潮：已过期'), '#EF4444', dark),
+                0, Qt.AlignmentFlag.AlignVCenter)
+        elif card_data.get('has_cloud_session'):
             name_line.addWidget(
                 _pill(self.tr('云鸣潮'), '#A78BFA', dark),
                 0, Qt.AlignmentFlag.AlignVCenter)
@@ -732,6 +736,11 @@ class DailyReportTab(CustomTab):
                 self.tr('库街区签到：✓ 已签到') if card_data.get('kuro_checkin_done') else self.tr('库街区签到：○ 未签到'),
                 STATUS_COLORS_DARK['success'] if card_data.get('kuro_checkin_done') else STATUS_COLORS_DARK['partial'],
             ))
+        if card_data.get('has_cloud_session'):
+            if card_data.get('cloud_session_expired'):
+                status_tags.append((self.tr('云鸣潮 Cookie：✕ 已过期'), '#EF4444'))
+            else:
+                status_tags.append((self.tr('云鸣潮 Cookie：✓ 有效'), STATUS_COLORS_DARK['success']))
         outer.addWidget(_tag_grid(card, status_tags, dark, columns=3, limit=6))
 
         # --- 4. Today's dungeon & task farming records -------------------------
@@ -1035,33 +1044,72 @@ class DailyReportTab(CustomTab):
         dlg.body.addWidget(acquire_row)
 
         # --- Cloud Wuthering Waves login & persistent Cookie/Profile ---
-        from src.cloud_compat import clear_cloud_session, cloud_session_status
+        from src.cloud_compat import (
+            clear_cloud_session, cloud_session_status, verify_and_renew_cloud_session,
+        )
         folder = self.executor.config_folder if self.executor is not None else 'configs'
         cloud_changed = {'value': False}
         dlg.body.addWidget(Label(self.tr('云鸣潮登录态（仅国服，按账号独立保存 Cookie）'), 'strong', dlg.panel))
         cloud_status_label = Label('', 'caption', dlg.panel, word_wrap=True)
         dlg.body.addWidget(cloud_status_label)
 
+        class _CloudCheckBridge(QObject):
+            done = Signal(dict)
+
+        cloud_bridge = _CloudCheckBridge(dlg)
+
         cloud_row = QWidget(dlg.panel)
         cloud_layout = QHBoxLayout(cloud_row)
         cloud_layout.setContentsMargins(0, 0, 0, 0)
         cloud_layout.setSpacing(8)
         cloud_login_btn = Button(self.tr('云鸣潮登录并保存'), icon='bolt', parent=cloud_row)
+        cloud_check_btn = Button(self.tr('检测并续期 Cookie'), icon='refresh', parent=cloud_row)
         cloud_clear_btn = Button(self.tr('清除云鸣潮登录态'), parent=cloud_row)
 
         def _refresh_cloud_status():
             st = cloud_session_status(key, config_folder=folder)
             if st.get('has_session'):
-                parts = [self.tr('已保存云鸣潮登录态')]
+                if st.get('expired'):
+                    parts = [self.tr('云鸣潮登录态已过期（需重新登录）')]
+                    if st.get('expired_reason'):
+                        parts.append(str(st['expired_reason']))
+                else:
+                    parts = [self.tr('云鸣潮登录态有效')]
                 if st.get('cookie_count'):
                     parts.append(f"Cookie {st['cookie_count']} 条")
                 if st.get('updated_at'):
-                    parts.append(str(st['updated_at']).replace('T', ' '))
+                    parts.append(f"保存：{str(st['updated_at']).replace('T', ' ')}")
+                if st.get('last_checked_at'):
+                    parts.append(f"检测：{str(st['last_checked_at']).replace('T', ' ')}")
                 cloud_status_label.setText(' · '.join(parts))
+                cloud_check_btn.setEnabled(True)
                 cloud_clear_btn.setEnabled(True)
             else:
                 cloud_status_label.setText(self.tr('未登录云鸣潮（点击下方按钮登录后自动持久化保存 Cookie，任务流/定时任务可直接复用）'))
+                cloud_check_btn.setEnabled(False)
                 cloud_clear_btn.setEnabled(False)
+
+        def _on_cloud_check_done(res):
+            cloud_check_btn.setEnabled(bool(cloud_session_status(key, config_folder=folder).get('has_session')))
+            cloud_check_btn.setText(self.tr('检测并续期 Cookie'))
+            if isinstance(res, dict) and res.get('state') in ('valid', 'expired'):
+                cloud_changed['value'] = True
+            _refresh_cloud_status()
+            msg = str((res or {}).get('message') or '')
+            if msg:
+                show_toast(dlg, msg, tone='success' if (res or {}).get('ok') else 'warning')
+
+        cloud_bridge.done.connect(_on_cloud_check_done)
+
+        def _check_cloud():
+            cloud_check_btn.setEnabled(False)
+            cloud_check_btn.setText(self.tr('检测中…'))
+
+            def _worker():
+                res = verify_and_renew_cloud_session(key, config_folder=folder)
+                cloud_bridge.done.emit(res if isinstance(res, dict) else {'ok': False, 'message': '检测异常'})
+
+            threading.Thread(target=_worker, daemon=True).start()
 
         def _open_cloud_login():
             from src.gui.KuroTokenDialog import CloudLoginDialog
@@ -1081,8 +1129,10 @@ class DailyReportTab(CustomTab):
                 show_toast(dlg, self.tr('已清除该账号的云鸣潮登录态'), tone='success')
 
         cloud_login_btn.clicked.connect(lambda *_: _open_cloud_login())
+        cloud_check_btn.clicked.connect(lambda *_: _check_cloud())
         cloud_clear_btn.clicked.connect(lambda *_: _clear_cloud())
         cloud_layout.addWidget(cloud_login_btn)
+        cloud_layout.addWidget(cloud_check_btn)
         cloud_layout.addWidget(cloud_clear_btn)
         cloud_layout.addStretch(1)
         dlg.body.addWidget(cloud_row)

@@ -604,6 +604,15 @@ class CustomFlowTask(WWOneTimeTask, BaseCombatTask):
                     self.log_info(f'云鸣潮网页登录态暂未就绪，等待重试 ({auth_fail_count}/3)...')
                     self.sleep(2)
                     continue
+                if account_key:
+                    try:
+                        from src.cloud_compat import mark_cloud_session_expired
+                        cfg_folder = getattr(getattr(self, 'executor', None), 'config_folder', None)
+                        mark_cloud_session_expired(
+                            account_key, config_folder=cfg_folder, reason='运行时检测到网页登录态失效'
+                        )
+                    except Exception:
+                        pass
                 raise
             auth_fail_count = 0
             if status == 'popup':
@@ -620,6 +629,12 @@ class CustomFlowTask(WWOneTimeTask, BaseCombatTask):
                     from src.schedule_runtime import set_current_account
                     set_current_account(account_key)
                     self.info_set('当前账号', display_account(account_key))
+                    try:
+                        from src.cloud_compat import mark_cloud_session_valid
+                        cfg_folder = getattr(getattr(self, 'executor', None), 'config_folder', None)
+                        mark_cloud_session_valid(account_key, config_folder=cfg_folder)
+                    except Exception:
+                        pass
                 return True
             now = time.monotonic()
             if now - last_diag_at >= 15:
