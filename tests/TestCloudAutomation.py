@@ -182,6 +182,48 @@ class TestCloudProfiles(unittest.TestCase):
             self.assertIn('云鸣潮', cloud_texts)
             self.assertNotIn('云鸣潮', plain_texts)
 
+    def test_account_dashboard_shows_kuro_checkin_status(self):
+        import json
+        from PySide6.QtWidgets import QApplication, QLabel
+        from src.endgame.kurobbs import beijing_today
+        from src.gui.DailyReportTab import DailyReportTab
+        from src.task.account.AccountProfileStore import AccountProfileStore, build_account_cards_data
+        from src.task.account.MultiAccountConfigStore import MultiAccountConfigStore
+
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg_dir = os.path.join(tmp, 'configs')
+            os.makedirs(os.path.join(cfg_dir, 'endgame'))
+            MultiAccountConfigStore(cfg_dir).save([
+                {'account_key': '1317250', 'server': '国服', 'task': None, 'config': {}, 'enabled': True},
+                {'account_key': '1327523', 'server': '国服', 'task': None, 'config': {}, 'enabled': True},
+            ])
+            prof = AccountProfileStore(cfg_dir)
+            prof.update_identity('1317250', kuro_token='tok-a')
+            prof.update_identity('1327523', kuro_token='tok-b')
+            today, _ = beijing_today()
+            with open(os.path.join(cfg_dir, 'endgame', 'kurobbs_checkin.json'), 'w', encoding='utf-8') as f:
+                json.dump({'1317250': {'last_date': today, 'summary': '游戏签到成功'}}, f)
+
+            data = build_account_cards_data(cfg_dir)
+            by_key = {c['account_key']: c for c in data['cards']}
+            self.assertTrue(by_key['1317250']['kuro_checkin_done'])
+            self.assertFalse(by_key['1327523']['kuro_checkin_done'])
+
+            app = QApplication.instance() or QApplication([])
+            self.assertIsNotNone(app)
+            tab = DailyReportTab.__new__(DailyReportTab)
+            tab._selected_account = None
+            tab._detail_mode = 'detail'
+            tab._syncing = set()
+            tab.cards_host = None
+            tab.tr = lambda s: s
+            card_done = tab._build_account_card(by_key['1317250'], True)
+            card_todo = tab._build_account_card(by_key['1327523'], True)
+            texts_done = [lbl.text() for lbl in card_done.findChildren(QLabel)]
+            texts_todo = [lbl.text() for lbl in card_todo.findChildren(QLabel)]
+            self.assertIn('库街区签到：✓ 已签到', texts_done)
+            self.assertIn('库街区签到：○ 未签到', texts_todo)
+
 
 class TestCloudStatusDetection(unittest.TestCase):
     def _make_task(self, is_browser=True):
@@ -373,3 +415,44 @@ class TestCustomFlowCloudMode(unittest.TestCase):
                 flow._start_client('国际服', device='云鸣潮')
         self.assertEqual(dm.config['preferred'], 'pc')
         dm.do_start.assert_not_called()
+
+    def test_start_client_preselects_upcoming_cloud_account_profile(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg_dir = os.path.join(tmp, 'configs')
+            os.makedirs(cfg_dir)
+            flow = CustomFlowTask.__new__(CustomFlowTask)
+            flow.tr = lambda msg, **kw: msg
+            flow.log_info = Mock()
+            flow.log_warning = Mock()
+            flow.set_flow_detail = Mock()
+            flow.info_set = Mock()
+            flow.sleep = Mock()
+            flow._wait_for_cloud_ready = Mock(return_value=True)
+            flow._flow_device_override = None
+            flow._executor = SimpleNamespace(config_folder=cfg_dir)
+            flow._remaining_steps = [
+                {'id': 'login', 'enabled': True, 'params': {'账号来源': '从已配置账号选择', '选择账号': '1510531'}},
+            ]
+            seen_profile = {}
+
+            def fake_do_start():
+                seen_profile['dir'] = dm.browser_config.get('user_data_dir')
+
+            dm = SimpleNamespace(
+                config={'preferred': 'pc'},
+                browser_config={},
+                device_dict={
+                    'pc': {'imei': 'pc', 'device': 'windows'},
+                    'browser': {'imei': 'browser', 'device': 'browser'},
+                },
+                capture_method=None,
+                get_preferred_device=lambda: {'device': 'windows'},
+                do_start=Mock(side_effect=fake_do_start),
+                stop_hwnd=Mock(),
+            )
+            with patch.object(og, 'device_manager', dm):
+                flow._start_client('国服', device='云鸣潮')
+
+            self.assertIn('1510531', seen_profile.get('dir', ''))
+            self.assertIn('cloud_profiles', seen_profile.get('dir', ''))
+            flow._wait_for_cloud_ready.assert_called_once_with(account_key='1510531')

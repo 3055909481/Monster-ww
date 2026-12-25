@@ -728,6 +728,11 @@ class DailyReportTab(CustomTab):
             self.tr('周度游园：✓ 已获取') if card_data['weekly_garden_done'] else self.tr('周度游园：○ 待获取'),
             STATUS_COLORS_DARK['success'] if card_data['weekly_garden_done'] else '#E2C07F',
         ))
+        if card_data.get('has_kuro_token') or card_data.get('kuro_checkin_done'):
+            status_tags.append((
+                self.tr('库街区签到：✓ 已签到') if card_data.get('kuro_checkin_done') else self.tr('库街区签到：○ 未签到'),
+                STATUS_COLORS_DARK['success'] if card_data.get('kuro_checkin_done') else STATUS_COLORS_DARK['partial'],
+            ))
         outer.addWidget(_tag_grid(card, status_tags, dark, columns=3, limit=6))
 
         # --- 4. Today's dungeon & task farming records -------------------------

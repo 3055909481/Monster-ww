@@ -758,6 +758,24 @@ def build_account_cards_data(folder='configs', day=None, now=None):
     # Pre-collect same-week reports to compute accurate weekly boss / garden status.
     week_days = [d for d in day_reports if _week_tag(_day_to_moment(d, now=now)) == selected_week]
 
+    # Load KuroBBS daily check-in state (best-effort)
+    checkin_state = {}
+    checkin_day = selected_day
+    try:
+        from src.endgame.kurobbs import beijing_today, load_checkin_state
+        if is_today:
+            checkin_day = beijing_today(now)[0]
+        local_checkin = Path(folder) / 'endgame' / 'kurobbs_checkin.json'
+        if local_checkin.is_file():
+            checkin_state = load_checkin_state(path=local_checkin)
+        else:
+            from src.endgame.accounts import kurobbs_checkin_state_path
+            default_checkin = kurobbs_checkin_state_path()
+            if default_checkin.is_file():
+                checkin_state = load_checkin_state(path=default_checkin)
+    except Exception:
+        checkin_state = {}
+
     cards = []
     for key in ordered_keys:
         cfg = config_by_key.get(key, {})
@@ -891,6 +909,10 @@ def build_account_cards_data(folder='configs', day=None, now=None):
             cloud_info = cloud_session_status(key, config_folder=folder) or cloud_info
         except Exception:
             pass
+        checkin_entry = checkin_state.get(key) if isinstance(checkin_state, dict) else None
+        kuro_checkin_date = str(checkin_entry.get('last_date') or '') if isinstance(checkin_entry, dict) else ''
+        kuro_checkin_done = isinstance(checkin_entry, dict) and kuro_checkin_date == checkin_day
+        kuro_checkin_summary = str(checkin_entry.get('summary') or '') if kuro_checkin_done else ''
         cards.append({
             'account_key': key,
             'account': display_name,
@@ -927,6 +949,9 @@ def build_account_cards_data(folder='configs', day=None, now=None):
             'has_cloud_session': bool(cloud_info.get('has_session')),
             'cloud_session_updated_at': str(cloud_info.get('updated_at') or ''),
             'cloud_cookie_count': int(cloud_info.get('cookie_count') or 0),
+            'kuro_checkin_done': kuro_checkin_done,
+            'kuro_checkin_date': kuro_checkin_date,
+            'kuro_checkin_summary': kuro_checkin_summary,
         })
 
     return {

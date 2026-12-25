@@ -1001,6 +1001,19 @@ def save_checkin_state(state, path=None):
     return target
 
 
+def _mask_log_account(account):
+    raw = str(account or '').strip()
+    if not raw:
+        return ''
+    try:
+        from src.daily_report import mask_account
+        return mask_account(raw) or raw
+    except Exception:
+        if len(raw) <= 4:
+            return raw[0] + '*' * (len(raw) - 1)
+        return raw[:3] + '*' * max(2, len(raw) - 5) + raw[-2:]
+
+
 def maybe_daily_kurobbs_checkin(
     account=None,
     force=False,
@@ -1023,8 +1036,10 @@ def maybe_daily_kurobbs_checkin(
 
     today, _ = beijing_today(now)
     state_key = str(account or '').strip() or '__default__'
+    label = _mask_log_account(account) or '默认'
     state = load_checkin_state(path=state_path)
     if not force and isinstance(state.get(state_key), dict) and state[state_key].get('last_date') == today:
+        logger.debug(f'库街区每日签到跳过 ({label}): 今日已完成')
         return None
 
     result = None
@@ -1042,9 +1057,9 @@ def maybe_daily_kurobbs_checkin(
     if result is not None and (result.game_ok or result.community_ok):
         state[state_key] = {'last_date': today, 'summary': result.summary}
         save_checkin_state(state, path=state_path)
-        logger.info(f'库街区每日签到 ({account or "默认"}): {result.summary}')
+        logger.info(f'库街区每日签到 ({label}): {result.summary}')
     elif result is not None:
-        logger.warning(f'库街区每日签到失败 ({account or "默认"}): {result.summary}')
+        logger.warning(f'库街区每日签到失败 ({label}): {result.summary}')
     return result
 
 

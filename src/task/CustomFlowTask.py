@@ -584,6 +584,22 @@ class CustomFlowTask(WWOneTimeTask, BaseCombatTask):
             self.sleep(2)
         raise WaitFailedException(self.tr('Timed out waiting for cloud game to enter the world.'))
 
+    def _next_cloud_account(self):
+        """Look ahead for the account that will log in right after start_game."""
+        for step in getattr(self, '_remaining_steps', []) or []:
+            sid = step.get('id')
+            if sid in ('start_game', 'exit_game', 'exit_app'):
+                break
+            if sid in ('login', 'switch_account'):
+                acct = resolve_flow_account(step.get('params') or {})
+                if acct:
+                    return acct
+        try:
+            from src.schedule_runtime import scheduled_account
+            return scheduled_account()
+        except Exception:
+            return None
+
     def _start_client(self, server, device=DEVICE_FOLLOW):
         """Start the requested server's client, replacing a running one if needed.
 
@@ -607,6 +623,31 @@ class CustomFlowTask(WWOneTimeTask, BaseCombatTask):
         self.current_server = server
         self.set_flow_detail(f'正在检查 {server} 客户端状态...')
 
+        device_manager = getattr(og, 'device_manager', None)
+        if device_manager is None:
+            raise RuntimeError(self.tr('Device manager is not ready; cannot start the client.'))
+
+        upcoming_account = None
+        if target_device == 'browser' or (target_device is None and self._is_cloud_flow()):
+            upcoming_account = self._next_cloud_account()
+            if upcoming_account:
+                from src.cloud_compat import close_cloud_browser, cloud_profile_dir_for_account
+                cfg_folder = getattr(getattr(self, 'executor', None), 'config_folder', None)
+                profile_dir = cloud_profile_dir_for_account(upcoming_account, config_folder=cfg_folder)
+                browser_cfg = getattr(device_manager, 'browser_config', None)
+                if not isinstance(browser_cfg, dict):
+                    browser_cfg = {}
+                    device_manager.browser_config = browser_cfg
+                prev_dir = browser_cfg.get('user_data_dir')
+                if prev_dir and prev_dir != profile_dir and getattr(device_manager, 'capture_method', None) is not None:
+                    close_cloud_browser(device_manager)
+                browser_cfg['user_data_dir'] = profile_dir
+                self.log_info(
+                    self.tr('Pre-selected cloud profile for account {account}').format(
+                        account=display_account(upcoming_account)
+                    )
+                )
+
         if target_device in ('pc', 'browser'):
             self._flow_device_override = target_device
             self._switch_device(target_device)
@@ -618,10 +659,6 @@ class CustomFlowTask(WWOneTimeTask, BaseCombatTask):
         except Exception as error:
             logger.debug(f'auto AK acceleration before client start failed: {error}')
 
-        device_manager = getattr(og, 'device_manager', None)
-        if device_manager is None:
-            raise RuntimeError(self.tr('Device manager is not ready; cannot start the client.'))
-
         if self._is_cloud_flow():
             if server == SERVER_GLOBAL:
                 msg = self.tr('Cloud game currently supports CN server only; switch device to PC for Global server.')
@@ -632,7 +669,7 @@ class CustomFlowTask(WWOneTimeTask, BaseCombatTask):
             cm = getattr(device_manager, 'capture_method', None)
             if cm is None or getattr(cm, 'page', None) is None:
                 device_manager.do_start()
-            self._wait_for_cloud_ready()
+            self._wait_for_cloud_ready(account_key=upcoming_account)
             return
 
         target_path = configured_client_path(server)
