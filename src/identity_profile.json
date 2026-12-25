@@ -1,12 +1,12 @@
 {
   "schema": 1,
-  "generated_at": "2026-12-25T02:18:48+00:00",
-  "run_id": "51706495784",
-  "commit": "b03418c8ccecf1a4f05a8f9e37feea80d57da7d3",
-  "build_tag": "v1.1.129",
-  "app_slug": "sage-reed",
-  "app_title": "Sage-Reed",
-  "log_basename": "Sage-Reed-runtime",
-  "notifier_app_user_model_id": "Sage-Reed.Shell",
-  "mutex_marker_prefix": "sage-reed-script-"
+  "generated_at": "2026-12-25T03:16:20+00:00",
+  "run_id": "51713411134",
+  "commit": "1c5cfa728e1f20d50667434f63f51e28912f4912",
+  "build_tag": "v1.1.130",
+  "app_slug": "cinder-kestrel",
+  "app_title": "Cinder-Kestrel",
+  "log_basename": "Cinder-Kestrel-runtime",
+  "notifier_app_user_model_id": "Cinder-Kestrel.Shell",
+  "mutex_marker_prefix": "cinder-kestrel-script-"
 }
