@@ -337,8 +337,9 @@ class TacetTask(WWOneTimeTask, BaseCombatTask):
                 raise ClaimRewardException('challenge failed') from first_error
             if not self.in_realm():
                 raise ClaimRewardException(str(first_error) or type(first_error).__name__) from first_error
-            in_combat = self.wait_combat(target=True, time_out=3, raise_if_not_found=False)
-            if not in_combat and hasattr(self, 'send_key'):
+            in_combat = self.wait_combat(target=True, time_out=5, raise_if_not_found=False)
+            can_send = getattr(self, '_executor', None) is not None or 'send_key' in getattr(self, '__dict__', {})
+            if not in_combat and can_send:
                 # 副本内宝箱未出现且原地锁不到怪时，向前迈一步再查一次战斗状态（应对残留残血/被击退敌人）
                 self.send_key('w', down_time=0.35)
                 in_combat = self.wait_combat(target=True, time_out=4, raise_if_not_found=False)
