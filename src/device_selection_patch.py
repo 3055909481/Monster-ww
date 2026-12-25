@@ -33,6 +33,8 @@ _INSTALLED = False
 _PATCHED = None
 _PATCHED_UPDATE = None
 _PATCHED_START = None
+_PATCHED_INIT = None
+_original_init = None
 _original_set_preferred = None
 _original_update_pc_device = None
 _original_do_start = None
@@ -63,6 +65,18 @@ class _BoundMethod:
             return func(instance, *args, **kwargs)
 
         return bound
+
+
+def _init_device_manager(self, *args, **kwargs):
+    """启动时清空磁盘残留的 preferred 设备，确保首次刷新走全局「默认运行设备」。"""
+    _original_init(self, *args, **kwargs)
+    cfg = getattr(self, 'config', None)
+    if isinstance(cfg, dict) and cfg.get('preferred'):
+        logger.info(
+            'clearing saved preferred device %r on startup (will use global default)',
+            cfg.get('preferred'),
+        )
+        cfg['preferred'] = ''
 
 
 def _sorted_devices(self):
@@ -518,8 +532,8 @@ def _do_start(self, task=None, *args, **kwargs):
 
 def install():
     """包装 DeviceManager 的排序与默认选择。失败静默降级。"""
-    global _INSTALLED, _PATCHED, _PATCHED_UPDATE, _PATCHED_START, \
-        _original_set_preferred, _original_update_pc_device, _original_do_start
+    global _INSTALLED, _PATCHED, _PATCHED_UPDATE, _PATCHED_START, _PATCHED_INIT, \
+        _original_init, _original_set_preferred, _original_update_pc_device, _original_do_start
     if _INSTALLED:
         return
     try:
@@ -531,16 +545,20 @@ def install():
             _INSTALLED = True
             return
 
+        _original_init = DeviceManager.__init__
         _original_set_preferred = DeviceManager.set_preferred_device
         _original_update_pc_device = DeviceManager.update_pc_device
 
+        patched_init = _BoundMethod(_init_device_manager)
         patched_get = _BoundMethod(_sorted_devices)
         patched_set = _BoundMethod(_set_preferred_device)
         patched_update = _BoundMethod(_update_pc_device)
 
+        DeviceManager.__init__ = patched_init
         DeviceManager.get_devices = patched_get
         DeviceManager.set_preferred_device = patched_set
         DeviceManager.update_pc_device = patched_update
+        _PATCHED_INIT = patched_init
         _PATCHED = patched_get
         _PATCHED_UPDATE = patched_update
 

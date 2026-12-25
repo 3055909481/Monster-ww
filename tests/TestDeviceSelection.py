@@ -90,6 +90,16 @@ class TestDefaultSelection(unittest.TestCase):
             dsp._set_preferred_device(mgr)
         self.assertEqual(('browser', -1), self.calls[-1])
 
+    def test_init_clears_persisted_preferred_device(self):
+        mgr = FakeDeviceManager([adb(), browser(), pc()])
+
+        def fake_init(self, *args, **kwargs):
+            self.config = {'preferred': 'browser'}
+
+        with patch.object(dsp, '_original_init', fake_init):
+            dsp._init_device_manager(mgr)
+        self.assertEqual('', mgr.config['preferred'])
+
     def test_explicit_imei_passed_through_untouched(self):
         mgr = FakeDeviceManager([adb(), browser(), pc()])
         dsp._set_preferred_device(mgr, 'browser')
