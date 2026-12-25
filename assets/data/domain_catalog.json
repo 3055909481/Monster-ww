@@ -4,19 +4,70 @@
   "simulation": {
     "name": "模拟领域",
     "stamina": 40,
-    "materials": ["Resonator EXP", "Weapon EXP", "Shell Credit"],
-    "regions": ["瑾珑·梦州", "索拉里斯之极·拉海洛", "黎那汐塔", "瑾珑·今州"],
-    "note": "每个地区均产出相同的三项材料；现有任务只按材料类型选择，不区分地区。"
+    "materials": [
+      "Resonator EXP",
+      "Weapon EXP",
+      "Shell Credit"
+    ],
+    "regions": [
+      "新联邦",
+      "瑾珑·梦州",
+      "索拉里斯之极·拉海洛",
+      "黎那汐塔",
+      "瑾珑·今州"
+    ],
+    "note": "每个地区均产出相同的三项材料；现有任务只按材料类型选择，不区分地区。",
+    "material_icons": {
+      "Resonator EXP": "item/T_IconRup80_exp_4_UI.png",
+      "Weapon EXP": "item/T_IconWup80_Exp_4_UI.png",
+      "Shell Credit": "item/T_IconA80_hsb_UI.png"
+    }
   },
   "forgery": {
     "name": "凝素领域",
     "stamina": 40,
-    "weapon_types": ["长刃", "迅刃", "佩枪", "臂铠", "音感仪"],
+    "weapon_types": [
+      "长刃",
+      "迅刃",
+      "佩枪",
+      "臂铠",
+      "音感仪"
+    ],
     "regions": [
       {
+        "name": "新联邦",
+        "aliases": [
+          "新联邦"
+        ],
+        "weapon_order": [
+          "迅刃",
+          "音感仪",
+          "长刃",
+          "臂铠",
+          "佩枪"
+        ],
+        "dungeons": {
+          "迅刃": "午夜的追忆",
+          "音感仪": "午夜的暴雨",
+          "长刃": "午夜的污羽",
+          "臂铠": "午夜的轰燃",
+          "佩枪": "午夜的低鸣"
+        },
+        "names_verified": true
+      },
+      {
         "name": "瑾珑·梦州",
-        "aliases": ["梦州", "梦洲"],
-        "weapon_order": ["迅刃", "音感仪", "长刃", "臂铠", "佩枪"],
+        "aliases": [
+          "梦州",
+          "梦洲"
+        ],
+        "weapon_order": [
+          "迅刃",
+          "音感仪",
+          "长刃",
+          "臂铠",
+          "佩枪"
+        ],
         "dungeons": {
           "迅刃": "陨翼云渊",
           "音感仪": "静灭云渊",
@@ -28,8 +79,17 @@
       },
       {
         "name": "索拉里斯之极·拉海洛",
-        "aliases": ["拉海洛", "索拉里斯之极"],
-        "weapon_order": ["迅刃", "音感仪", "长刃", "臂铠", "佩枪"],
+        "aliases": [
+          "拉海洛",
+          "索拉里斯之极"
+        ],
+        "weapon_order": [
+          "迅刃",
+          "音感仪",
+          "长刃",
+          "臂铠",
+          "佩枪"
+        ],
         "dungeons": {
           "迅刃": "荒蔓旧殿",
           "音感仪": "残照终课",
@@ -41,8 +101,16 @@
       },
       {
         "name": "黎那汐塔",
-        "aliases": ["黎那汐塔"],
-        "weapon_order": ["迅刃", "音感仪", "长刃", "臂铠", "佩枪"],
+        "aliases": [
+          "黎那汐塔"
+        ],
+        "weapon_order": [
+          "迅刃",
+          "音感仪",
+          "长刃",
+          "臂铠",
+          "佩枪"
+        ],
         "dungeons": {
           "迅刃": "赦罪庭园",
           "音感仪": "浸礼海渊",
@@ -54,8 +122,17 @@
       },
       {
         "name": "瑾珑·今州",
-        "aliases": ["今州", "瑾珑"],
-        "weapon_order": ["迅刃", "音感仪", "长刃", "臂铠", "佩枪"],
+        "aliases": [
+          "今州",
+          "瑾珑"
+        ],
+        "weapon_order": [
+          "迅刃",
+          "音感仪",
+          "长刃",
+          "臂铠",
+          "佩枪"
+        ],
         "dungeons": {
           "迅刃": "熔毁废都",
           "音感仪": "旋雾之森",
@@ -65,14 +142,34 @@
         },
         "names_verified": true
       }
-    ]
+    ],
+    "weapon_icons": {
+      "迅刃": "material/T_IconMout80_O_018_4_UI.png",
+      "音感仪": "material/T_IconMout80_O_021_4_UI.png",
+      "长刃": "material/T_IconMout80_O_020_4_UI.png",
+      "臂铠": "material/T_IconMout80_O_017_4_UI.png",
+      "佩枪": "material/T_IconMout80_O_019_4_UI.png"
+    }
   },
   "tacet": {
     "name": "无音清剿",
     "stamina": 60,
-    "structure": [4, 5, 5, 7],
-    "region_groups": ["瑾珑·梦州", "索拉里斯之极·拉海洛", "黎那汐塔", "瑾珑·今州"],
+    "structure": [
+      1,
+      4,
+      5,
+      5,
+      7
+    ],
+    "region_groups": [
+      "新联邦",
+      "瑾珑·梦州",
+      "索拉里斯之极·拉海洛",
+      "黎那汐塔",
+      "瑾珑·今州"
+    ],
     "zones": [
+      "无法地带无音区",
       "沉心域无音区",
       "烬心域无音区",
       "方擎西峰无音区",
@@ -94,76 +191,520 @@
       "归墟港市无音区",
       "荒石高地无音区Ⅱ",
       "无光之森无音区"
-    ]
+    ],
+    "zone_icons": {
+      "无法地带无音区": [
+        "echo_set/T_IconElementAttriFireA3.png",
+        "echo_set/T_IconElementAttriCureA1.png"
+      ],
+      "沉心域无音区": [
+        "echo_set/T_IconElementAttriXin.png",
+        "echo_set/T_IconElementAttriCureA.png"
+      ],
+      "烬心域无音区": [
+        "echo_set/T_IconElementAttriXin.png",
+        "echo_set/T_IconElementAttriThunderError.png"
+      ],
+      "方擎西峰无音区": [
+        "echo_set/T_IconElementAttriYangyang.png",
+        "echo_set/T_IconElementAttriJingran.png"
+      ],
+      "玄幽东岳无音区": [
+        "echo_set/T_IconElementAttriYangyang.png",
+        "echo_set/T_IconElementAttriQingxiao.png"
+      ],
+      "落日堤屿无音区": [
+        "echo_set/T_IconElementAttriIceA1.png",
+        "echo_set/T_IconElementAttriSupport1.png"
+      ],
+      "冰原运输港无音区": [
+        "echo_set/T_IconElementAttriFireA1.png",
+        "echo_set/T_IconElementAttriWindVision.png"
+      ],
+      "加拉尔冠无音区": [
+        "echo_set/T_IconElementAttriFireA1.png",
+        "echo_set/T_IconElementAttriFireA2.png"
+      ],
+      "隐喙深腹无音区": [
+        "echo_set/T_IconElementAttriAttackWeakness.png",
+        "echo_set/T_IconElementAttriLightWeakness.png"
+      ],
+      "陷足流川无音区": [
+        "echo_set/T_IconElementAttriAttackWeakness.png",
+        "echo_set/T_IconElementAttriCureWeakness.png"
+      ],
+      "哀恸谷无音区": [
+        "echo_set/T_IconElementAttriWindErrorA.png",
+        "echo_set/T_IconElementAttriFireUltimateSkill.png"
+      ],
+      "贝奥海域无音区": [
+        "echo_set/T_IconElementAttriWindError.png",
+        "echo_set/T_IconElementAttriDarkAssist.png"
+      ],
+      "黎乔利群岛无音区": [
+        "echo_set/T_IconElementAttriLightError.png",
+        "echo_set/T_IconElementAttriEnergy.png"
+      ],
+      "槲生半岛无音区": [
+        "echo_set/T_IconElementAttriIceUltimateSkill.png",
+        "echo_set/T_IconElementAttriLightError.png"
+      ],
+      "悲叹墓岛无音区": [
+        "echo_set/T_IconElementAttriDarkAssist.png",
+        "echo_set/T_IconElementAttriCooperate.png"
+      ],
+      "中曲台地无音区": [
+        "echo_set/T_IconElementAttriAttack.png",
+        "echo_set/T_IconElementAttriCure.png"
+      ],
+      "荒石高地无音区Ⅰ": [
+        "echo_set/T_IconElementAttriWind.png",
+        "echo_set/T_IconElementAttriIce.png"
+      ],
+      "虎口山脉无音区": [
+        "echo_set/T_IconElementAttriIce.png",
+        "echo_set/T_IconElementAttriThunder.png"
+      ],
+      "怨鸟泽无音区": [
+        "echo_set/T_IconElementAttriLight.png",
+        "echo_set/T_IconElementAttriAttack.png"
+      ],
+      "归墟港市无音区": [
+        "echo_set/T_IconElementAttriFire.png",
+        "echo_set/T_IconElementAttriCure.png"
+      ],
+      "荒石高地无音区Ⅱ": [
+        "echo_set/T_IconElementAttriThunder.png",
+        "echo_set/T_IconElementAttriFire.png"
+      ],
+      "无光之森无音区": [
+        "echo_set/T_IconElementAttriDark.png",
+        "echo_set/T_IconElementAttriCloud.png"
+      ]
+    }
   },
   "boss_challenge": {
     "name": "讨伐强敌",
     "stamina": 60,
     "note": "顺序按 F2 手册从上到下。黑海岸地区新增「无归的谬误」（2026-11-18 截图确认），总数由 22 修正为 23。",
-    "region_groups": ["瑾珑·梦州", "索拉里斯之极·拉海洛", "黎那汐塔", "黑海岸", "瑾珑·今州"],
+    "region_groups": [
+      "新联邦",
+      "瑾珑·梦州",
+      "索拉里斯之极·拉海洛",
+      "黎那汐塔",
+      "黑海岸",
+      "瑾珑·今州"
+    ],
     "bosses": [
-      {"name": "天傀劫煞", "region": "瑾珑·梦州"},
-      {"name": "万囮牢·朽躯", "region": "瑾珑·梦州"},
-      {"name": "梦魇亚当·重锤", "region": "索拉里斯之极·拉海洛"},
-      {"name": "无铭探索者", "region": "索拉里斯之极·拉海洛", "profile": "Nameless Explorer"},
-      {"name": "海维夏", "region": "索拉里斯之极·拉海洛", "profile": "Hyvatia"},
-      {"name": "炉芯机骸", "region": "索拉里斯之极·拉海洛"},
-      {"name": "海之女", "region": "黎那汐塔", "profile": "Lady of the Sea"},
-      {"name": "伪作的神王", "region": "黎那汐塔", "profile": "Fallacy of No Return"},
-      {"name": "芬莱克", "region": "黎那汐塔", "profile": "Fenrico"},
-      {"name": "荣耀狮像", "region": "黎那汐塔", "profile": "Lioness of Glory"},
-      {"name": "叹息古龙", "region": "黎那汐塔"},
-      {"name": "罗蕾莱", "region": "黎那汐塔", "profile": "Lorelei"},
-      {"name": "异构武装", "region": "黎那汐塔", "profile": "Sentry Construct"},
-      {"name": "无归的谬误", "region": "黑海岸"},
-      {"name": "无冠者", "region": "瑾珑·今州"},
-      {"name": "朔雷之鳞", "region": "瑾珑·今州"},
-      {"name": "云闪之鳞", "region": "瑾珑·今州"},
-      {"name": "燎照之骑", "region": "瑾珑·今州"},
-      {"name": "飞廉之猩", "region": "瑾珑·今州"},
-      {"name": "哀声鸷", "region": "瑾珑·今州"},
-      {"name": "无常凶鹭", "region": "瑾珑·今州"},
-      {"name": "辉萤军势", "region": "瑾珑·今州"},
-      {"name": "聚械机偶", "region": "瑾珑·今州"}
+      {
+        "name": "波莱莫斯",
+        "region": "新联邦",
+        "icons": [
+          "boss/T_IconMonsterHead_34035_UI.png",
+          "material/T_IconMout80_L_034_UI.png"
+        ],
+        "drop": "缄默的铁心"
+      },
+      {
+        "name": "刻托",
+        "region": "新联邦",
+        "icons": [
+          "boss/T_IconMonsterHead_34034_UI.png",
+          "material/T_IconMout80_L_033_UI.png"
+        ],
+        "drop": "挣开牢笼的鳞蜕"
+      },
+      {
+        "name": "天傀劫煞",
+        "region": "瑾珑·梦州",
+        "icons": [
+          "boss/T_IconMonsterHead_34032_UI.png"
+        ],
+        "drop": "赝仙的嗟叹"
+      },
+      {
+        "name": "万囮牢·朽躯",
+        "region": "瑾珑·梦州",
+        "icons": [
+          "boss/T_IconMonsterHead_SG_34030_UI.png"
+        ],
+        "drop": "孤焰酬义"
+      },
+      {
+        "name": "梦魇亚当·重锤",
+        "region": "索拉里斯之极·拉海洛",
+        "icons": [
+          "boss/T_IconMonsterHead_34029_UI.png"
+        ],
+        "drop": "梦魇烬枢"
+      },
+      {
+        "name": "无铭探索者",
+        "region": "索拉里斯之极·拉海洛",
+        "profile": "Nameless Explorer",
+        "icons": [
+          "boss/T_IconMonsterHead_34026_UI.png"
+        ],
+        "drop": "我们的选择"
+      },
+      {
+        "name": "海维夏",
+        "region": "索拉里斯之极·拉海洛",
+        "profile": "Hyvatia",
+        "icons": [
+          "boss/T_IconMonsterHead_34021_1_UI.png"
+        ],
+        "drop": "觊日者的指尖"
+      },
+      {
+        "name": "炉芯机骸",
+        "region": "索拉里斯之极·拉海洛",
+        "icons": [
+          "boss/T_IconMonsterHead_34022_UI.png"
+        ],
+        "drop": "不熄的裁决"
+      },
+      {
+        "name": "海之女",
+        "region": "黎那汐塔",
+        "profile": "Lady of the Sea",
+        "icons": [
+          "boss/T_IconMonsterHead_34018_UI.png"
+        ],
+        "drop": "深海余蚀"
+      },
+      {
+        "name": "伪作的神王",
+        "region": "黎那汐塔",
+        "profile": "Fallacy of No Return",
+        "icons": [
+          "boss/T_IconMonsterHead_34017_UI.png"
+        ],
+        "drop": "群傀的秽冕"
+      },
+      {
+        "name": "芬莱克",
+        "region": "黎那汐塔",
+        "profile": "Fenrico",
+        "icons": [
+          "boss/T_IconMonsterHead_34015_UI.png"
+        ],
+        "drop": "箴言与谎言"
+      },
+      {
+        "name": "荣耀狮像",
+        "region": "黎那汐塔",
+        "profile": "Lioness of Glory",
+        "icons": [
+          "boss/T_IconMonsterHead_33022_UI.png"
+        ],
+        "drop": "不朽荣耀"
+      },
+      {
+        "name": "叹息古龙",
+        "region": "黎那汐塔",
+        "icons": [
+          "boss/T_IconMonsterHead_33013_UI.png"
+        ],
+        "drop": "焚磷厄骨"
+      },
+      {
+        "name": "罗蕾莱",
+        "region": "黎那汐塔",
+        "profile": "Lorelei",
+        "icons": [
+          "boss/T_IconMonsterHead_33011_UI.png"
+        ],
+        "drop": "涤罪音螺"
+      },
+      {
+        "name": "异构武装",
+        "region": "黎那汐塔",
+        "profile": "Sentry Construct",
+        "icons": [
+          "boss/T_IconMonsterHead_33012_UI.png"
+        ],
+        "drop": "白金机心"
+      },
+      {
+        "name": "无归的谬误",
+        "region": "黑海岸",
+        "icons": [
+          "boss/T_IconMonsterHead_350_UI.png"
+        ],
+        "drop": "幽囚拓扑"
+      },
+      {
+        "name": "无冠者",
+        "region": "瑾珑·今州",
+        "icons": [
+          "boss/T_IconMonsterHead_999_UI.png"
+        ],
+        "drop": "纷争声核"
+      },
+      {
+        "name": "朔雷之鳞",
+        "region": "瑾珑·今州",
+        "icons": [
+          "boss/T_IconMonsterHead_225_UI.png"
+        ],
+        "drop": "隐雷声核"
+      },
+      {
+        "name": "云闪之鳞",
+        "region": "瑾珑·今州",
+        "icons": [
+          "boss/T_IconMonsterHead_226_UI.png"
+        ],
+        "drop": "霍闪声核"
+      },
+      {
+        "name": "燎照之骑",
+        "region": "瑾珑·今州",
+        "icons": [
+          "boss/T_IconMonsterHead_325_UI.png"
+        ],
+        "drop": "怒号声核"
+      },
+      {
+        "name": "飞廉之猩",
+        "region": "瑾珑·今州",
+        "icons": [
+          "boss/T_IconMonsterHead_996_UI.png"
+        ],
+        "drop": "呼啸岩拳"
+      },
+      {
+        "name": "哀声鸷",
+        "region": "瑾珑·今州",
+        "icons": [
+          "boss/T_IconMonsterHead_997_UI.png"
+        ],
+        "drop": "哀歌声核"
+      },
+      {
+        "name": "无常凶鹭",
+        "region": "瑾珑·今州",
+        "icons": [
+          "boss/T_IconMonsterHead_995_UI.png"
+        ],
+        "drop": "销金之翎"
+      },
+      {
+        "name": "辉萤军势",
+        "region": "瑾珑·今州",
+        "icons": [
+          "boss/T_IconMonsterHead_994_UI.png"
+        ],
+        "drop": "留音声核"
+      },
+      {
+        "name": "聚械机偶",
+        "region": "瑾珑·今州",
+        "icons": [
+          "boss/T_IconMonsterHead_993_UI.png"
+        ],
+        "drop": "群孽异核"
+      }
     ]
   },
   "weekly": {
     "name": "战歌重奏",
     "stamina": 60,
     "note": "查找时使用副本名称（dungeon），显示时使用 BOSS 名称（boss）。地区分组：梦州2/拉海洛2/黎那汐塔3/今州4，合计11。",
-    "region_groups": ["瑾珑·梦州", "索拉里斯之极·拉海洛", "黎那汐塔", "瑾珑·今州"],
+    "region_groups": [
+      "新联邦",
+      "瑾珑·梦州",
+      "索拉里斯之极·拉海洛",
+      "黎那汐塔",
+      "瑾珑·今州"
+    ],
     "entries": [
-      {"dungeon": "定序诸理之律", "boss": "天演溯心", "region": "瑾珑·梦州"},
-      {"dungeon": "失坠困咎之庭", "boss": "千傀重楼", "region": "瑾珑·梦州"},
-      {"dungeon": "虚妄诞生之种", "boss": "达尼亚", "region": "索拉里斯之极·拉海洛"},
-      {"dungeon": "星海迷途之扉", "boss": "幸吉勒姆", "region": "索拉里斯之极·拉海洛"},
-      {"dungeon": "烬夜天启之章", "boss": "鸣式利维亚坦", "region": "黎那汐塔"},
-      {"dungeon": "命途断章之轮", "boss": "芙露德莉斯", "region": "黎那汐塔"},
-      {"dungeon": "彼世猩红之幕", "boss": "赫卡忒", "region": "黎那汐塔"},
-      {"dungeon": "时序命定之争", "boss": "角", "region": "瑾珑·今州"},
-      {"dungeon": "无冠巨像之心", "boss": "无冠者", "region": "瑾珑·今州"},
-      {"dungeon": "无序汴京之火", "boss": "伤痕", "region": "瑾珑·今州"},
-      {"dungeon": "昔日咏叹之钟", "boss": "鸣钟之龟", "region": "瑾珑·今州"}
+      {
+        "dungeon": "划定时代之锚",
+        "boss": "沙多里斯",
+        "region": "新联邦",
+        "icons": [
+          "boss/T_IconMonsterHead_34036_UI.png",
+          "material/T_IconMout80_L_032_UI.png"
+        ],
+        "drop": "敬明日"
+      },
+      {
+        "dungeon": "定序诸理之律",
+        "boss": "天演溯心",
+        "region": "瑾珑·梦州",
+        "icons": [
+          "boss/T_IconMonsterHead_34033_1_UI.png",
+          "material/T_IconMout80_L_031_UI.png"
+        ],
+        "drop": "演轮残蜕"
+      },
+      {
+        "dungeon": "失坠困咎之庭",
+        "boss": "千傀重楼",
+        "region": "瑾珑·梦州",
+        "icons": [
+          "boss/T_IconMonsterHead_34031_UI.png",
+          "material/T_IconMout80_L_028_UI.png"
+        ],
+        "drop": "天衢琉璃之心"
+      },
+      {
+        "dungeon": "虚妄诞生之种",
+        "boss": "达尼亚",
+        "region": "索拉里斯之极·拉海洛",
+        "icons": [
+          "boss/T_IconMonsterHead_34028_UI.png",
+          "material/T_IconMout80_L_026_UI.png"
+        ],
+        "drop": "质问的我们"
+      },
+      {
+        "dungeon": "星海迷途之扉",
+        "boss": "幸吉勒姆",
+        "region": "索拉里斯之极·拉海洛",
+        "icons": [
+          "boss/T_IconMonsterHead_34025_0_UI.png",
+          "material/T_IconMout80_L_025_UI.png"
+        ],
+        "drop": "忆中沉金"
+      },
+      {
+        "dungeon": "烬夜天启之章",
+        "boss": "鸣式利维亚坦",
+        "region": "黎那汐塔",
+        "icons": [
+          "boss/T_IconMonsterHead_34020_UI.png",
+          "material/T_IconMout80_L_021_UI.png"
+        ],
+        "drop": "深洋的咒诅"
+      },
+      {
+        "dungeon": "命途断章之轮",
+        "boss": "芙露德莉斯",
+        "region": "黎那汐塔",
+        "icons": [
+          "boss/T_IconMonsterHead_34012_UI.png",
+          "material/T_IconMout80_L_017_UI.png"
+        ],
+        "drop": "鸢尾盛开之日"
+      },
+      {
+        "dungeon": "彼世猩红之幕",
+        "boss": "赫卡忒",
+        "region": "黎那汐塔",
+        "icons": [
+          "boss/T_IconMonsterHead_34010_1_UI.png",
+          "material/T_IconMout80_007_UI.png"
+        ],
+        "drop": "冥扉的欢觑"
+      },
+      {
+        "dungeon": "时序命定之争",
+        "boss": "角",
+        "region": "瑾珑·今州",
+        "icons": [
+          "boss/T_IconMonsterHead_327_UI.png",
+          "material/T_IconMout80_005_UI.png"
+        ],
+        "drop": "岁时之角刃"
+      },
+      {
+        "dungeon": "无冠巨像之心",
+        "boss": "无冠者",
+        "region": "瑾珑·今州",
+        "icons": [
+          "boss/T_IconMonsterHead_998_UI.png",
+          "material/T_IconMout80_L_013_UI.png"
+        ],
+        "drop": "无妄之羽"
+      },
+      {
+        "dungeon": "无序汴京之火",
+        "boss": "伤痕",
+        "region": "瑾珑·今州",
+        "icons": [
+          "boss/T_IconMonsterHead_1004_UI.png",
+          "material/T_IconMout80_L_014_UI.png"
+        ],
+        "drop": "不息坏灭"
+      },
+      {
+        "dungeon": "昔日咏叹之钟",
+        "boss": "鸣钟之龟",
+        "region": "瑾珑·今州",
+        "icons": [
+          "boss/T_IconMonsterHead_992_UI.png",
+          "material/T_IconMout80_L_003_1_UI.png"
+        ],
+        "drop": "碑趺古钟"
+      }
     ]
   },
   "echo_nest": {
     "name": "残像聚落",
     "note": "产出声骸套件，不消耗体力；不在清体力流水线内，仅作目录记录。",
-    "regions": ["瑾珑·梦州", "索拉里斯之极·拉海洛"],
+    "regions": [
+      "新联邦",
+      "瑾珑·梦州",
+      "索拉里斯之极·拉海洛"
+    ],
     "nests": {
-      "瑾珑·梦州": ["梦枢天罗残像聚落", "落渊南丘残像聚落"],
-      "索拉里斯之极·拉海洛": ["直望之墟残像聚落", "复生丘陵残像聚落", "陷足流川残像聚落"]
+      "新联邦": [
+        "荒弃平原残象聚落"
+      ],
+      "瑾珑·梦州": [
+        "梦枢天罗残像聚落",
+        "落渊南丘残像聚落"
+      ],
+      "索拉里斯之极·拉海洛": [
+        "直望之墟残像聚落",
+        "复生丘陵残像聚落",
+        "陷足流川残像聚落"
+      ]
     }
   },
   "nightmare_nest": {
     "name": "梦魇拔除",
     "note": "产出梦魇声骸，不消耗体力；不在清体力流水线内，仅作目录记录。",
-    "nests": ["穗波市梦魇聚落", "三王峰梦魇聚落", "潮痕岸滩梦魇聚落", "受蚀地梦魇聚落", "千毁沉岛梦魇聚落"]
+    "nests": [
+      "穗波市梦魇聚落",
+      "三王峰梦魇聚落",
+      "潮痕岸滩梦魇聚落",
+      "受蚀地梦魇聚落",
+      "千毁沉岛梦魇聚落"
+    ],
+    "nest_icons": {
+      "穗波市梦魇聚落": [
+        "echo_set/T_IconElementAttriQianXiao.png"
+      ],
+      "三王峰梦魇聚落": [
+        "echo_set/T_IconElementAttriFireA.png"
+      ],
+      "潮痕岸滩梦魇聚落": [
+        "echo_set/T_IconElementAttriSupport.png"
+      ],
+      "受蚀地梦魇聚落": [
+        "echo_set/T_IconElementAttriShield.png"
+      ],
+      "千毁沉岛梦魇聚落": [
+        "echo_set/T_IconElementAttriDarkVision.png"
+      ]
+    }
   },
   "training_guide": {
     "name": "培养目标",
     "note": "第2期「按缺材料推导刷本」的数据源。界面按分组显示材料的 拥有/需要 数量，可直接读取缺口。",
-    "material_groups": ["共鸣者突破材料", "武器与技能素材", "突破材料"],
-    "example": {"group": "共鸣者突破材料", "have": 4, "need": 46}
+    "material_groups": [
+      "共鸣者突破材料",
+      "武器与技能素材",
+      "突破材料"
+    ],
+    "example": {
+      "group": "共鸣者突破材料",
+      "have": 4,
+      "need": 46
+    }
   }
 }
