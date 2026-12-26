@@ -1,12 +1,12 @@
 {
   "schema": 1,
-  "generated_at": "2026-12-26T14:41:48+00:00",
-  "run_id": "51960867286",
-  "commit": "eb6099210b1e20f1fea637c7e719f0c8550ed9cc",
-  "build_tag": "v1.1.147",
-  "app_slug": "grove-larch",
-  "app_title": "Grove-Larch",
-  "log_basename": "Grove-Larch-runtime",
-  "notifier_app_user_model_id": "Grove-Larch.Shell",
-  "mutex_marker_prefix": "grove-larch-script-"
+  "generated_at": "2026-12-26T15:28:12+00:00",
+  "run_id": "51966352588",
+  "commit": "28bfb9f093c6d7970b2270709446ab3b93d04e03",
+  "build_tag": "v1.1.148",
+  "app_slug": "harbor-quartz",
+  "app_title": "Harbor-Quartz",
+  "log_basename": "Harbor-Quartz-runtime",
+  "notifier_app_user_model_id": "Harbor-Quartz.Shell",
+  "mutex_marker_prefix": "harbor-quartz-script-"
 }
