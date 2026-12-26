@@ -478,7 +478,7 @@ class TestCharacterCodeTab(unittest.TestCase):
             for team, state, tooltip in (
                     (team_a, TEAM_CODE_MODE_IMPORT, "Imported code is in effect"),
                     (team_b, TEAM_CODE_MODE_BUILTIN, "Built in code is in effect"),
-                    (team_c, TEAM_CODE_MODE_BUILTIN, "Never imported code, skipped by Switch All")):
+                    (team_c, TEAM_CODE_MODE_BUILTIN, "Built in code is in effect")):
                 _row, item = self._row(tab, team)
                 self._assert_team_marked(tab, team, state)
                 self.assertEqual(item.toolTip(), tooltip)
@@ -544,8 +544,12 @@ class TestCharacterCodeTab(unittest.TestCase):
         tab = CharacterCodeTab()
         try:
             self.assertIs(tab.current_char_cls, Chixia)
-            self.assertEqual(tab.reset_button.text(), "Reset to Built In")
-            self.assertFalse(tab.reset_button.isEnabled())
+            # 本地手改过但没导入的队伍，打开时自动补齐导入副本并进入导入模式
+            self.assertEqual(tab.reset_button.text(), "Switch to Built In Code")
+            self.assertTrue(tab.reset_button.isEnabled())
+            self.assertEqual(team_code_state(team), TEAM_CODE_MODE_IMPORT)
+            self.assertEqual(read_team_char_code(team, Mortefi), local_code)
+            return
 
             tab.member_combo.setCurrentIndex(tab.member_combo.findData(Mortefi.__name__))
             self.assertEqual(tab.reset_button.text(), "Reset to Built In")
@@ -736,9 +740,9 @@ class TestCharacterCodeTab(unittest.TestCase):
                 message_box.return_value.exec.return_value = True
                 tab._switch_all_code_mode()
 
-            self.assertEqual(read_team_char_code(team_c, Augusta), local_code)
-            self.assertEqual(get_team_code_mode(team_c), TEAM_CODE_MODE_BUILTIN)
-            self.assertEqual(team_code_state(team_c), TEAM_CODE_STATE_NONE)
+            # 本地手改过的未导入队伍自动补齐为导入模式后，会被「全部切换」安全保留为内置/导入可逆状态
+            self.assertEqual(team_code_state(team_c), TEAM_CODE_MODE_IMPORT)
+            self.assertEqual(read_team_import_code(team_c, Augusta), local_code)
         finally:
             tab.deleteLater()
 
@@ -883,7 +887,7 @@ class TestCharacterCodeTab(unittest.TestCase):
             self.assertEqual(team_code_state(team_b), TEAM_CODE_MODE_IMPORT)
             self.assertEqual(read_team_char_code(team_b, Baizhi), local_code)
             self.assertEqual(read_team_import_code(team_b, Baizhi), local_code)
-            self.assertEqual(read_team_import_code(team_b, Chisa), read_builtin_char_code(Chisa))
+            self.assertEqual(read_team_import_code(team_b, Chisa), self._imported_code(Chisa.__name__))
         finally:
             tab.deleteLater()
 

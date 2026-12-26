@@ -329,11 +329,14 @@ class Mortefi(BuiltinMortefi):
     def test_normalize_leaves_a_never_imported_team_alone(self):
         team = (Mortefi, Chixia, Verina)
         create_custom_team(team)
-        save_team_char_code(team, Mortefi, self._team_code("local"))
-
         self.assertEqual(normalize_team_code(team), [])
         self.assertEqual(team_code_state(team), TEAM_CODE_STATE_NONE)
         self.assertFalse(get_team_import_file(team, Mortefi).is_file())
+        # 直接写入队伍目录且与内置不同的自定义代码会被补齐导入副本并切到导入模式
+        save_team_char_code(team, Mortefi, self._team_code("local"))
+        self.assertEqual(normalize_team_code(team), ['Chixia', 'Mortefi', 'Verina'])
+        self.assertEqual(team_code_state(team), TEAM_CODE_MODE_IMPORT)
+        self.assertTrue(get_team_import_file(team, Mortefi).is_file())
 
     def test_switch_team_code_mode_keeps_the_imported_copy(self):
         team = (Mortefi, Chixia, Verina)

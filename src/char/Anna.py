@@ -28,7 +28,9 @@ class Anna(BaseChar):
 
     def is_dps_team(self):
         """队里没有别的主C, 输出就得安娜自己打。锁暝默认登记成副C, 和安娜一队时他是主C。"""
-        teammates = [c for c in getattr(self.task, 'chars', None) or [] if c is not None and c is not self]
+        raw_chars = getattr(self.task, 'chars', None)
+        chars = raw_chars if isinstance(raw_chars, (list, tuple)) else ()
+        teammates = [c for c in chars if c is not None and c is not self]
         return bool(teammates) and not any(c.is_main_dps or c.char_name == Labels.char_suoming for c in teammates)
 
     def get_char_type(self):

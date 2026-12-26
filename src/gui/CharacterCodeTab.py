@@ -1166,7 +1166,7 @@ class CharacterCodeTab(CustomTab):
         acc_row = QHBoxLayout()
         acc_row.setContentsMargins(0, 0, 0, 0)
         acc_row.setSpacing(4)
-        self.account_combo = ComboBox(left)
+        self.account_combo = ComboBox(parent=left)
         self.account_combo.setToolTip("按所选账号当前识别到的 3 人配队自动推荐轴")
         self._populate_account_combo()
         self.account_combo.currentIndexChanged.connect(self._on_account_changed)

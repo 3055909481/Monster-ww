@@ -1056,7 +1056,8 @@ class TowerTask(WWOneTimeTask, BaseCombatTask):
     def leave_arena(self):
         """场内 esc 出菜单, 点「返回」(清掉这次进度、结束挑战), 有确认框就确认。没找到「返回」就关掉菜单, 返回 False。
         按 esc 前先记成脱战: 菜单挡住队伍 HUD, 还记着在打的话按键后的等待会当脱战抛出来。"""
-        self.reset_to_false(reason='tower pause menu: leave')
+        if callable(getattr(self, 'reset_to_false', None)):
+            self.reset_to_false(reason='tower pause menu: leave')
         self.send_key('esc', after_sleep=1.5)
         button = self.wait_ocr(*PAUSE_MENU_BOX, match=EXIT_TEXT, time_out=4, name='tower_pause_return')
         if not button:

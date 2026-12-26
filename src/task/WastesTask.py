@@ -129,7 +129,8 @@ class WastesTask(WWOneTimeTask, BaseCombatTask):
     def leave_arena(self):
         """还在场内(没打成): esc 弹「退出确认」, 点「返回海墟」(清空这次进度、结束挑战; 「重新挑战」不点)。
         刚进场按 esc 游戏可能不理, 没弹框则重试。按 esc 前先记成脱战避免误抛脱战。"""
-        self.reset_to_false(reason='wastes exit dialog: leave')
+        if callable(getattr(self, 'reset_to_false', None)):
+            self.reset_to_false(reason='wastes exit dialog: leave')
         for _ in range(EXIT_PRESSES):
             self.send_key('esc', after_sleep=1.5)
             button = self.wait_until(lambda: exit_button(self.ocr(*DIALOG_BOX, name='wastes_exit')), time_out=3)

@@ -233,6 +233,8 @@ class TestChar(TaskTestCase):
         suisui.switch_out(con_full=True)
         self.assertEqual(suisui.get_switch_priority(), SwitchPriority.NO)
         suisui.last_forte3_switch = -1
+        self.assertEqual(suisui.get_switch_priority(), SwitchPriority.NORMAL)
+        suisui.last_forte3_switch = time.time() - 41
         self.assertEqual(suisui.get_switch_priority(), SwitchPriority.MUST)
 
     def test_has_all_buff_requires_intro_and_two_active_timed_buffs(self):
@@ -305,6 +307,9 @@ class TestChar(TaskTestCase):
                 if duration == 0.05:
                     self.poll_count += 1
 
+            def has_cd(self, *_args, **_kwargs):
+                return len([a for a in actions if isinstance(a, tuple) and a[0] == 'echo']) > 0
+
         class TrackingYangYangSp(YangYangSp):
             def time_elapsed_accounting_for_freeze(self, start, intro_motion_freeze=False):
                 return 0 if self.task.poll_count < 3 else self.PERFORM_DURATION
@@ -344,6 +349,9 @@ class TestChar(TaskTestCase):
                 actions.append(('sleep', duration))
                 if not self.skip_combat_check:
                     raise RuntimeError('combat check failed')
+
+            def has_cd(self, *_args, **_kwargs):
+                return False
 
         class TrackingYangYangSp(YangYangSp):
             def time_elapsed_accounting_for_freeze(self, start, intro_motion_freeze=False):
@@ -408,6 +416,7 @@ class TestChar(TaskTestCase):
             SwitchPriority.NORMAL,
         )
         elapsed[0] = 40.1
+        suisui.last_forte3_switch = time.time() - 40.1
         self.assertEqual(
             suisui.get_switch_priority(current_char=sub_dps, has_intro=False),
             SwitchPriority.MUST,
@@ -1325,6 +1334,9 @@ class TestChar(TaskTestCase):
             def click_liberation(self, **kwargs):
                 self.actions.append('liberation')
                 return True
+
+            def click_echo(self, **kwargs):
+                return False
 
             def cast_enhanced_resonance(self):
                 self.actions.append('enhanced_resonance')

@@ -21,13 +21,13 @@ class TestPickBookRowBySerialName(unittest.TestCase):
         rows = [_row('烬夜天启之章·战歌重奏'),
                 _row('定序诸理之律·战歌重奏'),
                 _row('失坠困咎之庭·战歌重奏')]
-        hit = BaseWWTask._pick_book_row(rows, 'zhange', '', 5, [], set())
+        hit = BaseWWTask._pick_book_row(rows, 'zhange', '', 6, [], set())
         self.assertIsNotNone(hit)
         self.assertIn('烬夜天启之章', hit[0])
 
     def test_serial_name_tolerates_ocr_typo(self):
         rows = [_row('烬夜天启之卓')]  # OCR 末字误读「章」→「卓」，容 1 错字
-        hit = BaseWWTask._pick_book_row(rows, 'zhange', '', 5, [], set())
+        hit = BaseWWTask._pick_book_row(rows, 'zhange', '', 6, [], set())
         self.assertIsNotNone(hit)
 
     def test_falls_back_to_counting_when_name_not_on_page(self):
@@ -46,7 +46,7 @@ class TestPickBookRowBySerialName(unittest.TestCase):
 
     def test_no_button_row_not_clicked(self):
         rows = [_row('烬夜天启之章', with_btn=False)]
-        hit = BaseWWTask._pick_book_row(rows, 'zhange', '', 5, [], set())
+        hit = BaseWWTask._pick_book_row(rows, 'zhange', '', 6, [], set())
         self.assertIsNone(hit)
 
 
