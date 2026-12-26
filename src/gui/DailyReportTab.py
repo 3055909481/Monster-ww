@@ -814,11 +814,12 @@ class DailyReportTab(CustomTab):
         key = str(card_data.get('account_key') or '').strip()
         if not key:
             return
+        folder = self.executor.config_folder if self.executor is not None else 'configs'
         display = str(card_data.get('account') or mask_account(key) or key)
         configured_keys = set()
         try:
             from src.task.account.MultiAccountConfigStore import MultiAccountConfigStore
-            for row in MultiAccountConfigStore(self._config_folder()).load():
+            for row in MultiAccountConfigStore(folder).load():
                 if isinstance(row, dict) and row.get('account_key'):
                     configured_keys.add(str(row['account_key']).strip())
         except Exception:
@@ -836,10 +837,10 @@ class DailyReportTab(CustomTab):
         dialog.cancel_button.setText(self.tr('取消'))
         if not dialog.exec():
             return
-        result = delete_account_card(self._config_folder(), key)
+        result = delete_account_card(folder, key)
         if self._selected_account == key:
             self._selected_account = None
-        self.refresh()
+        self._refresh()
         if result.get('is_configured'):
             show_toast(self, self.tr('已清空「{acct}」的看板档案与历史记录').format(acct=display), tone='success')
         else:

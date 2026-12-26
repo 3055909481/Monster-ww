@@ -328,6 +328,28 @@ class TestDailyReportTabQtCards(unittest.TestCase):
             tab.deleteLater()
             app.processEvents()
 
+    def test_delete_account_card_button_removes_local_account_and_refreshes(self):
+        import os
+        os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
+        from PySide6.QtWidgets import QApplication
+        app = QApplication.instance() or QApplication([])
+        with tempfile.TemporaryDirectory() as folder:
+            DailyReportStore(folder).record_step(
+                'forgery', {'地区': '瑾珑·梦州'}, 80, account='', server='')
+            from src.gui.DailyReportTab import DailyReportTab
+            tab = DailyReportTab()
+            tab.executor = SimpleNamespace(config_folder=folder)
+            tab._refresh()
+            cards = tab._filtered_cards()
+            self.assertEqual([c['account_key'] for c in cards], ['本地账号'])
+            with patch('src.gui.DailyReportTab.Dialog') as mock_dialog, \
+                    patch('src.gui.DailyReportTab.show_toast'):
+                mock_dialog.return_value.exec.return_value = True
+                tab._delete_account_card(cards[0])
+            self.assertEqual(tab._filtered_cards(), [])
+            tab.deleteLater()
+            app.processEvents()
+
     def test_kuro_sync_error_toast_masks_account_key(self):
         import os
         os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
