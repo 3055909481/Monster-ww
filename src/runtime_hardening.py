@@ -760,7 +760,7 @@ def repair_stale_schedule_tasks(service=None):
 def _patch_adb_scan_guard():
     """Skip ADB/emulator scans on PC installs when the framework lacks the guard.
 
-    Older Mon-script refreshes emulators on every startup/hourly tick, starting
+    Older framework builds refresh emulators on every startup/hourly tick, starting
     the bundled adb.exe server and probing emulator ports even for PC-only users.
     The framework fix adds ``_should_scan_adb``; this is the fallback for the
     installed framework version.

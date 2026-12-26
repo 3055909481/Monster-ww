@@ -459,6 +459,22 @@ _basic_desc.update({
     'AK Accelerator Path': 'AK 加速器 AK.exe 完整路径；留空则使用默认安装位置 D:\\Program Files\\AKPlatform\\AK.exe',
 })
 
+# 窗口轮询 / 空闲探测开关（P1）：默认值保持原行为（200ms 轮询、不懒启动、overlay 校验进程映像）。
+_WINDOW_POLL_KEYS = {
+    'Window Poll Interval (ms)': 200,
+    'Lazy Window Polling': False,
+    'Verify Overlay Process': True,
+}
+basic_config_option.default_config.update(_WINDOW_POLL_KEYS)
+_basic_type['Window Poll Interval (ms)'] = {'group': 'Game', 'min': 50, 'max': 5000}
+_basic_type['Lazy Window Polling'] = {'group': 'Game'}
+_basic_type['Verify Overlay Process'] = {'group': 'Game'}
+_basic_desc.update({
+    'Window Poll Interval (ms)': '游戏窗口状态轮询间隔（毫秒），默认 200（与原行为一致，范围 50~5000）。调大可降低空闲期窗口枚举频率，但任务中窗口尺寸/最小化/分辨率变化的检测也会相应变慢',
+    'Lazy Window Polling': '开启后仅在任务运行/排队/启动中才轮询游戏窗口，空闲时不枚举窗口也不做进程查询；默认关闭。开启后空闲期窗口连接状态/分辨率变化不再自动刷新，任务启动时会主动刷新',
+    'Verify Overlay Process': '开启（默认）时用进程映像路径校验登录/协议弹窗属于游戏安装目录；关闭时仅按同进程 pid 判定（不查询进程映像），仍不会把其他程序的弹窗误判为游戏 overlay',
+})
+
 key_config_option = ConfigOption('Game Hotkey', {
     'Echo Key': 'q',
     'Liberation Key': 'r',
