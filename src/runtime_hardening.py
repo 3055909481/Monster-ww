@@ -805,6 +805,7 @@ def apply():
         logger.debug("hardening: legacy log cleanup skipped: %s", exc)
     applied = False
     for patch in (_patch_process_lookup_cache, _patch_adb_scan_guard, _patch_bitblt_capture,
+                  _patch_wgc_guard,
                   _patch_schedule_root,
                   _patch_schedule_author, apply_schedule_index_root_patch):
         try:
