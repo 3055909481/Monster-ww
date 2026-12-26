@@ -894,6 +894,42 @@ class BaseChar:
             self.logger.debug(f'wait_switch_cd {since_last_switch}')
             self.continues_normal_attack(1 - since_last_switch)
 
+    def hold_mouse(self, seconds, until=None, min_time=0.0):
+        """按住左键最多 seconds 秒; until() 成立且已按满 min_time 就提前松开。不管怎样退出都会松开。
+
+        Returns:
+            bool: until 成立而提前松开返回 True, 按满时长返回 False。
+        """
+        self.check_combat()
+        start = time.time()
+        hit = False
+        self.task.mouse_down()
+        try:
+            while time.time() - start < seconds:
+                if until is not None and time.time() - start >= min_time and until():
+                    hit = True
+                    break
+                self.task.next_frame()
+        finally:
+            self.task.mouse_up()
+        self.sleep(0.01)
+        return hit
+
+    def tap_until(self, send, done, time_out, interval=0.12):
+        """每 interval 秒做一次 send(), 直到 done() 成立或超时。返回 done 是否成立。"""
+        start = time.time()
+        last = 0
+        while time.time() - start < time_out:
+            if done():
+                return True
+            now = time.time()
+            if now - last >= interval:
+                send()
+                last = now
+            self.check_combat()
+            self.task.next_frame()
+        return bool(done())
+
     def continues_normal_attack(self, duration, interval=0.1, after_sleep=0, click_resonance_if_ready_and_return=False,
                                 until_con_full=False):
         """持续进行普通攻击一段时间。
