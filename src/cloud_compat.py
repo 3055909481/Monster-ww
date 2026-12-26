@@ -718,6 +718,15 @@ def close_cloud_browser(device_manager):
         device_manager.capture_method = None
     except Exception:
         pass
+    interaction = getattr(device_manager, 'interaction', None)
+    if interaction is not None and (
+        getattr(interaction, 'capture', None) is capture_method
+        or type(interaction).__name__ == 'BrowserInteraction'
+    ):
+        try:
+            device_manager.interaction = None
+        except Exception:
+            pass
     return True
 
 
@@ -751,6 +760,18 @@ def switch_cloud_browser_profile(device_manager, account_key, config_folder=None
     browser_cfg['user_data_dir'] = target_dir
     logger.info(f'switching cloud browser profile to {target_dir}')
     device_manager.do_start()
+    new_capture = getattr(device_manager, 'capture_method', None)
+    interaction = getattr(device_manager, 'interaction', None)
+    if (
+        new_capture is not None
+        and type(new_capture).__name__ == 'BrowserCaptureMethod'
+        and getattr(interaction, 'capture', None) is not new_capture
+    ):
+        try:
+            from Mon.device.interaction import BrowserInteraction
+            device_manager.interaction = BrowserInteraction(new_capture)
+        except Exception as error:
+            logger.warning(f'rebind BrowserInteraction failed: {error}')
     return True
 
 

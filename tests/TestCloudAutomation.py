@@ -104,10 +104,43 @@ class TestCloudProfiles(unittest.TestCase):
 
     def test_close_cloud_browser_clears_capture_method(self):
         cm = SimpleNamespace(close=Mock())
-        dm = SimpleNamespace(capture_method=cm)
+        stale_interaction = SimpleNamespace(capture=cm)
+        dm = SimpleNamespace(capture_method=cm, interaction=stale_interaction)
         self.assertTrue(cloud_compat.close_cloud_browser(dm))
         cm.close.assert_called_once()
         self.assertIsNone(dm.capture_method)
+        self.assertIsNone(dm.interaction)
+
+    def test_switch_cloud_browser_profile_rebinds_stale_browser_interaction(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg_dir = os.path.join(tmp, 'configs')
+            os.makedirs(cfg_dir)
+
+            class BrowserCaptureMethod:
+                def __init__(self):
+                    self.page = object()
+
+                def connected(self):
+                    return True
+
+                def close(self):
+                    pass
+
+            old_cm = BrowserCaptureMethod()
+            new_cm = BrowserCaptureMethod()
+            stale_inter = SimpleNamespace(capture=old_cm)
+            dm = SimpleNamespace(
+                browser_config={},
+                capture_method=old_cm,
+                interaction=stale_inter,
+                do_start=lambda: setattr(dm, 'capture_method', new_cm),
+            )
+            fake_cls = Mock(side_effect=lambda cap: SimpleNamespace(capture=cap))
+            with patch('src.cloud_compat.time.sleep'), \
+                    patch('Mon.device.interaction.BrowserInteraction', fake_cls):
+                self.assertTrue(cloud_compat.switch_cloud_browser_profile(dm, 'acctB', config_folder=cfg_dir))
+            fake_cls.assert_called_once_with(new_cm)
+            self.assertIs(dm.interaction.capture, new_cm)
 
     def test_open_cloud_login_browser_uses_consistent_cdp_flags_and_cleans_port_file(self):
         with tempfile.TemporaryDirectory() as tmp:

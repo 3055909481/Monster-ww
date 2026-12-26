@@ -4,7 +4,7 @@ import re
 
 from Mon import Logger, TaskDisabledException
 from src.Labels import Labels
-from src.task.BaseWWTask import number_re
+from src.task.BaseWWTask import NOTIFICATION_RED, number_re
 from src.task.CultivationTask import CultivationTask
 from src.task.FarmEchoTask import FarmEchoTask
 from src.task.ForgeryTask import ForgeryTask
@@ -19,6 +19,17 @@ from src.task.EchoBoxMixin import EchoBoxMixin
 from src.task.task_icons import task_icon
 
 logger = Logger.get_logger(__name__)
+
+BATTLE_PASS_TITLE = re.compile(r'^(?:先[约約][电電][台臺]|Pioneer\s*Podcast|先駆ラジオ)$', re.I)
+BATTLE_PASS_UNLOCK = re.compile(r'^(?:立即解[锁鎖]|Unlock Now)$', re.I)
+BATTLE_PASS_CONFIRM = re.compile(r'^(?:确定|確定|Confirm|OK)$', re.I)
+EVENTS_HEADER = re.compile(r'^(推荐活动|推薦活動|Featured Events|Recommended Events|Events)$', re.I)
+GIFT_EVENT = re.compile(r'赠礼|贈禮|签到|簽到|献礼|獻禮|\b(?:gifts?|check[ -]?in|log[ -]?in)\b', re.I)
+CLAIM_CARD = re.compile(r'^(可[领領]取|Claimable|Claim)$', re.I)
+CHECK_IN_STATE = re.compile(r'^(?:[待已](?:签到|簽到|[领領]取)|Claimed|Locked|Not Claimed)$', re.I)
+CLAIM_GIFT = re.compile(r'^(?:(?:免费|免費|全部|可)?[领領]取(?:[奖獎][励勵])?|Claim(?: All| Rewards?)?)$', re.I)
+GIFT_RESTRICTIONS = re.compile(r'购买|購買|消耗|充值|自选|自選|兑换|兌換|purchase|spend|select one|exchange', re.I)
+REWARD_POPUP = re.compile(r'^(?:获得|獲得|获得物品|獲得物品|获得奖励|獲得獎勵|Items Obtained|Rewards Obtained)$', re.I)
 
 CHECK_WEEKLY_GARDEN = 'Check Weekly Garden'
 AUTO_FARM_NIGHTMARE_NEST = 'Auto Farm all Nightmare Nest'
@@ -533,15 +544,16 @@ class DailyTask(EchoBoxMixin, WWOneTimeTask, BaseCombatTask):
         if self.is_browser():
             if self.find_one(Labels.esc_setting):
                 return False
-            # Reject Terminal IDs and progress fractions in place of a level.
-            return len(self.ocr(0.2, 0.13, 0.32, 0.22, match=re.compile(r'^(?:Lv\.?\s*)?\d{1,3}$', re.I))) == 1
+            if len(self.ocr(0.048, 0.03, 0.23, 0.095, match=BATTLE_PASS_TITLE)) != 1:
+                return False
+            # The level badge sits to the left of the XP fraction.
+            return len(self.ocr(0.12, 0.17, 0.20, 0.26, match=re.compile(r'^(?:Lv\.?\s*)?\d{1,3}$', re.I))) == 1
         return bool(self.ocr(0.2, 0.13, 0.32, 0.22, match=re.compile(r'\d+')))
 
     def _terminal_battle_pass(self):
         if not self.find_one(Labels.esc_setting):
             return None
-        entries = self.ocr(0.40, 0.20, 0.94, 0.36,
-                           match=re.compile(r'^(?:先[约約][电電][台臺]|Pioneer\s*Podcast|先駆ラジオ)$', re.I))
+        entries = self.ocr(0.40, 0.20, 0.94, 0.36, match=BATTLE_PASS_TITLE)
         return entries[0] if len(entries) == 1 else None
 
     def _open_battle_pass(self):
@@ -562,22 +574,112 @@ class DailyTask(EchoBoxMixin, WWOneTimeTask, BaseCombatTask):
                 self.send_key_up('alt')
         return self.wait_until(self.battle_pass_open, time_out=10, settle_time=1)
 
+    def _battle_pass_reward_confirm(self):
+        # Read a single frame. The paid unlock and free dismissal share a row.
+        texts = self.ocr(0.16, 0.18, 0.84, 0.96, threshold=0.8)
+        if not self.find_boxes(texts, REWARD_POPUP, self.box_of_screen(0.35, 0.19, 0.65, 0.34)):
+            return None
+        if self.find_boxes(texts, GIFT_RESTRICTIONS):
+            return None
+        unlock = self.find_boxes(texts, BATTLE_PASS_UNLOCK)
+        confirm = self.find_boxes(texts, BATTLE_PASS_CONFIRM)
+        if len(unlock) != 1 or len(confirm) != 1:
+            return None
+        if not self.find_boxes(unlock, boundary=self.box_of_screen(0.21, 0.85, 0.46, 0.96)):
+            return None
+        if self.find_boxes(confirm, boundary=self.box_of_screen(0.54, 0.85, 0.79, 0.96)):
+            return confirm[0]
+
+    def _wait_for_battle_pass_rewards(self):
+        confirmed = False
+
+        def page_ready():
+            nonlocal confirmed
+            if button := self._battle_pass_reward_confirm():
+                if not confirmed:
+                    self.click(button, after_sleep=0.5)
+                    confirmed = True
+                return False
+            return self.battle_pass_open()
+
+        return self.wait_until(page_ready, time_out=10, settle_time=1)
+
     def claim_battle_pass(self):
         self.log_info(self.tr('battle pass'))
         opened = self._open_battle_pass()
-        if not opened:
-            self.log_error(self.tr('can not battle pass, maybe ended'))
-        else:
+        if opened:
             self.click_relative(0.04, 0.3, after_sleep=1)
             self.click_relative(0.68, 0.91, hcenter=True, after_sleep=3)
             self.click_relative(0.04, 0.17, after_sleep=2)
-            self.click_relative(0.68, 0.91, hcenter=True, after_sleep=2)
-            self.wait_ocr(0.2, 0.13, 0.32, 0.22, match=re.compile(r'\d+'),
-                          post_action=lambda: self.click(0.68, 0.91, after_sleep=1), settle_time=1,
-                          raise_if_not_found=False)
-            self.report_reward('battle_pass')
+            # Never send the claim coordinate through a dialog left by the first tab.
+            opened = self._wait_for_battle_pass_rewards()
+            if opened:
+                self.click_relative(0.68, 0.91, hcenter=True, after_sleep=2)
+                opened = self._wait_for_battle_pass_rewards()
+                if opened:
+                    self.report_reward('battle_pass')
+        if not opened:
+            self.log_warning(self.tr('Battle Pass page not detected. Skipping rewards.'), screenshot=True)
         self.ensure_main()
         return bool(opened)
+
+    def claim_version_rewards(self):
+        self.info_set('current task', 'check version rewards')
+        try:
+            self.send_key('f1', after_sleep=1.5)
+            self.check_event_gifts()
+        except TaskDisabledException:
+            raise
+        except Exception as e:
+            self.log_warning(f'Skipping event gifts: {e}')
+        self.ensure_main(time_out=20)
+        try:
+            self.claim_mail(only_if_new=True)
+        except TaskDisabledException:
+            raise
+        except Exception as e:
+            self.log_warning(f'Skipping version mail: {e}')
+            self.ensure_main(time_out=20)
+
+    def check_event_gifts(self):
+        visited = set()
+        for _ in range(3):
+            texts = self.ocr(log=False)
+            if not self.find_boxes(texts, EVENTS_HEADER, self.box_of_screen(0, 0, 0.3, 0.12)):
+                return
+            sidebar = self.box_of_screen(0.078, 0.12, 0.21, 0.95)
+            for event in self.find_boxes(texts, GIFT_EVENT, sidebar):
+                if event.name in visited:
+                    continue
+                visited.add(event.name)
+                self.click(event, after_sleep=1.2)
+                if not self.claim_event_gift(event.name):
+                    return
+            arrow = self.box_of_screen(0.135, 0.925, 0.153, 0.945)
+            if self.calculate_color_percentage(NOTIFICATION_RED, arrow) < 0.25:
+                return
+            self.click(arrow, after_sleep=1)
+
+    def claim_event_gift(self, name):
+        texts = self.ocr(log=False)
+        title = self.box_of_screen(0.5, 0.09, 1, 0.25)
+        if not any(b.name == name for b in self.find_boxes(texts, boundary=title)):
+            return True
+        if self.find_boxes(texts, GIFT_RESTRICTIONS, self.box_of_screen(0.22, 0.1, 1, 0.96)):
+            return True
+        cards = self.box_of_screen(0.5, 0.3, 1, 0.86)
+        if self.find_boxes(texts, CHECK_IN_STATE, cards):
+            targets = self.find_boxes(texts, CLAIM_CARD, cards)
+        else:
+            targets = self.find_boxes(texts, CLAIM_GIFT, self.box_of_screen(0.74, 0.87, 0.98, 0.96))
+        if len(targets) != 1:
+            return True
+        self.log_info(f'Claiming event gift: {name}')
+        self.click(targets[0], after_sleep=1.5)
+        if not self.ocr(0.3, 0.15, 0.7, 0.35, match=REWARD_POPUP, log=False):
+            return False
+        self.back(after_sleep=1)
+        return True
 
     def open_daily(self):
         self.log_info(self.tr('open_daily'))
