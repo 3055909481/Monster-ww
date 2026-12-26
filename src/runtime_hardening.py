@@ -56,13 +56,48 @@ PROCESS_CACHE_MAX = 512
 EMPTY_PROCESS = ("", "", "")
 
 
+def _query_image_name_limited(pid):
+    """Return the process image path via QUERY_LIMITED only (no PEB/VM_READ)."""
+    try:
+        import ctypes
+        import ctypes.wintypes as wt
+
+        k32 = ctypes.WinDLL('kernel32', use_last_error=True)
+        k32.OpenProcess.restype = wt.HANDLE
+        k32.OpenProcess.argtypes = [wt.DWORD, wt.BOOL, wt.DWORD]
+        k32.QueryFullProcessImageNameW.restype = wt.BOOL
+        k32.QueryFullProcessImageNameW.argtypes = [
+            wt.HANDLE, wt.DWORD, wt.LPWSTR, ctypes.POINTER(wt.DWORD),
+        ]
+        k32.CloseHandle.argtypes = [wt.HANDLE]
+        handle = k32.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
+        if not handle:
+            return ""
+        try:
+            buf = ctypes.create_unicode_buffer(32768)
+            size = wt.DWORD(len(buf))
+            if not k32.QueryFullProcessImageNameW(handle, 0, buf, ctypes.byref(size)):
+                return ""
+            return buf.value
+        finally:
+            k32.CloseHandle(handle)
+    except Exception:
+        return ""
+
+
 def _patch_process_lookup_cache():
-    """Cache ``get_exe_by_hwnd`` per pid.
+    """Cache and harden ``get_exe_by_hwnd`` per pid.
 
     ``HwndWindow.update_window_size()`` runs every 200 ms and ``find_hwnd``
     calls ``get_exe_by_hwnd`` for every visible window, which repeats process
-    metadata queries for the whole session even when no task is running. Cache
-    positive results for 5 minutes and negative results for 5 seconds.
+    metadata queries for the whole session even when no task is running.
+
+    The framework implementation also calls ``psutil.Process.cmdline()`` (which
+    prefers the PEB path requiring PROCESS_VM_READ) on every lookup. A VM_READ
+    handle on the protected game process is a cheat/script signature, so this
+    patch replaces the lookup with QUERY_LIMITED + QueryFullProcessImageNameW
+    and keeps the command line empty. Cache positive results for 5 minutes and
+    negative results for 5 seconds.
     """
     try:
         from Mon.util import win32_window
@@ -77,10 +112,9 @@ def _patch_process_lookup_cache():
         logger.warning("hardening: win32process unavailable: %s", exc)
         return False
 
-    original = win32_window.get_exe_by_hwnd
     cache = {}
 
-    def cached_get_exe_by_hwnd(hwnd, _original=original, _cache=cache):
+    def cached_get_exe_by_hwnd(hwnd, _cache=cache):
         try:
             if not win32_window.win32gui.IsWindow(hwnd):
                 return EMPTY_PROCESS
@@ -95,9 +129,8 @@ def _patch_process_lookup_cache():
             ttl = PROCESS_CACHE_TTL if any(hit[1]) else PROCESS_CACHE_NEGATIVE_TTL
             if now - hit[0] < ttl:
                 return hit[1]
-        result = _original(hwnd)
-        if not isinstance(result, tuple) or len(result) != 3:
-            result = EMPTY_PROCESS
+        exe = _query_image_name_limited(pid)
+        result = (exe.rsplit("\\", 1)[-1], exe, "") if exe else EMPTY_PROCESS
         if len(_cache) >= PROCESS_CACHE_MAX:
             _cache.clear()
         _cache[pid] = (now, result)
@@ -105,7 +138,7 @@ def _patch_process_lookup_cache():
 
     win32_window.get_exe_by_hwnd = cached_get_exe_by_hwnd
     win32_window._appruntime_lookup_cache = True
-    logger.info("hardening: process lookup cache installed")
+    logger.info("hardening: process lookup cache installed (limited image query only)")
     return True
 
 
@@ -724,6 +757,46 @@ def repair_stale_schedule_tasks(service=None):
         return 0
 
 
+def _patch_adb_scan_guard():
+    """Skip ADB/emulator scans on PC installs when the framework lacks the guard.
+
+    Older framework builds refresh emulators on every startup/hourly tick, starting
+    the bundled adb.exe server and probing emulator ports even for PC-only users.
+    The framework fix adds ``_should_scan_adb``; this is the fallback for the
+    installed framework version.
+    """
+    try:
+        from Mon.device.DeviceManager import DeviceManager
+    except Exception as exc:
+        logger.warning("hardening: DeviceManager import skipped: %s", exc)
+        return False
+    if hasattr(DeviceManager, "_should_scan_adb"):
+        return False
+    installed = False
+    for name in ("refresh_emulators", "refresh_phones"):
+        original = getattr(DeviceManager, name, None)
+        if original is None or getattr(original, "_appruntime_adb_guard", False):
+            continue
+
+        def guarded(self, current=False, _original=original):
+            if getattr(self, "windows_capture_config", None) is not None:
+                cfg = getattr(self, "config", None)
+                preferred = cfg.get("preferred") if cfg else ""
+                capture = cfg.get("capture") if cfg else None
+                if capture != "adb" and (
+                    not preferred or preferred.startswith("pc") or preferred == "browser"
+                ):
+                    return None
+            return _original(self, current)
+
+        guarded._appruntime_adb_guard = True
+        setattr(DeviceManager, name, guarded)
+        installed = True
+    if installed:
+        logger.info("hardening: adb scan guard installed")
+    return installed
+
+
 def apply():
     """Install every hardening patch. Idempotent; failures are logged and skipped."""
     try:
@@ -731,7 +804,7 @@ def apply():
     except Exception as exc:
         logger.debug("hardening: legacy log cleanup skipped: %s", exc)
     applied = False
-    for patch in (_patch_process_lookup_cache, _patch_bitblt_capture,
+    for patch in (_patch_process_lookup_cache, _patch_adb_scan_guard, _patch_bitblt_capture,
                   _patch_schedule_root,
                   _patch_schedule_author, apply_schedule_index_root_patch):
         try:
