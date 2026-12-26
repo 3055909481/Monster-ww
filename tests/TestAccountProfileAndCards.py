@@ -397,5 +397,79 @@ class TestDailyReportTabQtCards(unittest.TestCase):
         app.processEvents()
 
 
+class TestDeleteAccountCard(unittest.TestCase):
+    def test_delete_local_account_removes_card_completely(self):
+        from src.task.account.AccountProfileStore import delete_account_card
+        with tempfile.TemporaryDirectory() as folder:
+            DailyReportStore(folder).record_step(
+                'forgery', {'地区': '瑾珑·梦州'}, 80, account='', server='')
+            cards_before = build_account_cards_data(folder)['cards']
+            self.assertEqual([c['account_key'] for c in cards_before], ['本地账号'])
+
+            res = delete_account_card(folder, '本地账号')
+            self.assertFalse(res['is_configured'])
+            self.assertEqual(res['report_days_removed'], 1)
+            self.assertEqual(build_account_cards_data(folder)['cards'], [])
+
+    def test_delete_unconfigured_account_cleans_profile_reports_and_feature_codes(self):
+        from datetime import timedelta
+        from src.task.account.AccountProfileStore import delete_account_card
+        from src.task.account.FeatureCodeStore import FeatureCodeStore
+        with tempfile.TemporaryDirectory() as folder:
+            key = '13100009999'
+            today = datetime.now()
+            yesterday = today - timedelta(days=1)
+            DailyReportStore(folder).record_step(
+                'forgery', {'地区': '瑾珑·梦州'}, 40, account=key, server='国服', now=yesterday)
+            DailyReportStore(folder).record_step(
+                'forgery', {'地区': '瑾珑·梦州'}, 80, account=key, server='国服', now=today)
+            AccountProfileStore(folder).update_identity(
+                key, nickname='临时号', feature_code='111222333', union_level=60)
+            FeatureCodeStore(folder).learn(key, '111222333')
+
+            res = delete_account_card(folder, key)
+            self.assertFalse(res['is_configured'])
+            self.assertTrue(res['profile_deleted'])
+            self.assertEqual(res['report_days_removed'], 2)
+            self.assertEqual(res['feature_codes_removed'], 1)
+            self.assertIsNone(FeatureCodeStore(folder).account_for('111222333'))
+            self.assertEqual(build_account_cards_data(folder)['cards'], [])
+
+    def test_delete_configured_account_preserves_multi_account_login(self):
+        from src.task.account.AccountProfileStore import delete_account_card
+        from src.task.account.FeatureCodeStore import FeatureCodeStore
+        with tempfile.TemporaryDirectory() as folder:
+            key = '13100008888'
+            MultiAccountConfigStore(folder).save([
+                {'account_key': key, 'server': '国服', 'task': None, 'config': {}, 'enabled': True},
+            ])
+            DailyReportStore(folder).record_step(
+                'forgery', {'地区': '瑾珑·梦州'}, 80, account=key, server='国服')
+            AccountProfileStore(folder).update_identity(
+                key, nickname='主号', feature_code='222333444', union_level=80)
+            FeatureCodeStore(folder).learn(key, '222333444')
+
+            res = delete_account_card(folder, key)
+            self.assertTrue(res['is_configured'])
+            self.assertTrue(res['profile_deleted'])
+            self.assertEqual(res['report_days_removed'], 1)
+            self.assertEqual(res['feature_codes_removed'], 0)
+            self.assertEqual(FeatureCodeStore(folder).account_for('222333444'), key)
+            self.assertEqual(len(MultiAccountConfigStore(folder).load()), 1)
+            cards_after = build_account_cards_data(folder)['cards']
+            self.assertEqual(len(cards_after), 1)
+            self.assertEqual(cards_after[0]['history'], [])
+            self.assertEqual(cards_after[0]['nickname'], '')
+
+    def test_cards_filter_internal_and_corrupt_tuple_keys(self):
+        with tempfile.TemporaryDirectory() as folder:
+            store = AccountProfileStore(folder)
+            store.record_current_team('', ['Aemeath', 'Linnai', 'Mornye'])
+            store.update_identity("('1327523', '109506193')", nickname='bad')
+            store.update_identity('13100007250', nickname='好号')
+            cards = build_account_cards_data(folder)['cards']
+            self.assertEqual([c['account_key'] for c in cards], ['13100007250'])
+
+
 if __name__ == '__main__':
     unittest.main()

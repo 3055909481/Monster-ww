@@ -89,12 +89,14 @@ def list_endgame_accounts():
         items.append((key, label))
 
     try:
-        from src.task.account.AccountProfileStore import AccountProfileStore
+        from src.task.account.AccountProfileStore import AccountProfileStore, _is_internal_or_corrupt_key
         from src.task.account.MultiAccountConfigStore import display_account
         profiles = AccountProfileStore(config_dir()).load().get('profiles', {})
         for raw_key, entry in profiles.items():
             key = str(raw_key or '').strip()
             if not key or key in seen or not isinstance(entry, dict):
+                continue
+            if _is_internal_or_corrupt_key(key):
                 continue
             seen.add(key)
             server = str(entry.get('server') or '').strip()
@@ -109,14 +111,25 @@ def list_endgame_accounts():
 
 def resolve_task_account(task):
     """Determine the target account key for an endgame task or flow."""
-    explicit = str(getattr(task, 'endgame_account_key', None) or '').strip()
-    if explicit:
-        return explicit
+    for attr in ('endgame_account_key', '_flow_account_key'):
+        explicit = str(getattr(task, attr, None) or '').strip()
+        if explicit and not (explicit.startswith('(') and explicit.endswith(')')):
+            return explicit
+    try:
+        from src.schedule_runtime import current_account
+        current = str(current_account() or '').strip()
+        if current and not (current.startswith('(') and current.endswith(')')):
+            return current
+    except Exception:
+        pass
     try:
         if getattr(task, '_executor', None) is not None or getattr(task, 'frame', None) is not None:
             from src.task.account.FeatureCodeStore import resolve_account
-            resolved = str(resolve_account(task, folder=str(config_dir())) or '').strip()
-            if resolved:
+            raw = resolve_account(task, folder=str(config_dir()))
+            if isinstance(raw, (tuple, list)):
+                raw = raw[0] if raw else None
+            resolved = str(raw or '').strip()
+            if resolved and not (resolved.startswith('(') and resolved.endswith(')')):
                 return resolved
     except Exception as e:
         logger.debug(f'endgame: resolve account by feature failed: {e}')

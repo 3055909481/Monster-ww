@@ -33,7 +33,7 @@ from Mon.ui.qt.widget.CustomTab import CustomTab
 
 from src.daily_report import DailyReportStore, mask_account, step_run_count
 from src.task.account.AccountProfileStore import (
-    AccountProfileStore, build_account_cards_data, fetch_kuro_widget,
+    AccountProfileStore, build_account_cards_data, delete_account_card, fetch_kuro_widget,
 )
 from src.task.account.FeatureCodeStore import FeatureCodeStore
 from src.task.account.MultiAccountConfigStore import import_launcher_accounts
@@ -803,8 +803,47 @@ class DailyReportTab(CustomTab):
         cfg_btn.clicked.connect(lambda _=False, d=card_data: self._open_profile_dialog(d))
         foot.addWidget(cfg_btn)
 
+        del_btn = Button(self.tr('删除'), variant='subtle', size='small', parent=card)
+        del_btn.clicked.connect(lambda _=False, d=card_data: self._delete_account_card(d))
+        foot.addWidget(del_btn)
+
         outer.addLayout(foot)
         return card
+
+    def _delete_account_card(self, card_data):
+        key = str(card_data.get('account_key') or '').strip()
+        if not key:
+            return
+        display = str(card_data.get('account') or mask_account(key) or key)
+        configured_keys = set()
+        try:
+            from src.task.account.MultiAccountConfigStore import MultiAccountConfigStore
+            for row in MultiAccountConfigStore(self._config_folder()).load():
+                if isinstance(row, dict) and row.get('account_key'):
+                    configured_keys.add(str(row['account_key']).strip())
+        except Exception:
+            configured_keys = set()
+        if key in configured_keys:
+            msg = self.tr(
+                '「{acct}」属于已配置多账号：确认后将清空该账号的看板档案与所有历史记录（不会删除多账号登录配置）。'
+            ).format(acct=display)
+        else:
+            msg = self.tr(
+                '确定删除「{acct}」卡片及其所有每日执行记录吗？删除后该卡片将从看板移除。'
+            ).format(acct=display)
+        dialog = Dialog(self.window(), self.tr('删除账号卡片'), message=msg)
+        dialog.ok_button.setText(self.tr('删除'))
+        dialog.cancel_button.setText(self.tr('取消'))
+        if not dialog.exec():
+            return
+        result = delete_account_card(self._config_folder(), key)
+        if self._selected_account == key:
+            self._selected_account = None
+        self.refresh()
+        if result.get('is_configured'):
+            show_toast(self, self.tr('已清空「{acct}」的看板档案与历史记录').format(acct=display), tone='success')
+        else:
+            show_toast(self, self.tr('已删除「{acct}」卡片及其历史记录').format(acct=display), tone='success')
 
     # --------------------------------------------------------------- drawer (detail & history)
     def _toggle_drawer(self, account_key, mode):

@@ -269,6 +269,34 @@ class TestCloudProfiles(unittest.TestCase):
             self.assertEqual(st_ok['expired_reason'], '')
             self.assertEqual(st_ok['cookie_count'], 8)
 
+    def test_is_cloud_profile_busy_false_when_pc_capture_or_browser_disconnected(self):
+        from src.cloud_compat import _is_cloud_profile_busy
+
+        profile = r'C:\tmp\cloud_profiles\1317250-abcd'
+        # PC capture method with stale browser_config['user_data_dir'] -> not busy
+        pc_dm = SimpleNamespace(
+            capture_method=SimpleNamespace(hwnd=123),
+            browser_config={'user_data_dir': profile},
+        )
+        with patch.object(og, 'device_manager', pc_dm):
+            self.assertFalse(_is_cloud_profile_busy(profile))
+
+        # Browser capture method but disconnected (browser closed manually) -> not busy
+        dead_browser_dm = SimpleNamespace(
+            capture_method=SimpleNamespace(page=object(), connected=lambda: False),
+            browser_config={'user_data_dir': profile},
+        )
+        with patch.object(og, 'device_manager', dead_browser_dm):
+            self.assertFalse(_is_cloud_profile_busy(profile))
+
+        # Browser capture method, connected, matching profile -> busy
+        live_browser_dm = SimpleNamespace(
+            capture_method=SimpleNamespace(page=object(), connected=lambda: True),
+            browser_config={'user_data_dir': profile},
+        )
+        with patch.object(og, 'device_manager', live_browser_dm):
+            self.assertTrue(_is_cloud_profile_busy(profile))
+
     def test_verify_and_renew_cloud_session_valid_and_expired(self):
         import json as _json
         with tempfile.TemporaryDirectory() as tmp:
@@ -619,6 +647,40 @@ class TestCloudStatusDetection(unittest.TestCase):
             with self.assertRaises(CloudAuthRequiredException):
                 flow._wait_for_cloud_ready(account_key='1327523')
             self.assertEqual(flow.check_cloud_status.call_count, 3)
+
+    def test_wait_for_cloud_ready_retries_auth_after_15s_and_marks_valid_on_queue(self):
+        from src.task.BaseWWTask import CloudAuthRequiredException
+
+        flow = CustomFlowTask.__new__(CustomFlowTask)
+        flow.tr = lambda msg, **kw: msg
+        flow.log_info = Mock()
+        flow.sleep = Mock()
+        flow.sleep_check = Mock()
+        flow.set_flow_detail = Mock()
+        flow.info_set = Mock()
+        flow.wait_login = Mock(side_effect=[False, True])
+        flow._executor = SimpleNamespace(config_folder='.')
+        with patch.object(og, 'my_app', SimpleNamespace(logged_in=False)), \
+                patch('src.cloud_compat.mark_cloud_session_valid') as mark_valid, \
+                patch('src.task.CustomFlowTask.time.monotonic', side_effect=[
+                    0.0,   # launch_at
+                    20.0,  # loop 1 (>15s elapsed)
+                    22.0,  # loop 2 (queue)
+                    27.0,  # deadline extend
+                    28.0,  # loop 3
+                    30.0,  # diag check
+                    35.0,  # loop 4 (login ready)
+                ]):
+            flow.wait_login = Mock(side_effect=[False, True])
+            flow.check_cloud_status = Mock(side_effect=[
+                CloudAuthRequiredException('late transient'),
+                'queue',
+                None,
+                None,
+            ])
+            self.assertTrue(flow._wait_for_cloud_ready(account_key='1317250'))
+            self.assertGreaterEqual(flow.check_cloud_status.call_count, 3)
+            self.assertGreaterEqual(mark_valid.call_count, 1)
 
 
 class TestCustomFlowCloudMode(unittest.TestCase):

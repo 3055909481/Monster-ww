@@ -73,6 +73,15 @@ class BaseCombatTaskRecordTeamTest(unittest.TestCase):
                 # Calling again with same team does not fail
                 task._record_current_team_for_account()
 
+    def test_resolve_task_account_unpacks_feature_code_tuple(self):
+        from src.endgame.accounts import resolve_task_account
+
+        task = SimpleNamespace(_executor=object(), frame=None)
+        with mock.patch('src.schedule_runtime.current_account', return_value=''), \
+                mock.patch('src.task.account.FeatureCodeStore.resolve_account',
+                           return_value=('1327523', '109506193')):
+            self.assertEqual(resolve_task_account(task), '1327523')
+
 
 class TeamRecommendationMatcherTest(unittest.TestCase):
     def test_format_recommended_label_no_duplicate(self):

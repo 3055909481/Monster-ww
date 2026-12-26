@@ -110,6 +110,20 @@ class FeatureCodeStore:
         code = str(feature_code) if feature_code else None
         return self.load().get(code) if code else None
 
+    def remove_account(self, account_key):
+        """删除所有映射到 ``account_key`` 的特征码记录，返回删除条数。"""
+        target = str(account_key or '').strip()
+        if not target:
+            return 0
+        codes = self.load()
+        to_delete = [code for code, key in codes.items() if key == target]
+        if not to_delete:
+            return 0
+        for code in to_delete:
+            codes.pop(code, None)
+        self.save(codes)
+        return len(to_delete)
+
     @staticmethod
     def _write_json(path, document):
         content = json.dumps(document, ensure_ascii=False, indent=2, allow_nan=False)

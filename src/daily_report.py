@@ -415,6 +415,75 @@ class DailyReportStore:
         self._save(data)
         return step
 
+    def delete_account(self, account_key):
+        """Remove ``account_key`` (and its masked display key) from today and all archived days.
+
+        Returns the number of day buckets modified.
+        """
+        raw_key = str(account_key or '').strip()
+        if not raw_key:
+            return 0
+        targets = {raw_key}
+        masked = mask_account(raw_key)
+        if masked:
+            targets.add(masked)
+        with _STORE_LOCK:
+            data = self._read_raw()
+            if not data:
+                return 0
+            modified_days = set()
+            top_day = data.get('date')
+            top_accounts = data.get('accounts')
+            if isinstance(top_accounts, dict):
+                removed = False
+                for key in list(top_accounts):
+                    if key in targets:
+                        top_accounts.pop(key, None)
+                        removed = True
+                if removed:
+                    modified_days.add(str(top_day or '__top__'))
+            archive = data.get('archive')
+            if isinstance(archive, dict):
+                for day, entry in archive.items():
+                    if not isinstance(entry, dict):
+                        continue
+                    accs = entry.get('accounts')
+                    if not isinstance(accs, dict):
+                        continue
+                    removed = False
+                    for key in list(accs):
+                        if key in targets:
+                            accs.pop(key, None)
+                            removed = True
+                    if removed:
+                        modified_days.add(str(day))
+            if not modified_days:
+                return 0
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            content = json.dumps(data, ensure_ascii=False, indent=2, allow_nan=False)
+            temporary = None
+            try:
+                with tempfile.NamedTemporaryFile(mode='w', encoding='utf-8',
+                                                 dir=self.path.parent,
+                                                 prefix='.DailyReport-', suffix='.tmp',
+                                                 delete=False) as stream:
+                    temporary = Path(stream.name)
+                    stream.write(content + '\n')
+                    stream.flush()
+                    os.fsync(stream.fileno())
+                for attempt in range(5):
+                    try:
+                        os.replace(temporary, self.path)
+                        break
+                    except PermissionError:
+                        if attempt == 4:
+                            raise
+                        time.sleep(0.02)
+            finally:
+                if temporary is not None and temporary.exists():
+                    temporary.unlink()
+            return len(modified_days)
+
     def _save(self, data):
         # Keep the top-level document shaped for existing readers while
         # archiving this game day for the tab's date switcher.

@@ -506,6 +506,19 @@ def _is_cloud_profile_busy(profile_dir):
     cm = getattr(dm, 'capture_method', None)
     if cm is None:
         return False
+    is_browser_cm = (
+        type(cm).__name__ == 'BrowserCaptureMethod'
+        or hasattr(cm, 'page')
+        or hasattr(cm, 'cdp')
+    )
+    if not is_browser_cm:
+        return False
+    if callable(getattr(cm, 'connected', None)):
+        try:
+            if not cm.connected():
+                return False
+        except Exception:
+            return False
     bcfg = getattr(dm, 'browser_config', None)
     if not isinstance(bcfg, dict):
         return False

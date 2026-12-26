@@ -34,6 +34,16 @@ from src.task.routine.StaminaBudget import (
 
 PROFILE_NAME = 'AccountProfiles.json'
 DEFAULT_TEAM_ACCOUNT = '_default'
+
+
+def _is_internal_or_corrupt_key(key):
+    """Return True for internal storage keys (``_default``) or tuple-stringified keys."""
+    text = str(key or '').strip()
+    if not text or text == DEFAULT_TEAM_ACCOUNT:
+        return True
+    if text.startswith('(') and text.endswith(')') and ',' in text:
+        return True
+    return False
 STAMINA_RECOVERY_SECONDS = 360  # 1 Waveplate every 6 minutes (240 / 24h)
 BACKUP_STAMINA_CAP = 480
 WEEKLY_BOSS_CAP = 3
@@ -510,7 +520,11 @@ class AccountProfileStore:
             cleaned.append(name)
         if len(cleaned) != 3:
             return None
-        key = str(account_key or '').strip() or DEFAULT_TEAM_ACCOUNT
+        if isinstance(account_key, (tuple, list)):
+            account_key = account_key[0] if account_key else ''
+        key = str(account_key or '').strip()
+        if not key or _is_internal_or_corrupt_key(key):
+            key = DEFAULT_TEAM_ACCOUNT
 
         def apply(entry):
             entry['current_team'] = {
@@ -540,6 +554,20 @@ class AccountProfileStore:
         if any(not m or m == 'BaseChar' for m in cleaned):
             return []
         return cleaned
+
+    def delete_profile(self, account_key):
+        """Delete ``account_key`` from ``AccountProfiles.json``. Returns True if removed."""
+        key = str(account_key or '').strip()
+        if not key:
+            return False
+        with _PROFILE_LOCK:
+            data = self.load()
+            profiles = data.get('profiles')
+            if not isinstance(profiles, dict) or key not in profiles:
+                return False
+            profiles.pop(key, None)
+            self._save(data)
+            return True
 
     def _save(self, data):
         self.path.parent.mkdir(parents=True, exist_ok=True)
@@ -774,7 +802,7 @@ def build_account_cards_data(folder='configs', day=None, now=None):
     seen = set()
 
     def register(key):
-        if key and key not in seen:
+        if key and key not in seen and not _is_internal_or_corrupt_key(key):
             seen.add(key)
             ordered_keys.append(key)
 
@@ -1013,4 +1041,43 @@ def build_account_cards_data(folder='configs', day=None, now=None):
         'date': selected_day,
         'dates': dates,
         'cards': cards,
+    }
+
+
+def delete_account_card(folder, account_key):
+    """Delete an account card's profile and daily report history.
+
+    For non-configured accounts (e.g. fallback ``本地账号``), also removes any
+    feature-code mappings so the card does not immediately reappear on refresh.
+    Never removes multi-account login credentials from ``MultiAccountConfigStore``.
+    """
+    key = str(account_key or '').strip()
+    if not key:
+        return {
+            'profile_deleted': False,
+            'report_days_removed': 0,
+            'feature_codes_removed': 0,
+            'is_configured': False,
+        }
+    configured_keys = set()
+    try:
+        for row in MultiAccountConfigStore(folder).load():
+            if isinstance(row, dict) and row.get('account_key'):
+                configured_keys.add(str(row['account_key']).strip())
+    except Exception:
+        configured_keys = set()
+    is_configured = key in configured_keys
+    profile_deleted = AccountProfileStore(folder).delete_profile(key)
+    report_days_removed = DailyReportStore(folder).delete_account(key)
+    feature_codes_removed = 0
+    if not is_configured:
+        try:
+            feature_codes_removed = FeatureCodeStore(folder).remove_account(key)
+        except Exception:
+            feature_codes_removed = 0
+    return {
+        'profile_deleted': profile_deleted,
+        'report_days_removed': report_days_removed,
+        'feature_codes_removed': feature_codes_removed,
+        'is_configured': is_configured,
     }

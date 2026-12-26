@@ -583,6 +583,7 @@ class CustomFlowTask(WWOneTimeTask, BaseCombatTask):
         launch_at = time.monotonic()
         last_diag_at = launch_at
         auth_fail_count = 0
+        queue_marked_valid = False
         deadline = launch_at + time_out
         hard_deadline = launch_at + max(time_out, 1800)
         while time.monotonic() < deadline:
@@ -600,7 +601,7 @@ class CustomFlowTask(WWOneTimeTask, BaseCombatTask):
                 raise
             except CloudAuthRequiredException:
                 auth_fail_count += 1
-                if auth_fail_count < 3 and (time.monotonic() - launch_at) < 15:
+                if auth_fail_count < 3:
                     self.log_info(f'云鸣潮网页登录态暂未就绪，等待重试 ({auth_fail_count}/3)...')
                     self.sleep(2)
                     continue
@@ -619,6 +620,14 @@ class CustomFlowTask(WWOneTimeTask, BaseCombatTask):
                 self.sleep(1)
                 continue
             if status == 'queue':
+                if account_key and not queue_marked_valid:
+                    queue_marked_valid = True
+                    try:
+                        from src.cloud_compat import mark_cloud_session_valid
+                        cfg_folder = getattr(getattr(self, 'executor', None), 'config_folder', None)
+                        mark_cloud_session_valid(account_key, config_folder=cfg_folder)
+                    except Exception:
+                        pass
                 self.set_flow_detail('云鸣潮排队中，等待进入游戏...')
                 deadline = min(hard_deadline, max(deadline, time.monotonic() + 120))
                 self.sleep(5)
