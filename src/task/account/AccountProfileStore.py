@@ -33,6 +33,7 @@ from src.task.routine.StaminaBudget import (
 )
 
 PROFILE_NAME = 'AccountProfiles.json'
+DEFAULT_TEAM_ACCOUNT = '_default'
 STAMINA_RECOVERY_SECONDS = 360  # 1 Waveplate every 6 minutes (240 / 24h)
 BACKUP_STAMINA_CAP = 480
 WEEKLY_BOSS_CAP = 3
@@ -489,6 +490,56 @@ class AccountProfileStore:
                     pass
 
         return self._mutate(account_key, apply)
+
+    def record_current_team(self, account_key, members, now=None):
+        """Persist the active 3-character team for ``account_key`` (or default slot).
+
+        Only stores when ``members`` has exactly 3 distinct non-empty names and
+        none of them is ``'BaseChar'`` (unrecognized placeholder).
+        """
+        cleaned = []
+        seen = set()
+        for member in members or ():
+            name = str(member or '').strip()
+            if not name or name == 'BaseChar':
+                return None
+            lower = name.casefold()
+            if lower in seen:
+                return None
+            seen.add(lower)
+            cleaned.append(name)
+        if len(cleaned) != 3:
+            return None
+        key = str(account_key or '').strip() or DEFAULT_TEAM_ACCOUNT
+
+        def apply(entry):
+            entry['current_team'] = {
+                'members': list(cleaned),
+                'updated_at': _now_iso(now),
+            }
+
+        return self._mutate(key, apply)
+
+    def get_current_team(self, account_key=''):
+        """Return the last recorded 3-character team list for ``account_key``, or ``[]``."""
+        key = str(account_key or '').strip() or DEFAULT_TEAM_ACCOUNT
+        data = self.load()
+        profiles = data.get('profiles') if isinstance(data, dict) else None
+        if not isinstance(profiles, dict):
+            return []
+        entry = profiles.get(key)
+        if not isinstance(entry, dict):
+            return []
+        team = entry.get('current_team')
+        if not isinstance(team, dict):
+            return []
+        members = team.get('members')
+        if not isinstance(members, list) or len(members) != 3:
+            return []
+        cleaned = [str(m or '').strip() for m in members]
+        if any(not m or m == 'BaseChar' for m in cleaned):
+            return []
+        return cleaned
 
     def _save(self, data):
         self.path.parent.mkdir(parents=True, exist_ok=True)

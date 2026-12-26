@@ -70,6 +70,25 @@ LEVEL_TIME_OUT = 1000
 CAPTURE_FOLDER = os.path.join('screenshots', 'wastes')
 
 
+EXIT_PRESSES = 3
+EXIT_WASTES_TEXT = re.compile(r'返回海墟|返回$')
+
+
+def exit_button(texts):
+    """「退出确认」框里「返回海墟」按钮(不点「重新挑战」)。"""
+    buttons = [item for item in (texts or ()) if EXIT_WASTES_TEXT.search(str(getattr(item, 'name', '')).strip())]
+    return max(buttons, key=lambda item: item.y) if buttons else None
+
+
+def merge_cards(selected, listed):
+    """这屏的卡 [(列 x, 头像顶 y)]: 选中(金框)的 + 列表里数出来的。金框那张 list_cards 也可能数到, 同一列上下差不到 40
+    算同一张(同 formation.scan_cards), 不重复, 不然按张数取前几张会少护住人。从上到下、从左到右排。"""
+    cards = list(selected) + [(column_x, top) for column_x, top in listed
+                              if not any(column_x == other_x and abs(top - other_top) < 40
+                                         for other_x, other_top in selected)]
+    return sorted(cards, key=lambda item: (round(item[1] / 40), item[0]))
+
+
 class WastesTask(WWOneTimeTask, BaseCombatTask):
     CONFIG_REHEARSAL = '只编队不开打'
     CONFIG_SKIP_MAXED = '满分的层跳过'
@@ -106,7 +125,22 @@ class WastesTask(WWOneTimeTask, BaseCombatTask):
     find_start_marker = TowerTask.find_start_marker
     handle_overwrite_dialog = TowerTask.handle_overwrite_dialog
     handle_result_dialogs = TowerTask.handle_result_dialogs
-    leave_arena = TowerTask.leave_arena
+
+    def leave_arena(self):
+        """还在场内(没打成): esc 弹「退出确认」, 点「返回海墟」(清空这次进度、结束挑战; 「重新挑战」不点)。
+        刚进场按 esc 游戏可能不理, 没弹框则重试。按 esc 前先记成脱战避免误抛脱战。"""
+        self.reset_to_false(reason='wastes exit dialog: leave')
+        for _ in range(EXIT_PRESSES):
+            self.send_key('esc', after_sleep=1.5)
+            button = self.wait_until(lambda: exit_button(self.ocr(*DIALOG_BOX, name='wastes_exit')), time_out=3)
+            if button:
+                self.log_info('离开场内(退出确认点返回海墟)')
+                self.click_box(button, after_sleep=1.5)
+                self.handle_result_dialogs()
+                return True
+        self.capture('unknown_wastes_exit')
+        self.send_key('esc', after_sleep=1.0)
+        return False
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -472,8 +506,7 @@ class WastesTask(WWOneTimeTask, BaseCombatTask):
         self.log_info(f'列表里认不出{member_zh(target)}, 挨个点认不出的卡看看(可能穿了新皮肤)')
         self.scroll_list_to_top()
         frame = self.next_frame()
-        grid = sorted(list_cards(frame, self.list_layout) + selected_cards(frame, self.list_layout),
-                      key=lambda item: (round(item[1] / 40), item[0]))
+        grid = merge_cards(selected_cards(frame, self.list_layout), list_cards(frame, self.list_layout))
         protected = {(column_x, round(top / 40)) for column_x, top in
                      grid[:sum(1 for name in current if name is not None) + len(self.other_team)]}
         tried = 0

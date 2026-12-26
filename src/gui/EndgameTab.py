@@ -63,6 +63,9 @@ from src.endgame.planner import (
 )
 from src.endgame.roster import load_book, save_book
 from src.endgame.accounts import DEFAULT_ACCOUNT, list_endgame_accounts
+from src.endgame.paths import config_dir
+from src.endgame.team_recommendation import format_recommended_label, pick_recommended_axis_choice
+from src.task.account.AccountProfileStore import AccountProfileStore
 from src.endgame.kurobbs import (
     import_kurobbs_roster, load_kurobbs_config, maybe_daily_kurobbs_checkin, save_kurobbs_config,
 )
@@ -381,6 +384,7 @@ VALUE_ROLE = Qt.ItemDataRole.UserRole
 DETAIL_ROLE = Qt.ItemDataRole.UserRole + 1
 TAG_ROLE = Qt.ItemDataRole.UserRole + 2
 GROUP_ROLE = Qt.ItemDataRole.UserRole + 3
+RECOMMENDED_ROLE = Qt.ItemDataRole.UserRole + 4
 PICK_QSS = '''
 QToolButton#pickHead {{ background: transparent; border: 1px solid transparent; border-radius: 8px; padding: 1px; }}
 QToolButton#pickHead:hover {{ background: {hover}; }}
@@ -516,6 +520,10 @@ class PickDelegate(QStyledItemDelegate):
         style.drawControl(QStyle.ControlElement.CE_ItemViewItem, opt, painter, widget)
         rect = opt.rect.adjusted(10, 0, -10, 0)
         painter.save()
+        is_recommended = bool(index.data(RECOMMENDED_ROLE))
+        if is_recommended:
+            rec_bg = QColor(46, 160, 67, 45) if theme.is_dark() else QColor(46, 160, 67, 36)
+            painter.fillRect(opt.rect, rec_bg)
         if index.data(GROUP_ROLE):
             painter.setPen(QPen(theme.color('border_strong'), 1))
             painter.drawLine(rect.left(), opt.rect.top(), rect.right(), opt.rect.top())
@@ -539,7 +547,10 @@ class PickDelegate(QStyledItemDelegate):
         else:
             title_rect = QRect(x, rect.top(), rect.right() - x - tag_width, rect.height())
         align = Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter
-        painter.setFont(opt.font)
+        title_font = QFont(opt.font)
+        if is_recommended:
+            title_font.setBold(True)
+        painter.setFont(title_font)
         painter.setPen(main_color)
         painter.drawText(title_rect, align, metrics.elidedText(title, Qt.TextElideMode.ElideRight, title_rect.width()))
         painter.setFont(small)
@@ -565,6 +576,7 @@ class AxisPicker(Popover):
         self.key = None
         self.choices = []
         self.current = PICK_AUTO
+        self.recommended_value = None
         self.specials = []
         self.head_buttons = {}
         self.kind_chips = {}
@@ -613,11 +625,13 @@ class AxisPicker(Popover):
         layout.addWidget(self.list)
         layout.addWidget(Label('↑↓ 挑 · Enter 选中 · Esc 关闭 · 悬停看轴的说明', role='caption'))
 
-    def open_for(self, anchor, key, slot_label, choices, current, auto_detail, native_detail=None, ratio=1.0):
+    def open_for(self, anchor, key, slot_label, choices, current, auto_detail, native_detail=None, ratio=1.0,
+                 recommended_value=None):
         """在 anchor 下面(放不下就上面)打开。current = 这格现在存的值; native_detail 为 None 时不列「原代码」。"""
         self.key = key
         self.choices = list(choices)
         self.current = current or PICK_AUTO
+        self.recommended_value = recommended_value
         self.ratio = ratio
         self.title_label.setText(f'{slot_label} 用哪份轴')
         self.specials = [(PICK_AUTO, '自动', auto_detail, 'reset')]
@@ -729,11 +743,14 @@ class AxisPicker(Popover):
             self.list.addItem(item)
         previous = None
         for number, choice in enumerate(matched[:PICK_MAX_ROWS]):
-            item = QListWidgetItem(team_icon(choice.order, choice.rover_form, self.ratio, PICK_ROW_HEAD), choice.title)
+            is_recommended = self.recommended_value is not None and choice.value == self.recommended_value
+            title = format_recommended_label(choice.title) if is_recommended else choice.title
+            item = QListWidgetItem(team_icon(choice.order, choice.rover_form, self.ratio, PICK_ROW_HEAD), title)
             item.setData(VALUE_ROLE, choice.value)
             item.setData(DETAIL_ROLE, choice.detail)
             item.setData(TAG_ROLE, choice.tag)
             item.setData(GROUP_ROLE, number == 0 or choice.team != previous)
+            item.setData(RECOMMENDED_ROLE, is_recommended)
             item.setToolTip(choice.tip)
             self.list.addItem(item)
             previous = choice.team
@@ -2424,8 +2441,15 @@ class EndgameTab(CustomTab):
         else:
             native_detail = '内置角色逻辑打, 这格用谁程序挑, 避开别的格子用掉的人和疲劳' + (
                 '(先挑内置标准队, 没有再按定位凑)' if self.generic_check.isChecked() else '(只挑内置标准队)')
-        self.axis_picker.open_for(combo, item.key, item.slot, [self._pick_choice(candidate) for candidate in axes],
-                                  stored, auto_detail, native_detail, screen_ratio(self))
+        pick_choices = [self._pick_choice(candidate) for candidate in axes]
+        try:
+            current_team = AccountProfileStore(config_dir()).get_current_team(getattr(self, 'account', ''))
+        except Exception:
+            current_team = []
+        recommended_value = pick_recommended_axis_choice(current_team, pick_choices)
+        self.axis_picker.open_for(combo, item.key, item.slot, pick_choices,
+                                  stored, auto_detail, native_detail, screen_ratio(self),
+                                  recommended_value=recommended_value)
 
     @staticmethod
     def _show_copied_row(table, row, item, ratio):

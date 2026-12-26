@@ -26,6 +26,16 @@ from Mon import Logger, og
 from Mon.ui.qt.tasks.EditTaskTab import CodeEditor
 from Mon.ui.qt.tasks.PythonHighlighter import PythonHighlighter
 from Mon.ui.qt.widget.CustomTab import CustomTab
+from src.endgame.accounts import list_endgame_accounts
+from src.endgame.paths import config_dir
+from src.endgame.roster import load_roster
+from src.endgame.team_recommendation import (
+    RECOMMENDED_SUFFIX,
+    format_recommended_label,
+    pick_recommended_team_key,
+    pick_recommended_workshop_entry,
+)
+from src.task.account.AccountProfileStore import AccountProfileStore
 from src.gui import WorkshopSource
 from src.char import TeamVariants
 from src.char.TeamVariants import (
@@ -37,9 +47,10 @@ from src.char.CustomCharLoader import (
     TEAM_CODE_MODE_BUILTIN, TEAM_CODE_MODE_IMPORT, TEAM_CODE_STATE_NONE,
     changed_import_members, create_custom_team, delete_custom_team, drifted_team_members,
     export_custom_team, get_english_char_name,
-    import_custom_team, inspect_team_archive, list_custom_teams, normalize_custom_teams,
+    import_custom_team, inspect_team_archive, keep_drifted_code_as_import, list_custom_teams, normalize_custom_teams,
     normalize_team, read_builtin_char_code, read_team_char_code, read_team_manifest,
     save_team_code_as_import, switch_all_teams_code_mode, switch_team_code_mode, team_code_state,
+    team_runs_custom_code,
 )
 
 BASE_CHAR_URL = "https://raw.githubusercontent.com/3055909481/Monster-ww/refs/heads/master/src/char/BaseChar.py"
@@ -69,8 +80,13 @@ STATE_DOT_HALO_ALPHA = 60
 TEAM_CODE_STATE_ROLE = Qt.UserRole + 1
 
 
+TEAM_DOT_CUSTOM = "custom"
+TEAM_DOT_EDITED = "edited"
+
+
 def _state_colors(state):
-    return TEAM_CODE_STATE_COLORS[TEAM_CODE_MODE_IMPORT if state == TEAM_CODE_MODE_IMPORT else TEAM_CODE_MODE_BUILTIN]
+    custom = state in (TEAM_CODE_MODE_IMPORT, TEAM_DOT_CUSTOM, TEAM_DOT_EDITED)
+    return TEAM_CODE_STATE_COLORS[TEAM_CODE_MODE_IMPORT if custom else TEAM_CODE_MODE_BUILTIN]
 
 
 def team_state_color(state):
@@ -133,7 +149,23 @@ class TeamListDelegate(QStyledItemDelegate):
         painter.restore()
 
 
+def team_dot_state(team, state):
+    """圆点按实际在跑的代码画: 导入的、或者直接写在队伍目录里和内置不一样的, 都算自定义(蓝);
+    只有真在跑内置代码才红。state 仍是 team_code_state 的结果, 切换按钮照旧只认它。
+
+    内置模式下的内置代码副本比现在的内置代码旧了也跑现在的内置代码, 照样红; 副本被手改过、跑的是改过的代码才蓝。"""
+    if state == TEAM_CODE_MODE_IMPORT:
+        return state
+    if state == TEAM_CODE_MODE_BUILTIN:
+        return TEAM_DOT_EDITED if team_runs_custom_code(team) else state
+    return TEAM_DOT_CUSTOM if team_runs_custom_code(team) else TEAM_CODE_MODE_BUILTIN
+
+
 def team_state_tooltip(state):
+    if state == TEAM_DOT_CUSTOM:
+        return "自定义代码生效中（直接写在队伍目录里，没有导入副本）"
+    if state == TEAM_DOT_EDITED:
+        return "内置模式下改过的代码生效中"
     if state == TEAM_CODE_MODE_IMPORT:
         return translate_ui("Imported code is in effect")
     if state == TEAM_CODE_MODE_BUILTIN:
@@ -556,6 +588,14 @@ def confirmation_dialog(title, content, parent):
     return Dialog(parent, title, content)
 
 
+def run_dialog(dialog):
+    """开着弹窗等它关, 返回点没点确定, 关了就销毁: kit 的 Dialog 关掉只是藏起来, 还挂在主窗口上。"""
+    try:
+        return dialog.exec()
+    finally:
+        dialog.deleteLater()
+
+
 def show_info_bar(parent, message, title=None, error=False):
     show_toast(parent, message, title=title, tone="danger" if error else "success")
 
@@ -793,10 +833,13 @@ class WorkshopDialog(TranslatedDialog):
     import_requested = Signal(object)
     refresh_requested = Signal()
 
-    def __init__(self, codes, team_name=None, parent=None):
+    def __init__(self, codes, team_name=None, parent=None, current_team=None, roster=None):
         super().__init__(parent, width=1100)
         self.all_codes = list(codes)
         self.filtered_codes = list(codes)
+        self.current_team = list(current_team) if current_team else []
+        self.roster = roster
+        self.recommended_id = None
         parent_height = self.parentWidget().height() if self.parentWidget() is not None else 0
         min_height = min(560, max(380, parent_height - 64)) if parent_height > 0 else 560
         self.panel.setMinimumHeight(min_height)
@@ -955,7 +998,22 @@ class WorkshopDialog(TranslatedDialog):
             matched.append(code)
 
         self.filtered_codes = matched
+        self.recommended_id = pick_recommended_workshop_entry(
+            self.current_team, self.filtered_codes, roster=self.roster
+        )
+        if self.recommended_id is not None:
+            rec_items = [c for c in self.filtered_codes if self._code_rec_id(c) == self.recommended_id]
+            other_items = [c for c in self.filtered_codes if self._code_rec_id(c) != self.recommended_id]
+            self.filtered_codes = rec_items + other_items
         self._update_table()
+
+    @staticmethod
+    def _code_rec_id(code):
+        for k in ('filename', 'id', 'value', 'name'):
+            val = code.get(k)
+            if val:
+                return val
+        return None
 
     def _update_table(self):
         codes = self.filtered_codes
@@ -971,8 +1029,15 @@ class WorkshopDialog(TranslatedDialog):
         self.empty_label.hide()
         self.table.show()
         self.table.setRowCount(len(codes))
+        rec_bg = QColor(46, 160, 67, 45) if theme.is_dark() else QColor(46, 160, 67, 36)
         for row, code in enumerate(codes):
+            is_recommended = (
+                self.recommended_id is not None
+                and self._code_rec_id(code) == self.recommended_id
+            )
             display_team = self._team_display_text(code)
+            if is_recommended:
+                display_team = format_recommended_label(display_team)
             raw_desc = str(code.get("description", "") or "")
             # Take only the first non-empty line for a crisp single-line preview in table
             lines = [line.strip() for line in raw_desc.splitlines() if line.strip()]
@@ -989,6 +1054,12 @@ class WorkshopDialog(TranslatedDialog):
             for column, value in enumerate(values):
                 item = QTableWidgetItem(str(value))
                 item.setTextAlignment(Qt.AlignLeft | Qt.AlignVCenter)
+                if is_recommended:
+                    item.setBackground(rec_bg)
+                    if column == 0:
+                        font = item.font()
+                        font.setBold(True)
+                        item.setFont(font)
                 if column == 3:
                     # Hovering shows the original full multi-line description without loss
                     item.setToolTip(raw_desc)
@@ -1092,6 +1163,19 @@ class CharacterCodeTab(CustomTab):
         left_layout = QVBoxLayout(left)
         left_layout.setContentsMargins(0, 0, 8, 0)
         left_layout.addWidget(QLabel(self.tr("Teams")))
+        acc_row = QHBoxLayout()
+        acc_row.setContentsMargins(0, 0, 0, 0)
+        acc_row.setSpacing(4)
+        self.account_combo = ComboBox(left)
+        self.account_combo.setToolTip("按所选账号当前识别到的 3 人配队自动推荐轴")
+        self._populate_account_combo()
+        self.account_combo.currentIndexChanged.connect(self._on_account_changed)
+        acc_row.addWidget(self.account_combo, 1)
+        left_layout.addLayout(acc_row)
+        self.current_team_label = QLabel("当前配队：未识别", left)
+        self.current_team_label.setWordWrap(True)
+        self.current_team_label.setStyleSheet("color: gray; font-size: 11px;")
+        left_layout.addWidget(self.current_team_label)
         self.team_list = QListWidget(left)
         self.team_list.setMinimumWidth(210)
         self.team_list.setMaximumWidth(300)
@@ -1243,21 +1327,69 @@ class CharacterCodeTab(CustomTab):
             result.setdefault(info["cls"], self._label_name(label))
         return result
 
+    def _populate_account_combo(self):
+        self.account_combo.blockSignals(True)
+        self.account_combo.clear()
+        try:
+            accounts = list_endgame_accounts()
+        except Exception:
+            accounts = [("", "默认（全局）")]
+        for key, label in accounts:
+            self.account_combo.addItem(label, userData=key)
+        self.account_combo.blockSignals(False)
+
+    def _selected_account_key(self):
+        if hasattr(self, "account_combo") and self.account_combo.count() > 0:
+            return str(self.account_combo.currentData() or "").strip()
+        return ""
+
+    def _current_account_team(self):
+        try:
+            return AccountProfileStore(config_dir()).get_current_team(self._selected_account_key())
+        except Exception:
+            return []
+
+    def _update_current_team_label(self, current_team):
+        if not hasattr(self, "current_team_label"):
+            return
+        if current_team and len(current_team) == 3:
+            names = [self.tr(get_english_char_name(name)) for name in current_team]
+            self.current_team_label.setText(f"当前配队：{' / '.join(names)}")
+        else:
+            self.current_team_label.setText("当前配队：未识别")
+
+    def _on_account_changed(self, _index):
+        self._refresh_team_list()
+
     def _refresh_team_list(self, selected_team=None):
         if not self._guard_unsaved_changes():
             return
         selected_team = normalize_team(selected_team) if selected_team else self.current_team
         teams = list_custom_teams()
         states = {team: team_code_state(team) for team in teams}
+        current_team = self._current_account_team()
+        self._update_current_team_label(current_team)
+        recommended_team = pick_recommended_team_key(current_team, teams)
+        if recommended_team is not None and recommended_team in teams:
+            teams = [recommended_team] + [t for t in teams if t != recommended_team]
         self.team_list.blockSignals(True)
         self.team_list.clear()
+        rec_bg = QColor(46, 160, 67, 45) if theme.is_dark() else QColor(46, 160, 67, 36)
         selected_row = -1
         for row, team in enumerate(teams):
             display_team = sorted(team, key=lambda name: get_english_char_name(name).casefold())
             label = ", ".join(self.tr(get_english_char_name(name)) for name in display_team)
+            is_recommended = recommended_team is not None and team == recommended_team
+            if is_recommended:
+                label = format_recommended_label(label)
             item = QListWidgetItem(label)
             item.setData(Qt.UserRole, list(team))
-            self._mark_team_state(item, states[team])
+            self._mark_team_state(item, team_dot_state(team, states[team]))
+            if is_recommended:
+                item.setBackground(rec_bg)
+                font = item.font()
+                font.setBold(True)
+                item.setFont(font)
             self.team_list.addItem(item)
             if team == selected_team:
                 selected_row = row
@@ -1293,7 +1425,7 @@ class CharacterCodeTab(CustomTab):
         if row >= 0:
             item = self.team_list.item(row)
             if item is not None:
-                self._mark_team_state(item, states[team])
+                self._mark_team_state(item, team_dot_state(team, states[team]))
         self._update_switch_all_button(states)
 
     def _team_selected(self, row):
@@ -1770,11 +1902,12 @@ class CharacterCodeTab(CustomTab):
             box = confirmation_dialog(translate_ui("Switch Character Code"), content, self.window())
             box.ok_button.setText(translate_ui("Switch"))
             box.cancel_button.setText(translate_ui("Cancel"))
-            if not box.exec():
+            if not run_dialog(box):
                 return
         try:
             if keep_drifted:
-                save_team_code_as_import(team, {})
+                # 只把对不上的存成导入代码; 内置模式下别人现在跑的是内置代码, 不能拿它顶掉导入的轴
+                keep_drifted_code_as_import(team)
             if team_code_state(team) != target:
                 switch_team_code_mode(team, target)
             reloaded = self._reload_live_team_code(team)
@@ -1904,7 +2037,12 @@ class CharacterCodeTab(CustomTab):
         codes = self._load_workshop_codes()
         if codes is None:
             return
-        dialog = WorkshopDialog(codes, parent=self.window())
+        current_team = self._current_account_team()
+        try:
+            roster = load_roster(account=self._selected_account_key())
+        except Exception:
+            roster = None
+        dialog = WorkshopDialog(codes, parent=self.window(), current_team=current_team, roster=roster)
         dialog.import_requested.connect(lambda code: self._import_workshop_code(code, dialog))
         dialog.refresh_requested.connect(lambda *_: self._refresh_workshop(dialog))
         dialog.exec()

@@ -350,7 +350,14 @@ class MacroKit:
         self.macro_gap(settle)
 
     def release_attack(self):
-        if self.holding_attack:
+        # attack_down(True) 走 SendInput 按下的要 SendInput 松开: PostMessage 的 mouse_up 只进游戏窗口,
+        # 系统里那个左键会一直按着
+        if getattr(self, 'si_holding', False):
+            if not send_input_left(True):
+                self.logger.warning('SendInput 左键松开没发出去 — 如果左键卡住, 手动点一下')
+            self.si_holding = False
+            self.holding_attack = False
+        elif self.holding_attack:
             self.task.mouse_up()
             self.holding_attack = False
 

@@ -26,7 +26,6 @@ class YangYangSp(BaseChar):
         start = time.time()
         self.task.mouse_down()
         resonance_available = 0
-        echo_used = False
         try:
             while self.time_elapsed_accounting_for_freeze(start) < duration:
                 if self.liberation_available():
@@ -42,9 +41,11 @@ class YangYangSp(BaseChar):
                     if resonance_available != 0 and time.time() - resonance_available > 0.2:
                         self.logger.debug('resonance available for 0.2')
                         self.click_resonance(send_click=False, time_out=1)
-                elif not echo_used:
+                elif self.echo_available():
+                    # 按到进冷却为止: 她的声骸输入缓存只有 0.1 秒, 重击没打完、人在空中、
+                    # 变奏入场没演完时按的都会丢, 只按一下多半放不出来
                     resonance_available = 0
-                    echo_used = self.click_echo(time_out=0)
+                    self.click_echo(time_out=0)
                 else:
                     resonance_available = 0
                 self.sleep(0.05)

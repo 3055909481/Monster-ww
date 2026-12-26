@@ -3651,8 +3651,7 @@ class BaseWWTask(BaseTask):
                 if page > 0 and sig == last_sig:
                     break
                 last_sig = sig
-                self.scroll_relative(0.65, 0.6, -self.BOOK_SCROLL_TICKS)
-                self.sleep(0.6)
+                self._scroll_book_page_down()
         raise DomainNotFoundException(
             self.tr('No directly challengeable domain found in {category}').format(category=category))
 
@@ -3769,6 +3768,58 @@ class BaseWWTask(BaseTask):
             self.log_info(self.tr('boss book: learned new names: {names}').format(
                 names='、'.join(new)))
 
+    BOOK_BAR_X = 2491.5 / 2560
+    BOOK_BAR_END = 1277 / 1440
+    BOOK_BAR_LAST = 1268 / 1440
+    BOOK_BAR_SLACK = 8 / 1440  # 滑块离头尾不到这么多就算到头
+
+    def _book_bar(self):
+        """列表滚动条 (top, bottom, track_top)（屏高占比），认不出返回 None。"""
+        frame = getattr(self, 'frame', None)
+        if frame is None:
+            return None
+        h, w = frame.shape[:2]
+
+        def strip(x1, x2):
+            part = frame[:int(self.BOOK_BAR_END * h), round(x1 * w / 2560):round(x2 * w / 2560), :3]
+            return part.astype(np.float32).mean(axis=(1, 2))
+
+        middle, side = strip(2490, 2494), np.minimum(strip(2480, 2485), strip(2499, 2504))
+        thumb = (middle > 200) & (middle < 232) & (middle - side > 25)
+        edges = np.flatnonzero(np.diff(np.concatenate(([0], thumb.astype(np.int8), [0]))))
+        if not len(edges):
+            return None
+        top, bottom = max(zip(edges[::2], edges[1::2]), key=lambda r: r[1] - r[0])
+        if bottom - top < 0.015 * h:
+            return None
+        track, y = top, top
+        while y > 0 and track - y < 3:
+            y -= 1
+            if side[y] - middle[y] > 8:
+                track = y
+        return (float(top / h), float(bottom / h), float(track / h))
+
+    def _book_bar_target(self, up=False):
+        """翻一页该点滚动条的哪儿（屏高占比）；认不出滚动条或已到头返回 None。"""
+        bar = self._book_bar()
+        if bar is None:
+            return None
+        top, bottom, track_top = bar
+        if up:
+            return track_top + 0.002 if top - track_top > self.BOOK_BAR_SLACK else None
+        if self.BOOK_BAR_END - bottom <= self.BOOK_BAR_SLACK:
+            return None
+        return min(bottom + (bottom - top) * 0.85, self.BOOK_BAR_LAST)
+
+    def _scroll_book_page_down(self):
+        """优先点滚动条翻页（后台滚轮不看真实鼠标时更稳），认不出滚动条才回退滚轮。"""
+        target_y = self._book_bar_target(up=False)
+        if target_y is not None:
+            self.click_relative(self.BOOK_BAR_X, target_y, after_sleep=0.6)
+        else:
+            self.scroll_relative(0.65, 0.6, -self.BOOK_SCROLL_TICKS)
+            self.sleep(0.6)
+
     def click_book_target_by_name(self, category, target='', serial=0, max_pages=30):
         """在已打开的素材获取分类里找 Boss，点它那一行的「直接挑战/前往」，返回点到的 OCR 名字。
 
@@ -3811,8 +3862,7 @@ class BaseWWTask(BaseTask):
             if page > 0 and sig == last_sig:
                 break
             last_sig = sig
-            self.scroll_relative(0.65, 0.6, -self.BOOK_SCROLL_TICKS)
-            self.sleep(0.6)
+            self._scroll_book_page_down()
         self._learn_book_names(category, seen, reads, nests)
         names = '、'.join(seen)
         wanted = target if target else f'#{serial}'
