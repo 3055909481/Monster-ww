@@ -1,13 +1,13 @@
 """整点退避：整点前后关闭鸣潮客户端，窗口结束后自动重启并登录。
 
 配置位于 Basic Options：
-  * Hourly Backoff Enabled：总开关（默认开启）
+  * Hourly Backoff Enabled：总开关（默认关闭）
   * Hourly Backoff Before Minutes：整点前多少分钟开始关闭（默认 5，即 7:55）
   * Hourly Backoff After Minutes：整点后多少分钟结束退避（默认 5，即 8:05）
 
-只要程序在后台运行（无论是否点击启动），到达窗口就会结束所有鸣潮客户端进程；
-窗口期间若客户端再次出现也会被关闭。窗口结束时，若期间确实关闭过客户端，
-则重新启动客户端并让执行器的自动登录触发任务完成登录。
+仅在存在运行中/排队中/待启动的一次性任务时生效；程序空闲（没有任务）时
+绝不关闭或重启客户端，避免无人操作时仍出现「整点准时下线并自动登录」的
+脚本特征，也不会在玩家手动游玩时强杀游戏。
 """
 
 import logging
@@ -28,7 +28,7 @@ SERVER_SCOPE_GLOBAL = '国际服'
 SERVER_SCOPE_OPTIONS = (SERVER_SCOPE_ALL, SERVER_SCOPE_CN, SERVER_SCOPE_GLOBAL)
 DEFAULT_SERVER_SCOPE = SERVER_SCOPE_ALL
 
-DEFAULT_ENABLED = True
+DEFAULT_ENABLED = False
 DEFAULT_BEFORE_MINUTES = 5
 DEFAULT_AFTER_MINUTES = 5
 MAX_MINUTES = 59
@@ -218,6 +218,49 @@ def close_clients(server_scope=None):
         except Exception:
             pass
     return len(closed)
+
+
+def _has_active_work():
+    """True when a one-time task is running, queued or pending start.
+
+    The backoff window must never touch the game client while the app is idle:
+    closing/restarting the client with no task running still looks like scripted
+    hourly relogging to the server and terminates the game under the player.
+    Unknown/not-ready runtime state returns False so idle never kills anything.
+    """
+    try:
+        from Mon import og
+    except Exception:
+        return False
+    if og is None:
+        return False
+    try:
+        executor = _get_executor(og)
+        if executor is not None:
+            if getattr(executor, 'current_task', None) is not None:
+                return True
+            queue_obj = getattr(executor, 'onetime_task_queue', None)
+            if queue_obj is not None:
+                try:
+                    if len(queue_obj) > 0:
+                        return True
+                except Exception:
+                    pass
+        controller = getattr(getattr(og, 'app', None), 'start_controller', None)
+        if controller is not None:
+            active = controller.__dict__.get('_active_task') if hasattr(controller, '__dict__') else None
+            if active is not None and not _is_trigger_task(active):
+                return True
+            pending_pair = getattr(controller, '_pending', None)
+            if isinstance(pending_pair, (tuple, list)) and len(pending_pair) == 2:
+                p_tasks = pending_pair[1]
+                if p_tasks:
+                    for ptask in p_tasks:
+                        if ptask is not None and not _is_trigger_task(ptask):
+                            return True
+        return False
+    except Exception:
+        return False
 
 
 def _get_executor(og):
@@ -542,6 +585,11 @@ class HourlyBackoff:
         enabled, before, after = read_settings()
         scope = read_server_scope()
         in_window = enabled and in_backoff_window(now, before, after)
+        if in_window and not _has_active_work():
+            # Idle app must never close/relaunch the client: hourly relogging with
+            # no task running is both a server-side script signature and a forced
+            # game termination under a player. Treat idle as outside the window.
+            in_window = False
         if in_window:
             if scope == SERVER_SCOPE_ALL:
                 if not self._in_window:

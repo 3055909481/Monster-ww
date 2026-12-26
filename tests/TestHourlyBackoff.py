@@ -68,7 +68,7 @@ class TestSettings(unittest.TestCase):
 
     def test_defaults_when_unavailable(self):
         with patch('builtins.__import__', side_effect=ImportError('no runtime')):
-            self.assertEqual(hb.read_settings(), (True, 5, 5))
+            self.assertEqual(hb.read_settings(), (False, 5, 5))
 
 
 class _FakeProc:
@@ -104,6 +104,13 @@ class TestClientProcesses(unittest.TestCase):
 
 
 class TestWatcherStateMachine(unittest.TestCase):
+    def setUp(self):
+        # These tests exercise the window state machine; active work is stubbed
+        # here and the idle path is covered by its own test below.
+        p = patch.object(hb, '_has_active_work', return_value=True)
+        p.start()
+        self.addCleanup(p.stop)
+
     def _watcher(self):
         return hb.HourlyBackoff()
 
@@ -153,6 +160,26 @@ class TestWatcherStateMachine(unittest.TestCase):
             watcher.tick(datetime(2026, 12, 20, 7, 59, 0))
             watcher.tick(datetime(2026, 12, 20, 8, 1, 0))
         self.assertEqual(closed, [])
+
+    def test_idle_never_enters_window_or_touches_clients(self):
+        watcher = self._watcher()
+        calls = []
+        with patch.object(hb, 'read_settings', return_value=(True, 5, 5)), \
+                patch.object(hb, '_has_active_work', return_value=False), \
+                patch.object(hb, 'close_clients', side_effect=lambda: calls.append('close') or 1), \
+                patch.object(hb, 'restore_client', side_effect=lambda: calls.append('restore')), \
+                patch.object(hb, '_stop_running_task', side_effect=lambda: calls.append('stop')), \
+                patch.object(watcher, '_enter_auto_exit_suppress',
+                             side_effect=lambda: calls.append('suppress_on')), \
+                patch.object(watcher, '_leave_auto_exit_suppress',
+                             side_effect=lambda: calls.append('suppress_off')):
+            for minute in (54, 55, 58, 59):
+                watcher.tick(datetime(2026, 12, 20, 7, minute, 0))
+            for minute in (0, 1, 5, 6):
+                watcher.tick(datetime(2026, 12, 20, 8, minute, 0))
+        self.assertEqual(calls, [])
+        self.assertFalse(watcher._in_window)
+        self.assertFalse(watcher._closed_any)
 
     def test_stop_during_window_skips_restore_and_releases_suppress(self):
         watcher = self._watcher()
@@ -337,6 +364,11 @@ class TestWatcherStateMachine(unittest.TestCase):
 
 
 class TestServerScope(unittest.TestCase):
+    def setUp(self):
+        p = patch.object(hb, '_has_active_work', return_value=True)
+        p.start()
+        self.addCleanup(p.stop)
+
     def test_read_server_scope_defaults_and_values(self):
         for raw, expected in (
             ('全部', '全部'),
