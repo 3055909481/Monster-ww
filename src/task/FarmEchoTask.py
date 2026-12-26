@@ -34,6 +34,10 @@ class _WeeklyClaimsExhausted(Exception):
     """本周战歌重奏可领奖次数已用尽。"""
 
 
+class RealmRestartError(Exception):
+    """副本内重新挑战或找怪失败。"""
+
+
 class _NoClaimableReward(Exception):
     """进入副本前提示无法获取奖励。"""
 
