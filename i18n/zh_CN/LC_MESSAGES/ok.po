@@ -3543,3 +3543,26 @@ msgstr "无音区：领取奖励失败（{error}），退出副本重试"
 
 msgid "Failed to leave realm after revive failure: {error}"
 msgstr "复活失败后离开副本失败：{error}"
+
+msgid "Cloud Game"
+msgstr "云游戏"
+
+msgid "Enable Cloud Game"
+msgstr "启用云游戏"
+
+msgid "Turn off to remove the browser from the device list. Restart to apply."
+msgstr "关闭后将从设备列表中移除浏览器设备，重启后生效。"
+
+msgid "Compat Mode"
+msgstr "兼容模式"
+
+msgid ""
+"Limit cloud ESC presses to 5 per 10 seconds and 3 per 15 seconds while "
+"returning to the main screen."
+msgstr "限制云游戏 ESC 按键频率：常规每 10 秒最多 5 次，返回主界面时每 15 秒最多 3 次。"
+
+msgid "Screen Resolution"
+msgstr "画面分辨率"
+
+msgid "Browser viewport size. Restart to apply."
+msgstr "浏览器视口分辨率，重启后生效。"

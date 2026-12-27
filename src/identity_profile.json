@@ -1,12 +1,12 @@
 {
   "schema": 1,
-  "generated_at": "2026-12-27T09:55:39+00:00",
-  "run_id": "52089514835",
-  "commit": "569e020610bd261b64bb8b11b572276a978fa8be",
-  "build_tag": "v1.1.153",
-  "app_slug": "onyx-fable",
-  "app_title": "Onyx-Fable",
-  "log_basename": "Onyx-Fable-runtime",
-  "notifier_app_user_model_id": "Onyx-Fable.Shell",
-  "mutex_marker_prefix": "onyx-fable-script-"
+  "generated_at": "2026-12-27T12:16:43+00:00",
+  "run_id": "52105127147",
+  "commit": "aadeeefb2dd3281dd03692798e60dd4166b9aa86",
+  "build_tag": "v1.1.154",
+  "app_slug": "harbor-opal",
+  "app_title": "Harbor-Opal",
+  "log_basename": "Harbor-Opal-runtime",
+  "notifier_app_user_model_id": "Harbor-Opal.Shell",
+  "mutex_marker_prefix": "harbor-opal-script-"
 }
