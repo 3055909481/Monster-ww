@@ -95,7 +95,7 @@ def _format_duration(seconds):
 def estimate_stamina(snapshot, now=None):
     """Estimate current Waveplates & full-recovery countdown from a snapshot.
 
-    the game recovers 1 Waveplate every 360 seconds (6 minutes), capped
+    The game recovers 1 Waveplate every 360 seconds (6 minutes), capped
     at 240. Returns a view-friendly dict even when ``snapshot`` is missing.
     """
     if not isinstance(snapshot, dict) or snapshot.get('current') is None:

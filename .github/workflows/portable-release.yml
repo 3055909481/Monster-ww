@@ -368,7 +368,7 @@ jobs:
             $bytes = [System.IO.File]::ReadAllBytes($f.FullName)
             $text = [System.Text.Encoding]::GetEncoding('latin1').GetString($bytes)
             foreach ($t in $tokens) {
-              if ($text.Contains($t)) {
+              if ($text.IndexOf($t, [System.StringComparison]::OrdinalIgnoreCase) -ge 0) {
                 $hits += "$rel : $t"
                 break
               }

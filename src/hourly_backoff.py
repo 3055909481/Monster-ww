@@ -1,4 +1,4 @@
-"""整点退避：整点前后关闭the game客户端，窗口结束后自动重启并登录。
+"""整点退避：整点前后关闭游戏客户端，窗口结束后自动重启并登录。
 
 配置位于 Basic Options：
   * Hourly Backoff Enabled：总开关（默认关闭）
@@ -223,6 +223,8 @@ def close_clients(server_scope=None):
     for pid, exe, base in targets:
         try:
             logger.info('hourly backoff: closing %s (pid=%s)', base, pid)
+            # When pid_to_hwnd has no match (e.g. title mismatch), graceful_close_client
+            # falls back to find_hwnd_for_pid() and returns 'no_window' if still alive.
             result = graceful_close_client(pid_to_hwnd.get(pid, 0), pid, timeout=timeout)
             if result == 'closed':
                 closed += 1

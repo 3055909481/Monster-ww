@@ -275,7 +275,7 @@ class BaseWWTask(BaseTask):
         self.key_config = self.get_global_config('Game Hotkey')  # 游戏热键配置
         self.next_monthly_card_start = 0
         # 登录页可见标志: ensure_main 超时且确实卡在登录页时抛 CannotFindException
-        # 让执行器退出, 不被外层恢复循环接住反复重试(上游 the upstream app c0d097d0)。
+        # 让执行器退出, 不被外层恢复循环接住反复重试(上游原版 c0d097d0)。
         self.login_screen_visible = False
         self.scene: WWScene | None = None
         self._resource_verify_pending = False
@@ -2794,7 +2794,7 @@ class BaseWWTask(BaseTask):
                 return False
             texts = self.ocr(log=self.debug)
 
-            # the cloud game特有状态：时长不足/网页需重登立刻报错通知；排队中或已点弹窗跳过本轮避免误触。
+            # 云游戏特有状态：时长不足/网页需重登立刻报错通知；排队中或已点弹窗跳过本轮避免误触。
             cloud_status = self.check_cloud_status(texts) if hasattr(self, 'check_cloud_status') else None
             if cloud_status in ('queue', 'popup'):
                 return False
@@ -3276,7 +3276,7 @@ class BaseWWTask(BaseTask):
         """副本结算页重新挑战: 先 OCR 找按钮, 找不到用固定坐标兜底。
 
         旧 DomainTask 只点固定坐标, 分辨率/UI 变化点空后就走恢复流程整段中断;
-        与 TacetTask 的 OCR 版行为对齐, 上游 the upstream app 33ddf50c 同型修复。
+        与 TacetTask 的 OCR 版行为对齐, 上游原版 33ddf50c 同型修复。
         """
         def find_button():
             return self.ocr(*ocr_box, match=self.RECHALLENGE_TEXT) or None

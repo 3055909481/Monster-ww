@@ -1,4 +1,4 @@
-"""优雅关闭the game客户端：PostMessage(WM_CLOSE) + 窗口轮询，全程不枚举进程、不强杀。
+"""优雅关闭游戏客户端：PostMessage(WM_CLOSE) + 窗口轮询，全程不枚举进程、不强杀。
 
 为什么必须换掉 ``Mon.util.process.kill_exe``：
 
@@ -182,12 +182,63 @@ def list_client_processes():
     return rows
 
 
+def _is_pid_running(pid):
+    """Whether ``pid`` is still present in the kernel process snapshot.
+
+    Uses ``CreateToolhelp32Snapshot`` so no handle is opened against the target
+    process.
+    """
+    if not pid or pid <= 0:
+        return False
+    target = int(pid)
+    kernel32 = _kernel32()
+    TH32CS_SNAPPROCESS = 0x00000002
+    INVALID_HANDLE_VALUE = ctypes.c_void_p(-1).value
+    try:
+        snapshot = kernel32.CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0)
+    except Exception as error:
+        logger.debug('CreateToolhelp32Snapshot failed: %s', error)
+        return False
+    if not snapshot or snapshot == INVALID_HANDLE_VALUE:
+        return False
+    try:
+        entry = _PROCESSENTRY32W()
+        entry.dwSize = ctypes.sizeof(_PROCESSENTRY32W)
+        if not kernel32.Process32FirstW(snapshot, ctypes.byref(entry)):
+            return False
+        while True:
+            if int(entry.th32ProcessID) == target:
+                return True
+            if not kernel32.Process32NextW(snapshot, ctypes.byref(entry)):
+                break
+    except Exception as error:
+        logger.debug('toolhelp pid check failed for %s: %s', target, error)
+    finally:
+        try:
+            kernel32.CloseHandle(snapshot)
+        except Exception:
+            pass
+    return False
+
+
+def find_hwnd_for_pid(pid):
+    """Return the first visible top-level window handle owned by ``pid``, or 0.
+
+    Does not filter by window title markers, so it acts as a fallback when a
+    running client's title does not match ``GAME_TITLE_MARKERS``.
+    """
+    if not pid or pid <= 0:
+        return 0
+    target = int(pid)
+    for hwnd, _title, owner in _visible_top_level_windows():
+        if owner == target:
+            return int(hwnd)
+    return 0
+
+
 def _pid_has_visible_window(pid):
     """Whether ``pid`` still owns a visible, titled top-level window."""
-    for _hwnd, _title, owner in _visible_top_level_windows():
-        if owner == pid:
-            return True
-    return False
+    return bool(find_hwnd_for_pid(pid))
 
 
 def find_client_windows():
@@ -268,12 +319,21 @@ def graceful_close_client(hwnd, pid, timeout=20.0):
     """Ask a game client to exit normally and wait for it.
 
     Returns one of:
-      ``'closed'``  — window gone within the timeout;
-      ``'timeout'`` — still running after the timeout; **not** force-killed;
-      ``'failed'``  — the close request could not be delivered at all.
+      ``'closed'``    — window gone (and process exited if no window) within timeout;
+      ``'no_window'`` — process is still running without a visible top-level window;
+      ``'timeout'``   — still running after the timeout; **not** force-killed;
+      ``'failed'``    — the close request could not be delivered at all.
     """
+    if not hwnd and pid and pid > 0:
+        hwnd = find_hwnd_for_pid(pid)
+
+    if not hwnd:
+        if not _is_pid_running(pid):
+            return 'closed'
+        return 'no_window'
+
     if not request_close(hwnd):
-        if not _pid_has_visible_window(pid):
+        if not _pid_has_visible_window(pid) and not _is_pid_running(pid):
             return 'closed'
         return 'failed'
 

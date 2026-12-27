@@ -24,7 +24,7 @@ def _read_launcher_config(path, encoded=False):
 
 
 def detect_game_package(game_exe_path):
-    """Read the selected the game bundle from this installation's launcher.
+    """Read the selected game bundle from this installation's launcher.
 
     Only return a package when the launcher UI state and its download manifest
     agree. During an update/repair the two can disagree for a while; forcing a

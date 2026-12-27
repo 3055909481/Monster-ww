@@ -1,8 +1,8 @@
-"""AK 加速器控制：国际服任务开始前一键加速the game国际服，结束后停止并退出。
+"""AK 加速器控制：国际服任务开始前一键加速游戏国际服，结束后停止并退出。
 
 设计要点（全部可在无 AK/无网络环境下导入，便于单元测试）：
 - 触发用 AK 官方一键加速协议 ``ak://-oneaccel=<gameid>``，无需模拟点击界面。
-  the game国际服 gameid = 4642（AK 日志 ``gamename:the game国际服`` 已确认）。
+  游戏国际服 gameid = 4642（AK 日志中确认）。
 - 停止分两步：向 AK 主窗口发 WM_CLOSE 让其走正常「停止加速 -> 停止计时 ->
   退出消息窗口」流程（对应 AK 日志 source(0)/(1)），不强杀、不残留虚拟网卡。
   只有优雅退出超时才兜底 kill AK.exe 及其加速辅助进程。
@@ -22,7 +22,7 @@ import time
 
 logger = logging.getLogger(__name__)
 
-# the game国际服在 AK 加速器中的 gameid（AK 日志 gamename:the game国际服 确认）
+# 游戏国际服在 AK 加速器中的 gameid（AK 日志确认）
 GLOBAL_GAME_ID = 4642
 ONEACCEL_PROTOCOL = 'ak://-oneaccel={gameid}'
 
@@ -161,7 +161,7 @@ class AKAccelerator:
     # --------------------------------------------------------------- start
     def start(self, timeout=ACCEL_START_TIMEOUT, ak_exe=None,
               log_info=None, log_warning=None, cancel_check=None):
-        """用一键加速协议启动the game国际服加速。返回是否检测到加速成功。
+        """用一键加速协议启动游戏国际服加速。返回是否检测到加速成功。
 
         失败一律降级：记日志并返回 False，绝不抛异常。
         """

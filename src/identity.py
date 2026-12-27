@@ -122,15 +122,20 @@ def _random_identity_enabled():
         return _RANDOM_IDENTITY_CACHE
     enabled = False
     try:
-        base = os.environ.get("APPDATA")
-        if base:
-            path = Path(base) / _CONFIG_FOLDER_NAME / "configs" / _BASIC_OPTIONS_FILE
-            if path.is_file():
-                import json
+        custom = os.environ.get("APP_CONFIG_DIR")
+        path = None
+        if custom and custom.strip():
+            path = Path(custom.strip()) / _BASIC_OPTIONS_FILE
+        else:
+            base = os.environ.get("APPDATA")
+            if base:
+                path = Path(base) / _CONFIG_FOLDER_NAME / "configs" / _BASIC_OPTIONS_FILE
+        if path is not None and path.is_file():
+            import json
 
-                data = json.loads(path.read_text(encoding="utf-8"))
-                if isinstance(data, dict):
-                    enabled = bool(data.get(RANDOM_IDENTITY_OPTION, False))
+            data = json.loads(path.read_text(encoding="utf-8"))
+            if isinstance(data, dict):
+                enabled = bool(data.get(RANDOM_IDENTITY_OPTION, False))
     except Exception:
         enabled = False
     _RANDOM_IDENTITY_CACHE = enabled

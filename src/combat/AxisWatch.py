@@ -5,7 +5,7 @@
         from src.combat.AxisWatch import f_settings, start_enable_watch, start_f_watch
     except ImportError:
         ...自带的同一份...
-分享出去有人用原版 the upstream app(没有这个模块), 所以队伍代码必须带 except ImportError 的兜底, 不能裸导入。
+分享出去有人用上游原版(没有这个模块), 所以队伍代码必须带 except ImportError 的兜底, 不能裸导入。
 改这里的逻辑时, 队伍代码里那份兜底不会跟着变(只在原版上跑), 要一致就一起改。
 函数名、参数、写到 task 上的属性名都和原来一样, 所以还自带旧实现的队伍代码(比如工坊里别人传的)
 可以和这里混用: 线程按 task 上的标记只起一次, 谁先调用谁起。

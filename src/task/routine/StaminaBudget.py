@@ -1,6 +1,6 @@
 """Daily stamina-wait budget for custom flow steps.
 
-A natural day for the game resets at 04:00 local time, not midnight.
+A natural day for this game resets at 04:00 local time, not midnight.
 The game grants at most 240 natural stamina per day, so waiting for recovery
 past that amount is pointless (nothing more regenerates until the next reset).
 

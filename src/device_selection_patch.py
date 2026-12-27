@@ -1,15 +1,15 @@
-"""设备选择：默认 PC、顺序 PC → the cloud game → 安卓、绝不自动切换；
-可选地在任务启动前关闭非目标服务器的其他the game客户端。
+"""设备选择：默认 PC、顺序 PC → 云游戏 → 安卓、绝不自动切换；
+可选地在任务启动前关闭非目标服务器的其他游戏客户端。
 
 框架 DeviceManager 有两处行为与本项目要求冲突：
   1. ``get_devices()`` 排序为 adb(0) → windows(1) → browser(2)，导致安卓排最前、
-     the cloud game排最后；
+     云游戏排最后；
   2. ``set_preferred_device()`` 无参数调用时（启动 / 设备列表刷新）会挑
      "第一个或已连接"的设备并 start()，导致首次启动或插拔模拟器时莫名跳到
-     the cloud game登录或安卓设备。
+     云游戏登录或安卓设备。
 
 本项目在 ``main.py`` 早期 monkeypatch：
-  * 排序固定为 windows(PC)=0 → browser(the cloud game)=1 → adb(安卓)=2；
+  * 排序固定为 windows(PC)=0 → browser(云游戏)=1 → adb(安卓)=2；
   * 无参数的自动回退固定选 PC，不再按"已连接"抢设备；
   * 显式调用（用户手动点选 / 脚本 start_adb / start_browser）完全不改。
 
@@ -263,9 +263,9 @@ def _client_dir_matches_target(full_path, target):
     """运行中客户端是否属于目标安装目录（窗口选择与多余客户端清理共用）。
 
     支持用户把客户端路径配置为：
-    1. ``<root>/the game.exe``（标准，Client-Win64-Shipping.exe 向上 4 层）；
+    1. ``<root>/<game>.exe``（标准，Client-Win64-Shipping.exe 向上 4 层）；
     2. ``<root>/Client/Binaries/Win64/Client-Win64-Shipping.exe``（直指游戏本体）；
-    3. ``<launcher_dir>/launcher.exe``（启动器目录，游戏本体位于子目录 ``the game Game``）。
+    3. ``<launcher_dir>/launcher.exe``（启动器目录，游戏本体位于子目录）。
     """
     if not target or not full_path:
         return False
@@ -314,7 +314,7 @@ def _window_hwnd_for_server(self, server):
         if not candidates:
             return None
 
-        # 首选：配置的安装目录（the game.exe 所在目录）与窗口客户端目录一致。
+        # 首选：配置的安装目录（游戏启动器 exe 所在目录）与窗口客户端目录一致。
         target = configured_client_path(server)
         if target:
             for hwnd, full_path in candidates:
@@ -410,7 +410,7 @@ def _allows_force_kill():
 
 
 def _close_extra_clients(task=None):
-    """开关开启时**优雅关闭**非本任务所选服务器的其他the game客户端。
+    """开关开启时**优雅关闭**非本任务所选服务器的其他游戏客户端。
 
     只处理能明确识别的 Client-Win64-Shipping.exe 窗口；目标客户端安装目录
     必须能由配置解析出来，否则一个都不关，避免误关用户唯一在跑的客户端。
@@ -464,6 +464,19 @@ def _close_one_client(hwnd, pid, full_path, timeout, allow_force):
     if result == 'failed':
         logger.warning('could not deliver WM_CLOSE to %s; leaving it running', full_path)
         return
+    if result == 'no_window':
+        if not allow_force:
+            logger.warning(
+                'extra client has no visible window: %s (force kill disabled, leaving it running)',
+                full_path,
+            )
+            return
+        logger.warning('extra client has no visible window; force killing as configured: %s', full_path)
+        if force_kill_client(pid):
+            logger.info('extra client force killed: %s', full_path)
+        else:
+            logger.warning('force kill failed for %s', full_path)
+        return
     # timeout
     if not allow_force:
         logger.warning(
@@ -479,7 +492,7 @@ def _close_one_client(hwnd, pid, full_path, timeout, allow_force):
 
 
 def _running_client_exes(target):
-    """列出正在运行、且属于目标服务器安装目录的the game游戏客户端 (pid, exe)（去重）。
+    """列出正在运行、且属于目标服务器安装目录的游戏客户端 (pid, exe)（去重）。
 
     用 Toolhelp32 快照扫描，不对任何进程开句柄；只有 basename 已命中的条目才做
     一次 limited-info 映像路径查询。

@@ -62,10 +62,21 @@ class TestRandomIdentityOption(unittest.TestCase):
         self.assertFalse(self._enabled_with('[1, 2, 3]'))
 
     def test_missing_appdata_means_stable(self):
-        env = {k: v for k, v in os.environ.items() if k != 'APPDATA'}
+        env = {k: v for k, v in os.environ.items() if k not in ('APPDATA', 'APP_CONFIG_DIR')}
         with patch.dict(os.environ, env, clear=True):
             identity._reset_random_identity_cache()
             self.assertFalse(identity._random_identity_enabled())
+
+    def test_app_config_dir_override(self):
+        with tempfile.TemporaryDirectory() as root, tempfile.TemporaryDirectory() as custom:
+            _write_basic_options(root, {'Randomize Startup Identity': False})
+            Path(custom, 'Basic Options.json').write_text(
+                json.dumps({'Randomize Startup Identity': True}),
+                encoding='utf-8',
+            )
+            with patch.dict(os.environ, {'APPDATA': root, 'APP_CONFIG_DIR': custom}):
+                identity._reset_random_identity_cache()
+                self.assertTrue(identity._random_identity_enabled())
 
     def test_result_is_cached(self):
         with tempfile.TemporaryDirectory() as root:

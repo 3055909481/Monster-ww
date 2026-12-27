@@ -73,7 +73,7 @@ def is_scheduled_today(params, today=None, carry_over=False):
     if not days:
         return True
     if today is None:
-        # the game 04:00 重置; 未显式传日期时按游戏日判定运行日。
+        # 游戏 04:00 重置; 未显式传日期时按游戏日判定运行日。
         from src.task.routine.StaminaBudget import reset_day
         today = reset_day()
     if carry_over:
