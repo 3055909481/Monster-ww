@@ -1,12 +1,12 @@
 {
   "schema": 1,
-  "generated_at": "2026-12-27T02:55:11+00:00",
-  "run_id": "52045751488",
-  "commit": "5182888c7ee233ecd8873355d3dc8cdce5e6fde7",
-  "build_tag": "v1.1.150",
-  "app_slug": "mica-linden",
-  "app_title": "Mica-Linden",
-  "log_basename": "Mica-Linden-runtime",
-  "notifier_app_user_model_id": "Mica-Linden.Shell",
-  "mutex_marker_prefix": "mica-linden-script-"
+  "generated_at": "2026-12-27T07:41:42+00:00",
+  "run_id": "52074740184",
+  "commit": "d6ffd7e6354f9450bd325c91e521f1a9f88977aa",
+  "build_tag": "v1.1.151",
+  "app_slug": "mica-larch",
+  "app_title": "Mica-Larch",
+  "log_basename": "Mica-Larch-runtime",
+  "notifier_app_user_model_id": "Mica-Larch.Shell",
+  "mutex_marker_prefix": "mica-larch-script-"
 }
