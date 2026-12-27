@@ -1,12 +1,12 @@
 {
   "schema": 1,
-  "generated_at": "2026-12-27T12:53:34+00:00",
-  "run_id": "52109366320",
-  "commit": "8c0e8f668e0024d0275be219bf3ae42d81d2d7be",
-  "build_tag": "v1.1.155",
-  "app_slug": "dune-delta",
-  "app_title": "Dune-Delta",
-  "log_basename": "Dune-Delta-runtime",
-  "notifier_app_user_model_id": "Dune-Delta.Shell",
-  "mutex_marker_prefix": "dune-delta-script-"
+  "generated_at": "2026-12-27T14:59:14+00:00",
+  "run_id": "52124671011",
+  "commit": "ccefa147cbc8df8a43c16051fc68dd0a5e966f09",
+  "build_tag": "v1.1.157",
+  "app_slug": "cypress-delta",
+  "app_title": "Cypress-Delta",
+  "log_basename": "Cypress-Delta-runtime",
+  "notifier_app_user_model_id": "Cypress-Delta.Shell",
+  "mutex_marker_prefix": "cypress-delta-script-"
 }
