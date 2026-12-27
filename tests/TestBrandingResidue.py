@@ -5,7 +5,7 @@
   ⑥ CI 提交身份（仓库可见）
 
 其余项之所以不改，见对应代码注释：
-  ② ok_tasks/ok_import 已改名并迁移（TestIdentityScriptFolders）
+  ② 旧脚本目录已改名并迁移（TestIdentityScriptFolders）
   ③ 框架内字符串在 Mon-script fork v3.0.17 清洗
   ④ identity.py 是 patch 入口，必须源码
   ⑤ 资产同构是 fork 固有属性

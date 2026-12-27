@@ -1,6 +1,6 @@
 """按 F 开始战斗: 挑战/副本里按下物理 F 后, 不等锁到目标或血条出现就直接进战斗。
 
-原来是插件 f_start_combat (给 CombatCheck/AutoCombatTask 打补丁), Monster-ww 并进主程序:
+原来是插件 f_start_combat (给 CombatCheck/AutoCombatTask 打补丁), this app 并进主程序:
 - 设置在「自动战斗」卡片里 (AutoCombatTask.F_START_KEY / F_DELAY_KEY / F_GRACE_KEY)
 - 判定在 AutoCombatTask.should_start_combat_by_key / start_combat_by_key
 - 没锁到目标的保护期在 CombatCheck.f_grace_hold
@@ -16,7 +16,7 @@ logger = Logger.get_logger(__name__)
 
 F_VK = 0x46
 F_POLL_INTERVAL = 0.05
-# 前台输入 (SendInput) 下 Monster-ww 自己按的 F 也会改按键状态: 自己按着和松开后这么久之内的上升沿不算
+# 前台输入 (SendInput) 下 this app 自己按的 F 也会改按键状态: 自己按着和松开后这么久之内的上升沿不算
 SELF_F_GRACE = 0.2
 # 按下后超过「等待时间 + 这个数」还没用上就作废: 跑图、整理背包时按的 F 不该过一会儿突然开打
 F_EXTRA_LIFETIME = 10.0
@@ -46,7 +46,7 @@ class FKeyWatcher:
         return str(key).lower() == 'f'
 
     def note_self_key(self, key, down_time=None):
-        """Monster-ww 自己要按 F 了 (发键之前调)。down_time=None 表示按住, 等 note_self_key_up 再放。"""
+        """this app 自己要按 F 了 (发键之前调)。down_time=None 表示按住, 等 note_self_key_up 再放。"""
         if not self._is_f(key):
             return
         with self._lock:
@@ -56,7 +56,7 @@ class FKeyWatcher:
                 self._self_until = max(self._self_until, time.monotonic() + float(down_time) + SELF_F_GRACE)
 
     def note_self_key_up(self, key):
-        """Monster-ww 自己按住的 F 松开了 (发键之后调)。"""
+        """this app 自己按住的 F 松开了 (发键之后调)。"""
         if not self._is_f(key):
             return
         with self._lock:
@@ -214,12 +214,12 @@ class _SelfFKeyStateProxy:
 
 
 def _filter_self_f(original, watcher):
-    """包一层 GetAsyncKeyState: Monster-ww 自己正按着 F 时, F 读成没按。别的键、别的时候原样返回。"""
+    """包一层 GetAsyncKeyState: this app 自己正按着 F 时, F 读成没按。别的键、别的时候原样返回。"""
     return _SelfFKeyStateProxy(original, watcher)
 
 
 def install_self_f_filter():
-    """让进程里所有 ctypes.windll.user32.GetAsyncKeyState 都看不到 Monster-ww 自己按的 F。
+    """让进程里所有 ctypes.windll.user32.GetAsyncKeyState 都看不到 this app 自己按的 F。
 
     20 多份持宏者队伍代码和 AxisWatch 都有自己的读 F 线程, 前提是「宏自己按的 F 走 PostMessage, 读不到」。
     前台输入 (SendInput) 下这个前提不成立, 它们会把拾取、破韧按的 F 当成玩家按的 (实机 2026-11-20 03:11 见过)。

@@ -1,4 +1,4 @@
-"""整点退避：整点前后关闭鸣潮客户端，窗口结束后自动重启并登录。
+"""整点退避：整点前后关闭the game客户端，窗口结束后自动重启并登录。
 
 配置位于 Basic Options：
   * Hourly Backoff Enabled：总开关（默认关闭）
@@ -162,26 +162,30 @@ def in_backoff_window(now, before_minutes, after_minutes):
 
 
 def list_client_processes(server_scope=None):
-    """Return running WuWa client processes as ``(proc, exe_path, basename)``.
+    """Return running WuWa client processes as ``(pid, exe_path, basename)``.
 
     When ``server_scope`` is ``'国服'`` or ``'国际服'``, only processes belonging
     to that server are returned. Processes whose server cannot be inferred from
     configured client paths fall back to comparing against ``get_active_server()``.
+
+    Uses the Toolhelp32 snapshot in ``src.client_lifecycle`` — a kernel-side
+    scan that opens **no** handle against any process, unlike
+    ``psutil.process_iter(['pid', 'name', 'exe'])``.
     """
     found = []
     try:
-        import psutil
-    except Exception:
+        from src.client_lifecycle import list_client_processes as scan
+        processes = scan()
+    except Exception as error:
+        logger.debug('client process scan unavailable: %s', error)
         return found
     restrict = server_scope in (SERVER_SCOPE_CN, SERVER_SCOPE_GLOBAL)
     active_server = get_active_server() if restrict else None
-    for proc in psutil.process_iter(['pid', 'name', 'exe']):
+    for pid, name, exe in processes:
         try:
-            info = proc.info or {}
-            name = str(info.get('name') or '').lower()
-            exe = str(info.get('exe') or '')
-            base = os.path.basename(exe).lower() if exe else name
-            if base in _CLIENT_EXE_NAMES or name in _CLIENT_EXE_NAMES:
+            lowered = str(name or '').lower()
+            base = os.path.basename(exe).lower() if exe else lowered
+            if base in _CLIENT_EXE_NAMES or lowered in _CLIENT_EXE_NAMES:
                 if restrict:
                     inferred = infer_process_server(exe)
                     if inferred is not None:
@@ -189,35 +193,60 @@ def list_client_processes(server_scope=None):
                             continue
                     elif active_server != server_scope:
                         continue
-                found.append((proc, exe, base or name))
+                found.append((int(pid), exe, base or lowered))
         except Exception:
             continue
     return found
 
 
 def close_clients(server_scope=None):
-    """Terminate running WuWa clients matching ``server_scope``; returns the number signalled."""
+    """Ask running WuWa clients matching ``server_scope`` to exit; returns the count.
+
+    Sends ``WM_CLOSE`` to each client's window — the same message the window's
+    own close button sends — and waits for it to disappear. **No process is
+    enumerated with per-process handles and nothing is force-terminated**, so
+    the game performs its normal shutdown (save, disconnect, anti-cheat
+    teardown). A client that ignores the request is left running and logged.
+    """
     targets = list_client_processes(server_scope=server_scope)
     if not targets:
         return 0
-    closed = []
-    for proc, exe, base in targets:
+    try:
+        from src.client_lifecycle import find_client_windows, graceful_close_client
+    except Exception as error:
+        logger.warning('hourly backoff: graceful close unavailable: %s', error)
+        return 0
+
+    pid_to_hwnd = {pid: hwnd for hwnd, _title, pid, _path in find_client_windows()}
+    timeout = _graceful_timeout()
+    closed = 0
+    for pid, exe, base in targets:
         try:
-            logger.info('hourly backoff: closing %s (pid=%s)', base, getattr(proc, 'pid', '?'))
-            proc.kill()
-            closed.append(proc)
+            logger.info('hourly backoff: closing %s (pid=%s)', base, pid)
+            result = graceful_close_client(pid_to_hwnd.get(pid, 0), pid, timeout=timeout)
+            if result == 'closed':
+                closed += 1
+            else:
+                logger.warning(
+                    'hourly backoff: %s (pid=%s) did not exit (%s); leaving it running',
+                    base, pid, result,
+                )
         except Exception as error:
             logger.warning(
                 'hourly backoff: failed to close %s (pid=%s): %s',
-                base, getattr(proc, 'pid', '?'), error,
+                base, pid, error,
             )
-    if closed:
-        try:
-            import psutil
-            psutil.wait_procs(closed, timeout=3)
-        except Exception:
-            pass
-    return len(closed)
+    return closed
+
+
+def _graceful_timeout():
+    try:
+        from Mon import og
+        basic = og.global_config.get_config('Basic Options')
+        value = basic.get('Extra Client Graceful Close Timeout (s)', 20)
+        return max(3.0, float(value))
+    except Exception:
+        return 20.0
 
 
 def _has_active_work():

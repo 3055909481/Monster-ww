@@ -607,7 +607,7 @@ class RoutineTask(WWOneTimeTask, BaseCombatTask):
             pass
         if hasattr(self, 'capture_profile_if_incomplete'):
             self.capture_profile_if_incomplete()
-        # 鸣潮自然日 04:00 重置、周常（周本/游园）周一 04:00 重置；每步动态重算 game-day 避免跨 04:00 漂移。
+        # the game自然日 04:00 重置、周常（周本/游园）周一 04:00 重置；每步动态重算 game-day 避免跨 04:00 漂移。
         from src.task.routine.StaminaBudget import WeeklyCompletionStore, reset_day
         weekly_store = WeeklyCompletionStore(self.executor.config_folder)
         weekly_entries = {'weekly_boss', 'weekly_garden'}
@@ -742,7 +742,7 @@ class RoutineTask(WWOneTimeTask, BaseCombatTask):
             skipped=sum(status == 'skipped' for _, status, _ in self.results)), notify=True)
 
     def _is_game_window_alive(self):
-        """检查游戏窗口是否仍存在且未失联；云鸣潮模式下改为检查浏览器会话，无上下文时保守返回 True。"""
+        """检查游戏窗口是否仍存在且未失联；the cloud game模式下改为检查浏览器会话，无上下文时保守返回 True。"""
         dm = getattr(getattr(self, 'executor', None), 'device_manager', None)
         if dm is None:
             try:

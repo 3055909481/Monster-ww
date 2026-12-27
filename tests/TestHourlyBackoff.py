@@ -71,36 +71,54 @@ class TestSettings(unittest.TestCase):
             self.assertEqual(hb.read_settings(), (False, 5, 5))
 
 
-class _FakeProc:
-    def __init__(self, pid, name, exe):
-        self.pid = pid
-        self.info = {'pid': pid, 'name': name, 'exe': exe}
-        self.killed = False
+class _FakeLifecycle:
+    """Stand-in for ``src.client_lifecycle`` with no Win32 calls."""
 
-    def kill(self):
-        self.killed = True
+    def __init__(self, processes, windows=None, results=None):
+        self._processes = processes
+        self._windows = windows or []
+        self._results = results or {}
+        self.closed = []
+
+    def list_client_processes(self):
+        return list(self._processes)
+
+    def find_client_windows(self):
+        return list(self._windows)
+
+    def graceful_close_client(self, hwnd, pid, timeout=20.0):
+        self.closed.append((hwnd, pid, timeout))
+        return self._results.get(pid, 'closed')
+
+
+def _patch_lifecycle(fake):
+    return patch.dict('sys.modules', {'src.client_lifecycle': fake})
 
 
 class TestClientProcesses(unittest.TestCase):
     def test_matches_both_client_executables(self):
-        procs = [
-            _FakeProc(1, 'Client-Win64-Shipping.exe', r'D:\WW\Client-Win64-Shipping.exe'),
-            _FakeProc(2, 'Wuthering Waves.exe', r'D:\WW\Wuthering Waves.exe'),
-            _FakeProc(3, 'launcher.exe', r'D:\WW\launcher.exe'),
-            _FakeProc(4, 'python.exe', r'C:\Python\python.exe'),
-        ]
-        fake_psutil = SimpleNamespace(
-            process_iter=lambda attrs=None: procs,
-            wait_procs=lambda targets, timeout=3: (targets, []),
-        )
-        with patch.dict('sys.modules', {'psutil': fake_psutil}):
+        fake = _FakeLifecycle([
+            (1, 'Client-Win64-Shipping.exe', r'D:\WW\Client-Win64-Shipping.exe'),
+            (2, 'Wuthering Waves.exe', r'D:\WW\Wuthering Waves.exe'),
+            (3, 'launcher.exe', r'D:\WW\launcher.exe'),
+            (4, 'python.exe', r'C:\Python\python.exe'),
+        ])
+        with _patch_lifecycle(fake):
             targets = hb.list_client_processes()
-            self.assertEqual([item[0].pid for item in targets], [1, 2])
+            self.assertEqual([item[0] for item in targets], [1, 2])
             self.assertEqual(hb.close_clients(), 2)
-        self.assertTrue(procs[0].killed)
-        self.assertTrue(procs[1].killed)
-        self.assertFalse(procs[2].killed)
-        self.assertFalse(procs[3].killed)
+        # 关闭走 WM_CLOSE，不再有 proc.kill()。
+        self.assertEqual([pid for _hwnd, pid, _t in fake.closed], [1, 2])
+
+    def test_close_clients_never_force_kills(self):
+        """优雅关闭只发 WM_CLOSE；超时即放弃，不调用任何终止接口。"""
+        fake = _FakeLifecycle(
+            [(7, 'Client-Win64-Shipping.exe', r'D:\WW\Client-Win64-Shipping.exe')],
+            results={7: 'timeout'},
+        )
+        with _patch_lifecycle(fake):
+            self.assertEqual(hb.close_clients(), 0)
+        self.assertEqual(len(fake.closed), 1)
 
 
 class TestWatcherStateMachine(unittest.TestCase):
@@ -409,33 +427,29 @@ class TestServerScope(unittest.TestCase):
             'Global Client Path': r'D:\Games\WW-GL\Wuthering Waves.exe',
         }
         fake_og = SimpleNamespace(global_config=SimpleNamespace(get_config=lambda name: cfg))
-        procs = [
-            _FakeProc(1, 'Client-Win64-Shipping.exe', r'D:\Games\WW-CN\Client\Client-Win64-Shipping.exe'),
-            _FakeProc(2, 'Client-Win64-Shipping.exe', r'D:\Games\WW-GL\Client\Client-Win64-Shipping.exe'),
-        ]
-        fake_psutil = SimpleNamespace(
-            process_iter=lambda attrs=None: procs,
-            wait_procs=lambda targets, timeout=3: (targets, []),
-        )
-        with patch.dict('sys.modules', {'Mon': SimpleNamespace(og=fake_og), 'psutil': fake_psutil}), \
+        fake = _FakeLifecycle([
+            (1, 'Client-Win64-Shipping.exe', r'D:\Games\WW-CN\Client\Client-Win64-Shipping.exe'),
+            (2, 'Client-Win64-Shipping.exe', r'D:\Games\WW-GL\Client\Client-Win64-Shipping.exe'),
+        ])
+        with patch.dict('sys.modules', {'Mon': SimpleNamespace(og=fake_og)}), \
+                _patch_lifecycle(fake), \
                 patch.object(hb, 'get_active_server', return_value='国际服'):
-            self.assertEqual([p[0].pid for p in hb.list_client_processes('全部')], [1, 2])
-            self.assertEqual([p[0].pid for p in hb.list_client_processes('国服')], [1])
-            self.assertEqual([p[0].pid for p in hb.list_client_processes('国际服')], [2])
+            self.assertEqual([p[0] for p in hb.list_client_processes('全部')], [1, 2])
+            self.assertEqual([p[0] for p in hb.list_client_processes('国服')], [1])
+            self.assertEqual([p[0] for p in hb.list_client_processes('国际服')], [2])
             self.assertEqual(hb.close_clients('国服'), 1)
-        self.assertTrue(procs[0].killed)
-        self.assertFalse(procs[1].killed)
+        self.assertEqual([pid for _hwnd, pid, _t in fake.closed], [1])
 
     def test_list_clients_falls_back_to_active_server_when_unconfigured(self):
         fake_og = SimpleNamespace(global_config=SimpleNamespace(get_config=lambda name: {}))
-        procs = [
-            _FakeProc(10, 'Client-Win64-Shipping.exe', r'E:\Unknown\Client-Win64-Shipping.exe'),
-        ]
-        fake_psutil = SimpleNamespace(process_iter=lambda attrs=None: procs)
-        with patch.dict('sys.modules', {'Mon': SimpleNamespace(og=fake_og), 'psutil': fake_psutil}):
+        fake = _FakeLifecycle([
+            (10, 'Client-Win64-Shipping.exe', r'E:\Unknown\Client-Win64-Shipping.exe'),
+        ])
+        with patch.dict('sys.modules', {'Mon': SimpleNamespace(og=fake_og)}), \
+                _patch_lifecycle(fake):
             with patch.object(hb, 'get_active_server', return_value='国际服'):
                 self.assertEqual(hb.list_client_processes('国服'), [])
-                self.assertEqual([p[0].pid for p in hb.list_client_processes('国际服')], [10])
+                self.assertEqual([p[0] for p in hb.list_client_processes('国际服')], [10])
 
     def test_tick_skips_unrestricted_server_and_triggers_when_switched(self):
         watcher = hb.HourlyBackoff()

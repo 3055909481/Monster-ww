@@ -50,7 +50,7 @@ class _BoundMethod:
 
 
 def _wants_task_start_game():
-    """F9 / 运行任务前是否允许框架预启动鸣潮；读不到配置时保持原行为。"""
+    """F9 / 运行任务前是否允许框架预启动the game；读不到配置时保持原行为。"""
     try:
         from Mon import og
         cfg = og.global_config.get_config('Basic Options')

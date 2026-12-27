@@ -421,7 +421,7 @@ class CustomFlowTask(WWOneTimeTask, BaseCombatTask):
     def _ensure_account_list_visible(self, account_key):
         """确保登录页显示完整账号列表，而不是上次登录账号的直达界面。
 
-        鸣潮重启后会记住上次登录的账号：此时登录页只显示"登录 <账号>"，
+        the game重启后会记住上次登录的账号：此时登录页只显示"登录 <账号>"，
         没有账号选择下拉/列表。若此时直接选目标账号，会因为列表里只有
         当前账号而失败。检测到目标账号不在当前可见账号里时，先点画面上的
         「切换账号」按钮（Labels.switch_account 模板）回到账号选择界面。
@@ -512,7 +512,7 @@ class CustomFlowTask(WWOneTimeTask, BaseCombatTask):
         self.current_server = server
 
     def _is_cloud_flow(self):
-        """Whether this CustomFlowTask run targets Cloud Wuthering Waves (browser).
+        """Whether this CustomFlowTask run targets Cloud the game (browser).
 
         Priority: 计划任务 > 自定义任务流 > 当前/默认设备.
         """
@@ -1911,7 +1911,7 @@ class CustomFlowTask(WWOneTimeTask, BaseCombatTask):
         self.ensure_main(time_out=180)
 
     def _is_game_window_alive(self):
-        """检查游戏窗口是否仍存在且未失联；云鸣潮模式下改为检查浏览器会话，无上下文时保守返回 True。"""
+        """检查游戏窗口是否仍存在且未失联；the cloud game模式下改为检查浏览器会话，无上下文时保守返回 True。"""
         if self._is_cloud_flow():
             dm = getattr(getattr(self, 'executor', None), 'device_manager', None)
             if dm is None:

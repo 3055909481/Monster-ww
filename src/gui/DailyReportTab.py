@@ -1088,7 +1088,7 @@ class DailyReportTab(CustomTab):
         acquire_layout.addStretch(1)
         dlg.body.addWidget(acquire_row)
 
-        # --- Cloud Wuthering Waves login & persistent Cookie/Profile ---
+        # --- Cloud the game login & persistent Cookie/Profile ---
         from src.cloud_compat import (
             clear_cloud_session, cloud_session_status, verify_and_renew_cloud_session,
         )

@@ -236,7 +236,7 @@ def import_config(working: Path, archive_path: Path, *, include_login: bool = Fa
                 continue
             try:
                 target.parent.mkdir(parents=True, exist_ok=True)
-                with zf.open(member) as src, _staged_write(target, '.okww-tmp') as dst:
+                with zf.open(member) as src, _staged_write(target, '.appruntime-tmp') as dst:
                     shutil.copyfileobj(src, dst)
                 files += 1
             except OSError as exc:
@@ -253,4 +253,4 @@ def default_export_path(working: Path) -> Path:
     desktop = Path.home() / 'Desktop'
     if not desktop.is_dir():
         desktop = Path.home()
-    return desktop / f'okww-config-{stamp}.zip'
+    return desktop / f'appruntime-config-{stamp}.zip'

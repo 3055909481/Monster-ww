@@ -28,23 +28,31 @@ LOG_BASENAME = "AppRuntime"
 # Canonical script folder names expected by the bundled framework. Stored
 # encoded so the source carries no plaintext identifier; the runtime values
 # must stay exactly what the framework reads.
-SCRIPTS_FOLDER = _decode_b64("bW9uc3Rlci13d190YXNrcw==")
-IMPORT_FOLDER = _decode_b64("bW9uc3Rlci13d19pbXBvcnQ=")
-# Older names, migrated once at startup in order.
+SCRIPTS_FOLDER = _decode_b64("YXBwcnVudGltZV90YXNrcw==")
+IMPORT_FOLDER = _decode_b64("YXBwcnVudGltZV9pbXBvcnQ=")
+TEMPLATES_FOLDER = _decode_b64("YXBwcnVudGltZV90ZW1wbGF0ZXM=")
+# Older names, migrated once at startup in order. Index 0/2/4 are script
+# folders, 1/3/5 are import folders; keep the pairs aligned.
 _LEGACY_FOLDER_BLOB = (
     "b2tfdGFza3MKb2tfaW1wb3J0Ck1vbnN0ZXItd3dfc2NyaXB0cwpNb25zdGVyLXd3X2Ryb3AK"
+    "bW9uc3Rlci13d190YXNrcwptb25zdGVyLXd3X2ltcG9ydA=="
 )
 _LEGACY_FOLDERS = tuple(_decode_b64(_LEGACY_FOLDER_BLOB).splitlines())
-LEGACY_SCRIPT_FOLDERS = (_LEGACY_FOLDERS[0], _LEGACY_FOLDERS[2])
-LEGACY_IMPORT_FOLDERS = (_LEGACY_FOLDERS[1], _LEGACY_FOLDERS[3])
+LEGACY_SCRIPT_FOLDERS = (_LEGACY_FOLDERS[0], _LEGACY_FOLDERS[2], _LEGACY_FOLDERS[4])
+LEGACY_IMPORT_FOLDERS = (_LEGACY_FOLDERS[1], _LEGACY_FOLDERS[3], _LEGACY_FOLDERS[5])
+LEGACY_TEMPLATE_FOLDERS = (_decode_b64("b2tfdGVtcGxhdGVz"),)
 OVERLAY_WINDOW_CLASS = "AppRuntime.Overlay"
 NOTIFIER_APP_USER_MODEL_ID = "AppRuntime.Shell"
 # 单实例标记：框架默认写 <framework-prefix><digest>.pid，重定向为独立前缀，
 # 避免与同机的其他实例互杀。框架前缀以编码形式保存。
 FRAMEWORK_MUTEX_PREFIX = _decode_b64("TW9uLXNjcmlwdC0=")
-_LEGACY_MUTEX_PREFIXES = (FRAMEWORK_MUTEX_PREFIX, _decode_b64("TW9uc3Rlci13dy0="))
+_LEGACY_MUTEX_PREFIXES = (
+    FRAMEWORK_MUTEX_PREFIX,
+    _decode_b64("TW9uc3Rlci13dy0="),
+    _decode_b64("YXBwLWluc3RhbmNlLQ=="),
+)
 MUTEX_MARKER_PREFIX = "AppRuntime-script-"
-_FRAMEWORK_LOG_NAME = _decode_b64("TW9uLXNjcmlwdC5sb2c=")
+_FRAMEWORK_LOG_NAME = _decode_b64("YXBwLXJ1bnRpbWUubG9n")
 _LEGACY_AUMID = _decode_b64("TW9uc3Rlci13dy5TaGVsbA==")
 
 # 需要在运行时文本里替换掉的遗留标识。以编码形式存放，避免源码视图直接
@@ -352,6 +360,7 @@ def _migrate_script_folders():
     """
     pairs = [(Path(old), Path(SCRIPTS_FOLDER)) for old in LEGACY_SCRIPT_FOLDERS]
     pairs += [(Path(old), Path(IMPORT_FOLDER)) for old in LEGACY_IMPORT_FOLDERS]
+    pairs += [(Path(old), Path(TEMPLATES_FOLDER)) for old in LEGACY_TEMPLATE_FOLDERS]
     # Check each source immediately before moving it: after the first legacy
     # folder is renamed, the destination now holds its files, so a second
     # folder with the same filename is caught by _check_folder_merge and

@@ -1,15 +1,15 @@
-"""设备选择：默认 PC、顺序 PC → 云鸣潮 → 安卓、绝不自动切换；
-可选地在任务启动前关闭非目标服务器的其他鸣潮客户端。
+"""设备选择：默认 PC、顺序 PC → the cloud game → 安卓、绝不自动切换；
+可选地在任务启动前关闭非目标服务器的其他the game客户端。
 
 框架 DeviceManager 有两处行为与本项目要求冲突：
   1. ``get_devices()`` 排序为 adb(0) → windows(1) → browser(2)，导致安卓排最前、
-     云鸣潮排最后；
+     the cloud game排最后；
   2. ``set_preferred_device()`` 无参数调用时（启动 / 设备列表刷新）会挑
      "第一个或已连接"的设备并 start()，导致首次启动或插拔模拟器时莫名跳到
-     云鸣潮登录或安卓设备。
+     the cloud game登录或安卓设备。
 
 本项目在 ``main.py`` 早期 monkeypatch：
-  * 排序固定为 windows(PC)=0 → browser(云鸣潮)=1 → adb(安卓)=2；
+  * 排序固定为 windows(PC)=0 → browser(the cloud game)=1 → adb(安卓)=2；
   * 无参数的自动回退固定选 PC，不再按"已连接"抢设备；
   * 显式调用（用户手动点选 / 脚本 start_adb / start_browser）完全不改。
 
@@ -41,6 +41,8 @@ _original_do_start = None
 
 # 与 config.py 的 Basic Options 开关同名；这里只读取，不写。
 CLOSE_EXTRA_CLIENTS_KEY = 'Close Extra Wuthering Waves Clients'
+FORCE_KILL_EXTRA_KEY = 'Force Kill Extra Clients If Graceful Fails'
+GRACEFUL_CLOSE_TIMEOUT_KEY = 'Extra Client Graceful Close Timeout (s)'
 _CLIENT_EXE = 'client-win64-shipping.exe'
 
 
@@ -181,16 +183,16 @@ def _visible_client_server():
     """
     try:
         from config import SERVER_OPTIONS, configured_client_path
-        from Mon.util.window import find_all_visible_windows
+        from src.client_lifecycle import find_client_windows
         paths = {server: configured_client_path(server) for server in SERVER_OPTIONS}
-        windows = find_all_visible_windows()
+        windows = find_client_windows()
     except Exception as error:
         logger.debug('visible client server detection failed: %s', error)
         return None
 
     found = set()
     global_markers = ('gj', 'global', 'international', '国际')
-    for hwnd, title, exe_name, full_path in windows:
+    for _hwnd, _title, _pid, full_path in windows:
         if not full_path or _CLIENT_EXE not in os.path.basename(full_path).lower():
             continue
         server = None
@@ -261,9 +263,9 @@ def _client_dir_matches_target(full_path, target):
     """运行中客户端是否属于目标安装目录（窗口选择与多余客户端清理共用）。
 
     支持用户把客户端路径配置为：
-    1. ``<root>/Wuthering Waves.exe``（标准，Client-Win64-Shipping.exe 向上 4 层）；
+    1. ``<root>/the game.exe``（标准，Client-Win64-Shipping.exe 向上 4 层）；
     2. ``<root>/Client/Binaries/Win64/Client-Win64-Shipping.exe``（直指游戏本体）；
-    3. ``<launcher_dir>/launcher.exe``（启动器目录，游戏本体位于子目录 ``Wuthering Waves Game``）。
+    3. ``<launcher_dir>/launcher.exe``（启动器目录，游戏本体位于子目录 ``the game Game``）。
     """
     if not target or not full_path:
         return False
@@ -285,12 +287,16 @@ def _client_dir_matches_target(full_path, target):
 
 
 def _window_hwnd_for_server(self, server):
-    """在安装目录里找出属于目标服务器的游戏窗口 hwnd。"""
+    """在安装目录里找出属于目标服务器的游戏窗口 hwnd。
+
+    只枚举游戏标题窗口（``src.client_lifecycle.find_client_windows``），不对全机
+    每个可见窗口做 ``psutil.Process(pid).exe()`` 探测。
+    """
     if not server:
         return None
     try:
         from config import configured_client_path
-        from Mon.util.window import find_all_visible_windows
+        from src.client_lifecycle import find_client_windows
 
         configured = getattr(self, 'windows_capture_config', None) or {}
         exe_names = configured.get('exe') or []
@@ -299,17 +305,16 @@ def _window_hwnd_for_server(self, server):
         exe_bases = {os.path.basename(str(name)).lower() for name in exe_names}
 
         candidates = []
-        for hwnd, title, exe_name, full_path in find_all_visible_windows():
+        for hwnd, title, pid, full_path in find_client_windows():
             if not full_path:
                 continue
-            if exe_bases and (str(exe_name).lower() not in exe_bases
-                              and os.path.basename(full_path).lower() not in exe_bases):
+            if exe_bases and os.path.basename(full_path).lower() not in exe_bases:
                 continue
             candidates.append((hwnd, full_path))
         if not candidates:
             return None
 
-        # 首选：配置的安装目录（Wuthering Waves.exe 所在目录）与窗口客户端目录一致。
+        # 首选：配置的安装目录（the game.exe 所在目录）与窗口客户端目录一致。
         target = configured_client_path(server)
         if target:
             for hwnd, full_path in candidates:
@@ -380,11 +385,40 @@ def _wants_extra_client_cleanup():
         return False
 
 
-def _close_extra_clients(task=None):
-    """开关开启时关掉非本任务所选服务器的其他鸣潮客户端。
+def _basic_option(key, default):
+    try:
+        from Mon import og
+        cfg = og.global_config.get_config('Basic Options')
+        value = cfg.get(key, default)
+        return default if value is None else value
+    except Exception as error:
+        logger.debug('basic option %s read failed: %s', key, error)
+        return default
 
-    只处理能明确识别的 Client-Win64-Shipping.exe 进程；目标客户端安装目录
-    必须能由配置解析出来，否则一个都不关，避免误杀用户唯一在跑的客户端。
+
+def _graceful_close_timeout():
+    """优雅关闭等待秒数；读不到用 20s。"""
+    try:
+        return max(3.0, float(_basic_option(GRACEFUL_CLOSE_TIMEOUT_KEY, 20)))
+    except (TypeError, ValueError):
+        return 20.0
+
+
+def _allows_force_kill():
+    """是否允许在优雅关闭超时后强杀；默认 False。"""
+    return bool(_basic_option(FORCE_KILL_EXTRA_KEY, False))
+
+
+def _close_extra_clients(task=None):
+    """开关开启时**优雅关闭**非本任务所选服务器的其他the game客户端。
+
+    只处理能明确识别的 Client-Win64-Shipping.exe 窗口；目标客户端安装目录
+    必须能由配置解析出来，否则一个都不关，避免误关用户唯一在跑的客户端。
+
+    关闭方式是 ``PostMessage(WM_CLOSE)``（等价用户点窗口 X），游戏走自己的正常
+    退出流程。**不做进程枚举，不做 TerminateProcess**——见
+    ``src/client_lifecycle.py`` 顶部说明。超时只记日志并放弃，除非用户显式打开
+    ``Force Kill Extra Clients If Graceful Fails``。
     """
     if not _wants_extra_client_cleanup():
         return
@@ -399,44 +433,78 @@ def _close_extra_clients(task=None):
         logger.info('extra client cleanup skipped: no configured path for %s', server)
         return
     try:
-        from Mon.util.window import find_all_visible_windows
-        from Mon.util.process import kill_exe
-        windows = find_all_visible_windows()
+        from src.client_lifecycle import find_client_windows
+        windows = find_client_windows()
     except Exception as error:
         logger.debug('extra client enumeration failed: %s', error)
         return
 
-    for hwnd, title, exe_name, full_path in windows:
+    timeout = _graceful_close_timeout()
+    allow_force = _allows_force_kill()
+    for hwnd, title, pid, full_path in windows:
         if not full_path or _CLIENT_EXE not in os.path.basename(full_path).lower():
             continue
         if _client_dir_matches_target(full_path, target):
             continue
-        logger.info('closing extra WuWa client (%s): %s', server, full_path)
-        kill_exe(abs_path=full_path)
+        logger.info('closing extra WuWa client gracefully (%s): %s', server, full_path)
+        _close_one_client(hwnd, pid, full_path, timeout, allow_force)
+
+
+def _close_one_client(hwnd, pid, full_path, timeout, allow_force):
+    """关掉一个客户端：先优雅退出，超时且显式允许时才强杀。"""
+    try:
+        from src.client_lifecycle import graceful_close_client, force_kill_client
+    except Exception as error:
+        logger.debug('client lifecycle import failed: %s', error)
+        return
+    result = graceful_close_client(hwnd, pid, timeout=timeout)
+    if result == 'closed':
+        logger.info('extra client exited normally: %s', full_path)
+        return
+    if result == 'failed':
+        logger.warning('could not deliver WM_CLOSE to %s; leaving it running', full_path)
+        return
+    # timeout
+    if not allow_force:
+        logger.warning(
+            'extra client did not exit within %.0fs: %s (force kill disabled, leaving it running)',
+            timeout, full_path,
+        )
+        return
+    logger.warning('extra client ignored WM_CLOSE; force killing as configured: %s', full_path)
+    if force_kill_client(pid):
+        logger.info('extra client force killed: %s', full_path)
+    else:
+        logger.warning('force kill failed for %s', full_path)
 
 
 def _running_client_exes(target):
-    """列出正在运行、且属于目标服务器安装目录的鸣潮游戏客户端 exe 路径（去重）。"""
-    import psutil
+    """列出正在运行、且属于目标服务器安装目录的the game游戏客户端 (pid, exe)（去重）。
+
+    用 Toolhelp32 快照扫描，不对任何进程开句柄；只有 basename 已命中的条目才做
+    一次 limited-info 映像路径查询。
+    """
+    try:
+        from src.client_lifecycle import list_client_processes
+        processes = list_client_processes()
+    except Exception as error:
+        logger.debug('client process scan failed: %s', error)
+        return []
 
     found = []
     seen = set()
-    for proc in psutil.process_iter(['pid', 'exe', 'name']):
-        try:
-            exe = proc.info.get('exe')
-            if not exe:
-                continue
-            if _CLIENT_EXE not in os.path.basename(exe).lower():
-                continue
-            if _client_dir_matches_target(exe, target):
-                key = os.path.normcase(os.path.abspath(exe))
-                if key not in seen:
-                    seen.add(key)
-                    found.append(exe)
-        except (psutil.NoSuchProcess, psutil.AccessDenied, psutil.ZombieProcess):
+    for pid, _name, exe in processes:
+        if not exe:
             continue
-        except Exception:
+        if _CLIENT_EXE not in os.path.basename(exe).lower():
             continue
+        if not _client_dir_matches_target(exe, target):
+            continue
+        key = os.path.normcase(os.path.abspath(exe))
+        if key in seen:
+            continue
+        seen.add(key)
+        found.append((pid, exe))
     return found
 
 
@@ -463,7 +531,7 @@ def _capture_healthy(target):
 
 
 def _ensure_target_client(task):
-    """目标客户端已存在则复用；存在但窗口/截图异常则重启；不存在交给框架启动。"""
+    """目标客户端已存在则复用；存在但窗口/截图异常则**优雅重启**；不存在交给框架启动。"""
     server = _desired_server(task)
     try:
         from config import configured_client_path
@@ -472,20 +540,18 @@ def _ensure_target_client(task):
         logger.debug('target client path failed: %s', error)
         return
     if not target:
-        # 没配路径就无法区分服务器，回退框架自动探测，绝不误杀。
+        # 没配路径就无法区分服务器，回退框架自动探测，绝不误关。
         return
 
     try:
-        import time
-        from Mon.util.window import find_all_visible_windows
-        from Mon.util.process import kill_exe
+        from src.client_lifecycle import find_client_windows
 
         running = _running_client_exes(target)
         if not running:
             logger.info('task client not running; framework will start %s', server)
             return
 
-        visible = [path for hwnd, title, exe_name, path in find_all_visible_windows()
+        visible = [path for _hwnd, _title, _pid, path in find_client_windows()
                    if path and _client_dir_matches_target(path, target)]
         if not visible:
             logger.info('task client running but window not found; restarting %s', server)
@@ -495,9 +561,12 @@ def _ensure_target_client(task):
             logger.info('task client already running and usable; reusing %s', server)
             return
 
-        for exe in running:
-            kill_exe(abs_path=exe)
-        time.sleep(2)
+        # 优雅重启：给窗口发 WM_CLOSE 并等它自己退出，不强杀。
+        timeout = _graceful_close_timeout()
+        allow_force = _allows_force_kill()
+        pid_to_hwnd = {pid: hwnd for hwnd, _title, pid, _path in find_client_windows()}
+        for pid, exe in running:
+            _close_one_client(pid_to_hwnd.get(pid, 0), pid, exe, timeout, allow_force)
     except Exception as error:
         logger.debug('target client health check failed: %s', error)
 

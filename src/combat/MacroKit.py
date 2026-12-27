@@ -13,7 +13,7 @@
 - 也不要随手加新方法: 队伍代码里有 hasattr(char, 'quick_switch') 这种按名字认持宏角色的写法,
   持宏类凭空多出一个名字, 队友代码的判断就变了。
 - 分享时 (CustomCharLoader.export_custom_team) 整个文件会原样内联进 zip 里的代码, 替换上面那行 import,
-  原版 OKWW 和工坊拿到的还是自包含的文件。所以这里只能 import 标准库、numpy、cv2 和原版 OKWW 也有的框架模块,
+  原版 the upstream app 和工坊拿到的还是自包含的文件。所以这里只能 import 标准库、numpy、cv2 和原版 the upstream app 也有的框架模块,
   模块级名字也别和队伍代码里的撞 (内联后在同一个模块里)。
 - 队伍代码转成用这里: tools/macrokit_convert.py (只删和这里逐字一样的方法, 删前删后逐个方法比对)。
 """
@@ -93,8 +93,8 @@ class MacroKit:
     def macro_wait(self, sec):
         """宏里的精确等待: 不插框架的战斗判定 (框架的 sleep 每 0.4 秒判一次, 判的时候可能中键锁敌好几秒)。
 
-        Monster-ww 的 BaseChar 有 precise_wait: 停任务马上生效, 暂停 / 游戏不在前台时松开按着的键、宏从头来。
-        原版 OKWW 没有, 退回原来的切片等待 (只管停任务, 不管暂停)。
+        this app 的 BaseChar 有 precise_wait: 停任务马上生效, 暂停 / 游戏不在前台时松开按着的键、宏从头来。
+        原版 the upstream app 没有, 退回原来的切片等待 (只管停任务, 不管暂停)。
         """
         precise = getattr(self, 'precise_wait', None)
         if precise is not None:
@@ -142,9 +142,9 @@ class MacroKit:
             return
 
         def looked():
-            # (最近一次看到在, 这一段「不在」从哪一刻起, 最近一次看到不在)。Monster-ww 的框架记着每一次 in_team 看到的
+            # (最近一次看到在, 这一段「不在」从哪一刻起, 最近一次看到不在)。this app 的框架记着每一次 in_team 看到的
             # (BaseWWTask.note_team_hud: 谁读的都算, 队伍代码自己的等待循环也算, 按画面截下来的时刻);
-            # 原版 OKWW 没有, 只有 MacroKit 自己读的 (见 hud_ok)
+            # 原版 the upstream app 没有, 只有 MacroKit 自己读的 (见 hud_ok)
             shared = getattr(self.task, 'team_hud', None)
             if shared is not None:
                 return shared
@@ -446,7 +446,7 @@ class MacroKit:
             if in_team:
                 self.hud_seen_at = time.time()   # 看门狗用 (见 macro_mark)
             else:
-                self.hud_ok()   # 看到不在也记一笔 (原版 OKWW 只有 MacroKit 自己记的), 看门狗从 HUD 刚没那一刻算起
+                self.hud_ok()   # 看到不在也记一笔 (原版 the upstream app 只有 MacroKit 自己记的), 看门狗从 HUD 刚没那一刻算起
             # 【count 不达标的 index 打折扣, 但不能一票否决】: in_team() 在只找到
             # 一个槽位文本时照样返回 True 和一个 index(那是渲染顺序的产物);
             # 但一票否决会造成假失败 —— 有槽位被特效盖住时 count 就是不达标,
@@ -581,7 +581,7 @@ class MacroKit:
             if in_team:
                 self.hud_seen_at = time.time()   # 看门狗用 (见 macro_mark)
             else:
-                self.hud_ok()   # 看到不在也记一笔 (原版 OKWW 只有 MacroKit 自己记的), 看门狗从 HUD 刚没那一刻算起
+                self.hud_ok()   # 看到不在也记一笔 (原版 the upstream app 只有 MacroKit 自己记的), 看门狗从 HUD 刚没那一刻算起
             # 只要 HUD 还认为离场角色在场, 这一发技能键就还落在他身上
             if in_team and index == src.index:
                 key_send()
@@ -656,7 +656,7 @@ class MacroKit:
             if in_team:
                 self.hud_seen_at = time.time()   # 看门狗用 (见 macro_mark)
             else:
-                self.hud_ok()   # 看到不在也记一笔 (原版 OKWW 只有 MacroKit 自己记的), 看门狗从 HUD 刚没那一刻算起
+                self.hud_ok()   # 看到不在也记一笔 (原版 the upstream app 只有 MacroKit 自己记的), 看门狗从 HUD 刚没那一刻算起
             # 离场角色已经不在 HUD 上了 -> 切人基本已经坐实, 可以开始预输入 R
             if not (in_team and index == source.index):
                 r_open = True
@@ -892,7 +892,7 @@ class MacroKit:
             if in_team:
                 self.hud_seen_at = time.time()   # 看门狗用 (见 macro_mark)
             else:
-                self.hud_ok()   # 看到不在也记一笔 (原版 OKWW 只有 MacroKit 自己记的), 看门狗从 HUD 刚没那一刻算起
+                self.hud_ok()   # 看到不在也记一笔 (原版 the upstream app 只有 MacroKit 自己记的), 看门狗从 HUD 刚没那一刻算起
             if in_team and count >= expected:
                 for char in self.task.chars:
                     if char is not None and char.index == index:
@@ -1040,7 +1040,7 @@ class MacroKit:
     def hud_ok(self):
         """队伍 HUD 在不在(读当前帧)。看到在、看到不在都记下时刻, 给看门狗用 (见 macro_mark)。
 
-        原版 OKWW 上看门狗只看得到这里记的; Monster-ww 的框架每次 in_team 都会记 (BaseWWTask.note_team_hud)。
+        原版 the upstream app 上看门狗只看得到这里记的; this app 的框架每次 in_team 都会记 (BaseWWTask.note_team_hud)。
         """
         ok = bool(self.task.in_team()[0])
         now = time.time()
@@ -1334,7 +1334,7 @@ class MacroKit:
             return 1.0 if getattr(self, "_con_soft_n", 0) >= self.CON_SOFT_FRAMES and con >= 0.99 else con
         self._con_soft_frame = frame
         ratio = 0.0
-        # 0.985~0.999 只有旧协奏算法 (原版 OKWW v3.8.14 及以前) 读得出来; Monster-ww 现在的算法不满时最多 70/72, 不走这段
+        # 0.985~0.999 只有旧协奏算法 (原版 the upstream app v3.8.14 及以前) 读得出来; this app 现在的算法不满时最多 70/72, 不走这段
         if 0.985 <= con < 1.0:
             try:
                 from src.task.BaseCombatTask import con_colors

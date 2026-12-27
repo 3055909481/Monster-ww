@@ -73,7 +73,7 @@ def measure_cloud_window(capture, hwnd):
     import win32con
     import win32gui
 
-    # ok-script exposes the visible renderer in screen coordinates. Chromium
+    # the upstream framework exposes the visible renderer in screen coordinates. Chromium
     # runs at device scale 1, so do not rescale the configured viewport by DPI.
     renderer = capture.get_viewport_rect()
     if not renderer:

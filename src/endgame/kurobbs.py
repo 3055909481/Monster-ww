@@ -255,7 +255,7 @@ def request_role_box_token(
 
 
 def fetch_bound_roles(token, dev_code=None, session=None, timeout=DEFAULT_TIMEOUT):
-    """Query Wuthering Waves roles bound to this KuroBBS token."""
+    """Query the game roles bound to this KuroBBS token."""
     client = session or requests
     try:
         payload, _ = _post_kuro(

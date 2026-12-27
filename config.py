@@ -150,7 +150,7 @@ def _find_pc_exe_near_registered_path(registered_path):
     return None
 
 
-# 客户端服选择：国服 / 国际服。两台客户端 exe 同名（Wuthering Waves.exe），
+# 客户端服选择：国服 / 国际服。两台客户端 exe 同名（the game.exe），
 # 只是安装目录不同，因此用「服务器 → 完整路径」配置区分，空值回退自动探测。
 SERVER_CN = '国服'
 SERVER_GLOBAL = '国际服'
@@ -374,7 +374,7 @@ _basic_desc.update({
     'Fallback Domain Region If Not Found': '开启后，模拟领域/凝素领域在所选地区找不到副本（如地图未解锁）时，自动尝试其它地区的同材料/同武器副本；全部找不到才跳过该步骤继续下一步。默认关闭，原行为不变',
 })
 
-# F9 / 运行任务前是否自动启动鸣潮：与「程序启动时自动启动游戏」分开控制。
+# F9 / 运行任务前是否自动启动the game：与「程序启动时自动启动游戏」分开控制。
 # 默认开启以保持原有行为；关闭后不再由框架预启动游戏，需要工作流 start_game
 # 步骤或用户手动打开客户端。
 _TASK_START_OPTION_KEYS = {
@@ -407,20 +407,29 @@ _basic_desc.update({
     SERVER_PATH_KEYS[SERVER_GLOBAL]: '国际服客户端 Wuthering Waves.exe 完整路径；留空则自动探测',
 })
 
-# 多余客户端清理：任务启动前关掉非本任务所选服务器的鸣潮客户端，
+# 多余客户端清理：任务启动前**优雅关闭**非本任务所选服务器的the game客户端，
 # 避免双客户端残留导致 WGC 抓错窗口、任务卡在等主界面。默认关闭，
-# 行为完全不变；只有配置了目标服务器客户端路径时才敢动手，避免误杀。
+# 行为完全不变；只有配置了目标服务器客户端路径时才敢动手，避免误关。
+# 关闭方式固定为 PostMessage(WM_CLOSE)——等价用户点窗口 X，游戏走自己的正常
+# 退出流程。不做进程枚举、不做 TerminateProcess。
 _EXTRA_CLIENT_OPTION_KEYS = {
     'Close Extra Wuthering Waves Clients': False,
+    'Extra Client Graceful Close Timeout (s)': 20,
+    'Force Kill Extra Clients If Graceful Fails': False,
 }
 basic_config_option.default_config.update(_EXTRA_CLIENT_OPTION_KEYS)
 for _k in _EXTRA_CLIENT_OPTION_KEYS:
     _basic_type[_k] = {'group': 'Game'}
+_basic_type['Extra Client Graceful Close Timeout (s)'] = {
+    'group': 'Game', 'min': 3, 'max': 120,
+}
 _basic_desc.update({
-    'Close Extra Wuthering Waves Clients': '开启后，任务启动前自动关闭非本任务所选服务器的其他鸣潮客户端，避免多客户端残留导致截图捕获选错窗口；默认关闭，且未配置目标客户端路径时不会关闭任何客户端',
+    'Close Extra Wuthering Waves Clients': '开启后，任务启动前自动关闭非本任务所选服务器的其他鸣潮客户端，避免多客户端残留导致截图捕获选错窗口；关闭方式为向游戏窗口发送 WM_CLOSE（等同点窗口右上角 X），游戏正常存盘退出；默认关闭，且未配置目标客户端路径时不会关闭任何客户端',
+    'Extra Client Graceful Close Timeout (s)': '发送 WM_CLOSE 后等待客户端自行退出的最长秒数；超时即放弃，不做任何强制操作',
+    'Force Kill Extra Clients If Graceful Fails': '仅在优雅关闭超时后生效：允许用 TerminateProcess 强制结束客户端。默认关闭——强杀会让游戏来不及正常收尾，风险显著高于正常关窗',
 })
 
-# 整点退避：整点前 N 分钟到整点后 M 分钟关闭鸣潮客户端，窗口结束后若
+# 整点退避：整点前 N 分钟到整点后 M 分钟关闭the game客户端，窗口结束后若
 # 确实关闭过客户端则自动重启并登录。程序后台运行即生效，无需点击启动。
 _HOURLY_BACKOFF_OPTION_KEYS = {
     'Hourly Backoff Enabled': False,
@@ -444,7 +453,7 @@ _basic_desc.update({
     'Hourly Backoff After Minutes': '整点后多少分钟结束退避，默认 5（即 8:05 结束）；0 表示整点后不退避',
 })
 
-# 国际服自动加速：开启后，运行国际服任务前用 AK 加速器一键加速鸣潮国际服，
+# 国际服自动加速：开启后，运行国际服任务前用 AK 加速器一键加速the game国际服，
 # 任务结束后停止加速并退出 AK 客户端。默认关闭以保持原行为。
 _AK_ACCEL_OPTION_KEYS = {
     'Auto Accelerate Global Server with AK': False,
@@ -639,8 +648,8 @@ config = {
     'adb': adb_config(),
     # 云游戏（需要 Win11 并安装 Chrome 或 Edge）。
     # 注册为可选设备，默认不会自动选中：device_selection_patch 把默认设备锁定
-    # 为 PC，只有用户在连接面板手动选择才会切到云鸣潮。设备顺序由该 patch
-    # 固定为 PC → 云鸣潮 → 安卓。
+    # 为 PC，只有用户在连接面板手动选择才会切到the cloud game。设备顺序由该 patch
+    # 固定为 PC → the cloud game → 安卓。
     'browser': {
         'url': 'https://mc.kurogames.com/cloud/#/',
         'resolution': (1920, 1080),

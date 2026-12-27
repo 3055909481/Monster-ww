@@ -166,7 +166,7 @@ def mark_cloud_session_valid(account_key, config_folder=None, *, cookie_count=No
 
 
 def cloud_session_status(account_key, config_folder=None):
-    """Read whether ``account_key`` has a saved Cloud Wuthering Waves browser session."""
+    """Read whether ``account_key`` has a saved Cloud the game browser session."""
     key = str(account_key or '').strip()
     if not key:
         return {
@@ -245,7 +245,7 @@ def cloud_session_status(account_key, config_folder=None):
 
 
 def clear_cloud_session(account_key, config_folder=None):
-    """Remove an account's saved Cloud Wuthering Waves profile and session metadata."""
+    """Remove an account's saved Cloud the game profile and session metadata."""
     key = str(account_key or '').strip()
     if not key:
         return False

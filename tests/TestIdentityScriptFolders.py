@@ -48,8 +48,8 @@ class TestScriptFolderMigration(unittest.TestCase):
 
     def test_single_legacy_folder_migrated(self):
         self._setup({'ok_tasks': {'my_task.py': 'print(1)'}})
-        self._migrate(('ok_tasks',), 'monster-ww_tasks')
-        target = self.root / 'monster-ww_tasks' / 'my_task.py'
+        self._migrate(('ok_tasks',), 'appruntime_tasks')
+        target = self.root / 'appruntime_tasks' / 'my_task.py'
         self.assertTrue(target.exists())
         self.assertEqual('print(1)', target.read_text(encoding='utf-8'))
         self.assertFalse((self.root / 'ok_tasks').exists())
@@ -59,8 +59,8 @@ class TestScriptFolderMigration(unittest.TestCase):
             'ok_tasks': {'a.py': 'a'},
             'Monster-ww_scripts': {'b.py': 'b'},
         })
-        self._migrate(('ok_tasks', 'Monster-ww_scripts'), 'monster-ww_tasks')
-        target = self.root / 'monster-ww_tasks'
+        self._migrate(('ok_tasks', 'Monster-ww_scripts'), 'appruntime_tasks')
+        target = self.root / 'appruntime_tasks'
         self.assertEqual({'a.py', 'b.py'}, {p.name for p in target.iterdir()})
         self.assertFalse((self.root / 'ok_tasks').exists())
         self.assertFalse((self.root / 'Monster-ww_scripts').exists())
@@ -71,18 +71,20 @@ class TestScriptFolderMigration(unittest.TestCase):
             'Monster-ww_scripts': {'task.py': 'from user'},
         })
         with self.assertRaises(FileExistsError):
-            self._migrate(('ok_tasks', 'Monster-ww_scripts'), 'monster-ww_tasks')
+            self._migrate(('ok_tasks', 'Monster-ww_scripts'), 'appruntime_tasks')
         # 第一个源已迁移到目标，第二个源因同名冲突保留原样；两份数据都在，没有覆盖
         self.assertEqual('from upstream',
-                         (self.root / 'monster-ww_tasks' / 'task.py').read_text(encoding='utf-8'))
+                         (self.root / 'appruntime_tasks' / 'task.py').read_text(encoding='utf-8'))
         self.assertEqual('from user',
                          (self.root / 'Monster-ww_scripts' / 'task.py').read_text(encoding='utf-8'))
 
     def test_canonical_constants_updated(self):
-        self.assertEqual('monster-ww_tasks', ident.SCRIPTS_FOLDER)
-        self.assertEqual('monster-ww_import', ident.IMPORT_FOLDER)
+        self.assertEqual('appruntime_tasks', ident.SCRIPTS_FOLDER)
+        self.assertEqual('appruntime_import', ident.IMPORT_FOLDER)
         self.assertIn('ok_tasks', ident.LEGACY_SCRIPT_FOLDERS)
+        self.assertIn('monster-ww_tasks', ident.LEGACY_SCRIPT_FOLDERS)
         self.assertIn('ok_import', ident.LEGACY_IMPORT_FOLDERS)
+        self.assertIn('monster-ww_import', ident.LEGACY_IMPORT_FOLDERS)
 
 
 if __name__ == '__main__':

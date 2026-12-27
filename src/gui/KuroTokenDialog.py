@@ -136,7 +136,7 @@ class KuroWebCaptureDialog(Dialog):
 
 
 class CloudLoginDialog(Dialog):
-    """Open Cloud Wuthering Waves with an account's isolated profile and save cookies/session."""
+    """Open Cloud the game with an account's isolated profile and save cookies/session."""
 
     _poll_done = Signal(int, object)
 
