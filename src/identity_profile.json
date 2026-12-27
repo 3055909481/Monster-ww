@@ -1,12 +1,12 @@
 {
   "schema": 1,
-  "generated_at": "2026-12-27T08:12:20+00:00",
-  "run_id": "52077320838",
-  "commit": "a428fcbbf500e81ad7b09fa124b2d1fa2f919106",
-  "build_tag": "v1.1.152",
-  "app_slug": "olive-spruce",
-  "app_title": "Olive-Spruce",
-  "log_basename": "Olive-Spruce-runtime",
-  "notifier_app_user_model_id": "Olive-Spruce.Shell",
-  "mutex_marker_prefix": "olive-spruce-script-"
+  "generated_at": "2026-12-27T09:55:39+00:00",
+  "run_id": "52089514835",
+  "commit": "569e020610bd261b64bb8b11b572276a978fa8be",
+  "build_tag": "v1.1.153",
+  "app_slug": "onyx-fable",
+  "app_title": "Onyx-Fable",
+  "log_basename": "Onyx-Fable-runtime",
+  "notifier_app_user_model_id": "Onyx-Fable.Shell",
+  "mutex_marker_prefix": "onyx-fable-script-"
 }
