@@ -1,12 +1,12 @@
 {
   "schema": 1,
-  "generated_at": "2026-12-27T12:16:43+00:00",
-  "run_id": "52105127147",
-  "commit": "aadeeefb2dd3281dd03692798e60dd4166b9aa86",
-  "build_tag": "v1.1.154",
-  "app_slug": "harbor-opal",
-  "app_title": "Harbor-Opal",
-  "log_basename": "Harbor-Opal-runtime",
-  "notifier_app_user_model_id": "Harbor-Opal.Shell",
-  "mutex_marker_prefix": "harbor-opal-script-"
+  "generated_at": "2026-12-27T12:53:34+00:00",
+  "run_id": "52109366320",
+  "commit": "8c0e8f668e0024d0275be219bf3ae42d81d2d7be",
+  "build_tag": "v1.1.155",
+  "app_slug": "dune-delta",
+  "app_title": "Dune-Delta",
+  "log_basename": "Dune-Delta-runtime",
+  "notifier_app_user_model_id": "Dune-Delta.Shell",
+  "mutex_marker_prefix": "dune-delta-script-"
 }
