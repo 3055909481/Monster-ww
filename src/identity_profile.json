@@ -1,12 +1,12 @@
 {
   "schema": 1,
-  "generated_at": "2026-12-27T07:41:42+00:00",
-  "run_id": "52074740184",
-  "commit": "d6ffd7e6354f9450bd325c91e521f1a9f88977aa",
-  "build_tag": "v1.1.151",
-  "app_slug": "mica-larch",
-  "app_title": "Mica-Larch",
-  "log_basename": "Mica-Larch-runtime",
-  "notifier_app_user_model_id": "Mica-Larch.Shell",
-  "mutex_marker_prefix": "mica-larch-script-"
+  "generated_at": "2026-12-27T08:12:20+00:00",
+  "run_id": "52077320838",
+  "commit": "a428fcbbf500e81ad7b09fa124b2d1fa2f919106",
+  "build_tag": "v1.1.152",
+  "app_slug": "olive-spruce",
+  "app_title": "Olive-Spruce",
+  "log_basename": "Olive-Spruce-runtime",
+  "notifier_app_user_model_id": "Olive-Spruce.Shell",
+  "mutex_marker_prefix": "olive-spruce-script-"
 }

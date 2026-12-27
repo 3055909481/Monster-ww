@@ -45,7 +45,7 @@ class Suisui(BaseChar):
             self.cycle_start()
             if not self.has_intro and not self.forte2_available():
                 if self.try_e():
-                    # do_perform 等这里返回后会切一次人; 这里再切, 就是从已经不在场的角色又切一次 (搬自 the upstream app 52c2807)
+                    # do_perform 等这里返回后会切一次人; 这里再切, 就是从已经不在场的角色又切一次 (搬自上游原版 52c2807)
                     return
             self.click()
             self.cycle_sleep(self.ATTACK_INTERVAL)

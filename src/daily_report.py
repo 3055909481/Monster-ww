@@ -115,7 +115,7 @@ def step_run_count(step):
 
 
 def game_day(now=None):
-    """the game day resets at 04:00 local; before that = previous day."""
+    """The game day resets at 04:00 local; before that = previous day."""
     moment = now or datetime.now()
     if moment.hour < RESET_HOUR:
         moment = moment - timedelta(days=1)
