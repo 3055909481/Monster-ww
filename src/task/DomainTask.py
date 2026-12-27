@@ -169,6 +169,16 @@ class DomainTask(WWOneTimeTask, BaseCombatTask):
         self._domain_runs_done = 0
         while True:
             current, back_up, total = self.open_F2_book_and_get_stamina()
+            if current < 0:
+                self.click_relative(0.04, 0.4, after_sleep=1.5)
+                current, back_up, total = self.get_stamina()
+                if current < 0:
+                    self.ensure_main(time_out=60)
+                    current, back_up, total = self.open_F2_book_and_get_stamina()
+            if current < 0:
+                msg = '无法读取当前体力，中止副本刷取（避免误判体力不足）'
+                self.log_warning(msg, notify=True)
+                raise RuntimeError(msg)
             # 日常模式（must_use > 0）允许用备用结晶补足；自然体力足够单次或总计够单次即可进本，
             # 避免玩家拥有 160 自然体力时因 160 < must_use(180) 直接放弃浪费全部体力。
             enough_to_enter = (
