@@ -1,12 +1,12 @@
 {
   "schema": 1,
-  "generated_at": "2026-12-26T15:28:12+00:00",
-  "run_id": "51966352588",
-  "commit": "28bfb9f093c6d7970b2270709446ab3b93d04e03",
-  "build_tag": "v1.1.148",
-  "app_slug": "harbor-quartz",
-  "app_title": "Harbor-Quartz",
-  "log_basename": "Harbor-Quartz-runtime",
-  "notifier_app_user_model_id": "Harbor-Quartz.Shell",
-  "mutex_marker_prefix": "harbor-quartz-script-"
+  "generated_at": "2026-12-27T02:55:11+00:00",
+  "run_id": "52045751488",
+  "commit": "5182888c7ee233ecd8873355d3dc8cdce5e6fde7",
+  "build_tag": "v1.1.150",
+  "app_slug": "mica-linden",
+  "app_title": "Mica-Linden",
+  "log_basename": "Mica-Linden-runtime",
+  "notifier_app_user_model_id": "Mica-Linden.Shell",
+  "mutex_marker_prefix": "mica-linden-script-"
 }
