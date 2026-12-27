@@ -2,6 +2,7 @@
 
 import inspect
 import unittest
+from contextlib import ExitStack
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
@@ -151,12 +152,25 @@ class TestTaskServerWindow(unittest.TestCase):
         mgr = FakeDeviceManager([])
         mgr.windows_capture_config = {'exe': 'Client-Win64-Shipping.exe'}
         with patch('config.configured_client_path', return_value=None), \
-                patch('Mon.util.window.find_all_visible_windows', return_value=[
-                    (1, '鸣潮', 'Client-Win64-Shipping.exe', 'D:/Games/国服/Client.exe'),
-                    (2, '鸣潮', 'Client-Win64-Shipping.exe', 'D:/Games/GJ/Client.exe'),
+                patch('src.client_lifecycle.find_client_windows', return_value=[
+                    (1, '鸣潮', 11,
+                     'D:/Games/国服/Client/Binaries/Win64/Client-Win64-Shipping.exe'),
+                    (2, '鸣潮', 12,
+                     'D:/Games/GJ/Client/Binaries/Win64/Client-Win64-Shipping.exe'),
                 ]):
             self.assertEqual(2, dsp._window_hwnd_for_server(mgr, '国际服'))
             self.assertEqual(1, dsp._window_hwnd_for_server(mgr, '国服'))
+
+    def test_window_ignores_non_client_exe(self):
+        """窗口 basename 不在 windows_capture_config.exe 里时不得被选中。"""
+        mgr = FakeDeviceManager([])
+        mgr.windows_capture_config = {'exe': 'Client-Win64-Shipping.exe'}
+        with patch('config.configured_client_path', return_value=None), \
+                patch('src.client_lifecycle.find_client_windows', return_value=[
+                    (1, '鸣潮', 11, 'D:/Games/国服/Client.exe'),
+                    (2, '鸣潮', 12, 'D:/Games/GJ/Client.exe'),
+                ]):
+            self.assertIsNone(dsp._window_hwnd_for_server(mgr, '国际服'))
 
     def test_visible_window_followed_when_task_unspecified(self):
         # 任务没选客户端时跟随当前已打开、能识别的窗口，而不是全局默认。
@@ -195,10 +209,10 @@ class TestTaskServerWindow(unittest.TestCase):
     def test_two_servers_open_returns_none(self):
         mgr = FakeDeviceManager([])
         with patch('config.configured_client_path', side_effect=lambda server: None), \
-                patch('Mon.util.window.find_all_visible_windows', return_value=[
-                    (1, '鸣潮', 'Client-Win64-Shipping.exe',
+                patch('src.client_lifecycle.find_client_windows', return_value=[
+                    (1, '鸣潮', 11,
                      'D:/Games/国服/Client/Binaries/Win64/Client-Win64-Shipping.exe'),
-                    (2, '鸣潮', 'Client-Win64-Shipping.exe',
+                    (2, '鸣潮', 12,
                      'D:/Games/GJ/Client/Binaries/Win64/Client-Win64-Shipping.exe'),
                 ]):
             self.assertIsNone(dsp._visible_client_server())
@@ -216,7 +230,12 @@ class TestTaskServerWindow(unittest.TestCase):
 
 
 class TestExtraClientCleanup(unittest.TestCase):
-    """多余客户端清理开关 + 目标客户端复用/重启判断。"""
+    """多余客户端清理开关 + 目标客户端复用/重启判断。
+
+    关闭一律走 ``src.client_lifecycle``：``PostMessage(WM_CLOSE)`` + 窗口轮询，
+    绝不在默认路径上出现 ``TerminateProcess``。这里 patch 的是
+    ``graceful_close_client`` / ``force_kill_client``，并断言强杀默认不发生。
+    """
 
     CN_LAUNCHER = 'D:/Games/CN/Wuthering Waves Game/Wuthering Waves.exe'
     GLOBAL_LAUNCHER = 'D:/Games/GJ/Wuthering Waves Game/Wuthering Waves.exe'
@@ -224,14 +243,36 @@ class TestExtraClientCleanup(unittest.TestCase):
     GLOBAL_EXE = 'D:/Games/GJ/Wuthering Waves Game/Client/Binaries/Win64/Client-Win64-Shipping.exe'
 
     def _windows(self):
-        return [(1, '鸣潮', 'Client-Win64-Shipping.exe', self.CN_EXE),
-                (2, '鸣潮', 'Client-Win64-Shipping.exe', self.GLOBAL_EXE)]
+        # find_client_windows() -> [(hwnd, title, pid, exe_full_path)]
+        return [(1, '鸣潮', 11, self.CN_EXE),
+                (2, '鸣潮', 12, self.GLOBAL_EXE)]
 
     def _switch(self, enabled):
         og = MagicMock()
         og.global_config.get_config.return_value = {
             dsp.CLOSE_EXTRA_CLIENTS_KEY: enabled}
         return og
+
+    def _patch_close(self, stack, closed, result='closed', allow_force=False):
+        """Register the graceful-close primitives on ``stack``.
+
+        Records every close attempt so a test can assert that the default path
+        never reaches ``force_kill_client``.
+        """
+        def _graceful(hwnd, pid, timeout=None):
+            closed.append(('graceful', hwnd, pid, timeout))
+            return result
+
+        def _force(pid):
+            closed.append(('force', pid))
+            return True
+
+        stack.enter_context(patch('src.client_lifecycle.graceful_close_client',
+                                  side_effect=_graceful))
+        stack.enter_context(patch('src.client_lifecycle.force_kill_client',
+                                  side_effect=_force))
+        stack.enter_context(patch.object(dsp, '_graceful_close_timeout', return_value=20.0))
+        stack.enter_context(patch.object(dsp, '_allows_force_kill', return_value=allow_force))
 
     def test_switch_read_from_basic_options(self):
         with patch('Mon.og', self._switch(False)):
@@ -240,66 +281,112 @@ class TestExtraClientCleanup(unittest.TestCase):
             self.assertTrue(dsp._wants_extra_client_cleanup())
 
     def test_closes_other_server_clients(self):
-        killed = []
-        with patch('Mon.og', self._switch(True)), \
-                patch.object(dsp, '_desired_server', return_value='国服'), \
-                patch('config.configured_client_path', return_value=self.CN_LAUNCHER), \
-                patch('Mon.util.window.find_all_visible_windows', return_value=self._windows()), \
-                patch('Mon.util.process.kill_exe', side_effect=lambda **kw: killed.append(kw['abs_path'])):
+        closed = []
+        with ExitStack() as stack:
+            stack.enter_context(patch('Mon.og', self._switch(True)))
+            stack.enter_context(patch.object(dsp, '_desired_server', return_value='国服'))
+            stack.enter_context(patch('config.configured_client_path',
+                                      return_value=self.CN_LAUNCHER))
+            stack.enter_context(patch('src.client_lifecycle.find_client_windows',
+                                      return_value=self._windows()))
+            self._patch_close(stack, closed)
             dsp._close_extra_clients()
-        self.assertEqual([self.GLOBAL_EXE], killed)
+        # 只关国际服那一个（hwnd=2 / pid=12），目标国服客户端保持不动。
+        self.assertEqual([('graceful', 2, 12, 20.0)], closed)
+
+    def test_close_never_force_kills_by_default(self):
+        closed = []
+        with ExitStack() as stack:
+            stack.enter_context(patch('Mon.og', self._switch(True)))
+            stack.enter_context(patch.object(dsp, '_desired_server', return_value='国服'))
+            stack.enter_context(patch('config.configured_client_path',
+                                      return_value=self.CN_LAUNCHER))
+            stack.enter_context(patch('src.client_lifecycle.find_client_windows',
+                                      return_value=self._windows()))
+            self._patch_close(stack, closed, result='timeout')
+            dsp._close_extra_clients()
+        # 优雅关闭超时后默认只记日志：没有任何 force kill 记录。
+        self.assertEqual([('graceful', 2, 12, 20.0)], closed)
+        self.assertFalse(any(kind == 'force' for kind, *_ in closed))
+
+    def test_force_kill_only_when_explicitly_enabled(self):
+        closed = []
+        with ExitStack() as stack:
+            stack.enter_context(patch('Mon.og', self._switch(True)))
+            stack.enter_context(patch.object(dsp, '_desired_server', return_value='国服'))
+            stack.enter_context(patch('config.configured_client_path',
+                                      return_value=self.CN_LAUNCHER))
+            stack.enter_context(patch('src.client_lifecycle.find_client_windows',
+                                      return_value=self._windows()))
+            self._patch_close(stack, closed, result='timeout', allow_force=True)
+            dsp._close_extra_clients()
+        self.assertEqual([('graceful', 2, 12, 20.0), ('force', 12)], closed)
 
     def test_no_configured_path_closes_nothing(self):
-        killed = []
-        with patch('Mon.og', self._switch(True)), \
-                patch.object(dsp, '_desired_server', return_value='国服'), \
-                patch('config.configured_client_path', return_value=None), \
-                patch('Mon.util.process.kill_exe', side_effect=lambda **kw: killed.append(kw['abs_path'])):
+        closed = []
+        with ExitStack() as stack:
+            stack.enter_context(patch('Mon.og', self._switch(True)))
+            stack.enter_context(patch.object(dsp, '_desired_server', return_value='国服'))
+            stack.enter_context(patch('config.configured_client_path', return_value=None))
+            self._patch_close(stack, closed)
             dsp._close_extra_clients()
-        self.assertEqual([], killed)
+        self.assertEqual([], closed)
 
     def test_reuses_running_healthy_client(self):
-        killed = []
-        with patch.object(dsp, '_desired_server', return_value='国服'), \
-                patch('config.configured_client_path', return_value=self.CN_LAUNCHER), \
-                patch.object(dsp, '_running_client_exes', return_value=[self.CN_EXE]), \
-                patch('Mon.util.window.find_all_visible_windows', return_value=self._windows()), \
-                patch.object(dsp, '_capture_healthy', return_value=True), \
-                patch('Mon.util.process.kill_exe', side_effect=lambda **kw: killed.append(kw['abs_path'])):
+        closed = []
+        with ExitStack() as stack:
+            stack.enter_context(patch.object(dsp, '_desired_server', return_value='国服'))
+            stack.enter_context(patch('config.configured_client_path',
+                                      return_value=self.CN_LAUNCHER))
+            stack.enter_context(patch.object(dsp, '_running_client_exes',
+                                             return_value=[(11, self.CN_EXE)]))
+            stack.enter_context(patch('src.client_lifecycle.find_client_windows',
+                                      return_value=self._windows()))
+            stack.enter_context(patch.object(dsp, '_capture_healthy', return_value=True))
+            self._patch_close(stack, closed)
             dsp._ensure_target_client(object())
-        self.assertEqual([], killed)
+        self.assertEqual([], closed)
 
     def test_restarts_client_without_window(self):
-        killed = []
-        with patch.object(dsp, '_desired_server', return_value='国服'), \
-                patch('config.configured_client_path', return_value=self.CN_LAUNCHER), \
-                patch.object(dsp, '_running_client_exes', return_value=[self.CN_EXE]), \
-                patch('Mon.util.window.find_all_visible_windows', return_value=[]), \
-                patch('time.sleep'), \
-                patch('Mon.util.process.kill_exe', side_effect=lambda **kw: killed.append(kw['abs_path'])):
+        closed = []
+        with ExitStack() as stack:
+            stack.enter_context(patch.object(dsp, '_desired_server', return_value='国服'))
+            stack.enter_context(patch('config.configured_client_path',
+                                      return_value=self.CN_LAUNCHER))
+            stack.enter_context(patch.object(dsp, '_running_client_exes',
+                                             return_value=[(11, self.CN_EXE)]))
+            stack.enter_context(patch('src.client_lifecycle.find_client_windows',
+                                      return_value=[]))
+            self._patch_close(stack, closed)
             dsp._ensure_target_client(object())
-        self.assertEqual([self.CN_EXE], killed)
+        # 找不到窗口时优雅重启：hwnd 未知（0），pid=11。
+        self.assertEqual([('graceful', 0, 11, 20.0)], closed)
 
     def test_restarts_client_with_broken_capture(self):
-        killed = []
-        with patch.object(dsp, '_desired_server', return_value='国服'), \
-                patch('config.configured_client_path', return_value=self.CN_LAUNCHER), \
-                patch.object(dsp, '_running_client_exes', return_value=[self.CN_EXE]), \
-                patch('Mon.util.window.find_all_visible_windows', return_value=self._windows()), \
-                patch.object(dsp, '_capture_healthy', return_value=False), \
-                patch('time.sleep'), \
-                patch('Mon.util.process.kill_exe', side_effect=lambda **kw: killed.append(kw['abs_path'])):
+        closed = []
+        with ExitStack() as stack:
+            stack.enter_context(patch.object(dsp, '_desired_server', return_value='国服'))
+            stack.enter_context(patch('config.configured_client_path',
+                                      return_value=self.CN_LAUNCHER))
+            stack.enter_context(patch.object(dsp, '_running_client_exes',
+                                             return_value=[(11, self.CN_EXE)]))
+            stack.enter_context(patch('src.client_lifecycle.find_client_windows',
+                                      return_value=self._windows()))
+            stack.enter_context(patch.object(dsp, '_capture_healthy', return_value=False))
+            self._patch_close(stack, closed)
             dsp._ensure_target_client(object())
-        self.assertEqual([self.CN_EXE], killed)
+        self.assertEqual([('graceful', 1, 11, 20.0)], closed)
 
     def test_absent_client_left_to_framework(self):
-        killed = []
-        with patch.object(dsp, '_desired_server', return_value='国服'), \
-                patch('config.configured_client_path', return_value=self.CN_LAUNCHER), \
-                patch.object(dsp, '_running_client_exes', return_value=[]), \
-                patch('Mon.util.process.kill_exe', side_effect=lambda **kw: killed.append(kw['abs_path'])):
+        closed = []
+        with ExitStack() as stack:
+            stack.enter_context(patch.object(dsp, '_desired_server', return_value='国服'))
+            stack.enter_context(patch('config.configured_client_path',
+                                      return_value=self.CN_LAUNCHER))
+            stack.enter_context(patch.object(dsp, '_running_client_exes', return_value=[]))
+            self._patch_close(stack, closed)
             dsp._ensure_target_client(object())
-        self.assertEqual([], killed)
+        self.assertEqual([], closed)
 
     def test_do_start_respects_switch_and_always_preflights(self):
         calls = []
