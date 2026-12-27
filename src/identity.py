@@ -87,6 +87,12 @@ _STARTUP_WORDS = (
 )
 WINDOW_TITLE = APP_TITLE
 
+# Basic Options key controlling whether the process identity may rotate.
+RANDOM_IDENTITY_OPTION = "Randomize Startup Identity"
+_BASIC_OPTIONS_FILE = "Basic Options.json"
+_CONFIG_FOLDER_NAME = "AppRuntime"
+_RANDOM_IDENTITY_CACHE = None
+
 
 def _random_identity_enabled():
     """Whether the process identity may change between launches.
@@ -94,11 +100,39 @@ def _random_identity_enabled():
     Regenerating the window title / overlay window class on every start is an
     evasion behaviour: anything that fingerprints processes sees the identity
     mutate on each launch, which is exactly what cheat tooling does to dodge
-    static signatures. Default to a stable identity. Set
-    ``APPRUNTIME_RANDOM_IDENTITY=1`` only for an A/B comparison.
+    static signatures. Default to a stable identity; enable the
+    ``Randomize Startup Identity`` Basic Option only for an A/B comparison.
+
+    Identity is resolved before the framework and its global config exist, so
+    the option is read straight from the saved ``Basic Options.json`` under
+    ``%APPDATA%``. A missing file, a missing key or malformed JSON all mean
+    "stable identity". The result is cached so the module-level profile load
+    and ``apply()`` always agree.
     """
-    value = os.environ.get('APPRUNTIME_RANDOM_IDENTITY', '')
-    return str(value).strip().lower() in ('1', 'true', 'yes', 'on')
+    global _RANDOM_IDENTITY_CACHE
+    if _RANDOM_IDENTITY_CACHE is not None:
+        return _RANDOM_IDENTITY_CACHE
+    enabled = False
+    try:
+        base = os.environ.get("APPDATA")
+        if base:
+            path = Path(base) / _CONFIG_FOLDER_NAME / "configs" / _BASIC_OPTIONS_FILE
+            if path.is_file():
+                import json
+
+                data = json.loads(path.read_text(encoding="utf-8"))
+                if isinstance(data, dict):
+                    enabled = bool(data.get(RANDOM_IDENTITY_OPTION, False))
+    except Exception:
+        enabled = False
+    _RANDOM_IDENTITY_CACHE = enabled
+    return enabled
+
+
+def _reset_random_identity_cache():
+    """Drop the cached option value (tests only)."""
+    global _RANDOM_IDENTITY_CACHE
+    _RANDOM_IDENTITY_CACHE = None
 
 
 def _load_build_identity_profile():
@@ -112,8 +146,8 @@ def _load_build_identity_profile():
     Missing or malformed profile keeps the defaults (tests run without it).
 
     Disabled by default: rotating the process identity per release is the same
-    evasion pattern as rotating it per launch. Enable with
-    ``APPRUNTIME_RANDOM_IDENTITY=1``.
+    evasion pattern as rotating it per launch. Enable the
+    ``Randomize Startup Identity`` Basic Option to restore it.
     """
     if not _random_identity_enabled():
         return None
@@ -142,9 +176,9 @@ def _apply_startup_identity():
     """Resolve the startup-level identity (window title + overlay window class).
 
     Stable by default: the module constants are kept as-is so the process
-    exposes the same window class on every launch. With
-    ``APPRUNTIME_RANDOM_IDENTITY=1`` the previous behaviour returns (random word
-    pair title plus a random overlay class suffix).
+    exposes the same window class on every launch. With the
+    ``Randomize Startup Identity`` Basic Option enabled the previous behaviour
+    returns (random word pair title plus a random overlay class suffix).
     """
     global OVERLAY_WINDOW_CLASS, WINDOW_TITLE
     if not _random_identity_enabled():

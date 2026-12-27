@@ -479,6 +479,17 @@ _basic_desc.update({
     'Skip Device Refresh When Idle': '开启（默认）后，程序空闲（无任务运行/排队/启动）时跳过周期性设备刷新：不搜索游戏窗口、不查询进程映像、不重建捕获对象；任务一开始就会立即刷新设备列表。手动刷新设备仍然生效',
 })
 
+# 进程身份稳定性：默认固定窗口标题 / overlay 窗口类 / AUMID / 日志名 / 互斥量前缀。
+# 每次启动随机化这些标识属于规避行为（进程指纹在多次启动之间变化），默认关闭。
+_IDENTITY_STABILITY_KEYS = {
+    'Randomize Startup Identity': False,
+}
+basic_config_option.default_config.update(_IDENTITY_STABILITY_KEYS)
+_basic_type['Randomize Startup Identity'] = {'group': 'Game'}
+_basic_desc.update({
+    'Randomize Startup Identity': '开启后每次启动随机生成窗口标题与 overlay 窗口类名（并加载构建级身份配置）；关闭（默认）时全程使用固定标识。进程身份在多次启动之间变化属于规避行为，仅在需要做对照排查时开启。修改后需重启应用生效',
+})
+
 key_config_option = ConfigOption('Game Hotkey', {
     'Echo Key': 'q',
     'Liberation Key': 'r',
