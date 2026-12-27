@@ -1,4 +1,4 @@
-# Offline (no-launcher) release, built on every version tag push.
+# Offline (no-launcher) release, built on every release/v* trigger tag push.
 #
 # The existing portable-release.yml ships the PyAppify-launcher build on the
 # same tag. This workflow adds a second Actions artifact: a plain PyInstaller
@@ -18,7 +18,7 @@ name: AppRuntime Offline Release
 on:
   push:
     tags:
-      - 'v*'
+      - 'release/v*'
   # Manual dry-run: build the offline package without attaching it to a Release.
   # Use this to validate the PyInstaller pipeline before publishing a tag.
   workflow_dispatch:
@@ -53,9 +53,9 @@ jobs:
           INPUT_VERSION: ${{ inputs.version }}
         run: |
           if ($env:EVENT_NAME -eq 'push') {
-            $tag = "$env:REF_NAME".Trim()
+            $tag = ("$env:REF_NAME".Trim() -replace '^release/', '')
             if ($tag -notmatch '^v?\d+\.\d+\.\d+(?:[-.](?:alpha|beta|rc)(?:\.\d+)?)?$') {
-              throw "Unsupported release tag: $tag"
+              throw "Unsupported release tag: $tag (from $env:REF_NAME)"
             }
           } else {
             $tag = "$env:INPUT_VERSION".Trim()

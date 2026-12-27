@@ -1,9 +1,10 @@
 # Portable-archive-only release for AppRuntime.
-# Triggered manually (workflow_dispatch) or automatically by pushing a v* tag.
-# Pushing a tag such as `git tag v1.0.74 && git push origin v1.0.74` starts a
-# release of that exact version. The slim tags this workflow creates with the
-# GITHUB_TOKEN do NOT re-trigger it (GitHub suppresses GITHUB_TOKEN pushes),
-# so tag-triggered releases cannot recurse.
+# Triggered manually (workflow_dispatch) or automatically by pushing a release/v* tag.
+# Pushing `git tag release/v1.0.74 && git push origin release/v1.0.74` starts a
+# release of v1.0.74 without exposing an uncompiled v1.0.74 tag to PyAppify
+# updaters. The slim v1.0.74 tag is published by CI only after compilation,
+# tests and the branding scan pass, and GITHUB_TOKEN pushes do not re-trigger
+# this workflow.
 #
 # Compared with build.yml this workflow deliberately drops:
 #   * repository synchronisation (CNB / upstream update repos),
@@ -55,7 +56,7 @@ run-name: AppRuntime portable · ${{ github.ref_type == 'tag' && github.ref_name
 on:
   push:
     tags:
-      - 'v*'
+      - 'release/v*'
   workflow_dispatch:
     inputs:
       version:
@@ -162,12 +163,13 @@ jobs:
           EVENT_NAME: ${{ github.event_name }}
           PUSH_TAG: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
         run: |
-          # A pushed v* tag is the exact version to release; manual dispatch
-          # uses the input (or auto-bumps when left empty).
+          # A pushed release/v* tag specifies the exact version to release (with
+          # the release/ prefix stripped); manual dispatch uses the input (or
+          # auto-bumps when left empty).
           $isPushTag = ($env:EVENT_NAME -eq 'push' -and -not [string]::IsNullOrWhiteSpace($env:PUSH_TAG))
           if ($isPushTag) {
-            $tag = "$env:PUSH_TAG".Trim()
-            Write-Host "Tag-triggered release: using pushed tag $tag"
+            $tag = ("$env:PUSH_TAG".Trim() -replace '^release/', '')
+            Write-Host "Tag-triggered release ($env:PUSH_TAG): publishing version tag $tag"
           } else {
             $tag = "$env:INPUT_VERSION".Trim()
           }
@@ -219,7 +221,11 @@ jobs:
               Write-Host "Requested $tag is older than newest v$maxMajor.$maxMinor.$maxPatch; raised to $raised because PyAppify packages only the newest release tag."
               $tag = $raised
             } elseif ($isPushTag -and -not $newer) {
-              Write-Host "Pushed tag $tag is already the newest existing tag; using it as-is (no version bump)."
+              $existsTarget = (& git tag -l $tag | Out-String).Trim()
+              if ($existsTarget -ne $tag) {
+                throw "Requested release tag $tag is not newer than newest existing tag v$maxMajor.$maxMinor.$maxPatch, and no existing $tag tag was found to reuse."
+              }
+              Write-Host "Pushed trigger for $tag matches existing tag (not newer than v$maxMajor.$maxMinor.$maxPatch); reusing it if slim."
             }
           }
 

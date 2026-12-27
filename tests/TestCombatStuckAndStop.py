@@ -200,11 +200,12 @@ class PyAppifyLauncherTest(unittest.TestCase):
         self.assertNotIn('Monster-ww.spec', workflow)
 
     def test_workflow_auto_releases_on_version_tag(self):
-        """推 v* tag 自动构建 artifact（默认不发布 Release）；归一化 inputs 默认值供 push 事件使用。"""
+        """推 release/v* tag 自动构建 artifact（默认不发布 Release）；归一化 inputs 默认值供 push 事件使用。"""
         workflow = Path('.github/workflows/portable-release.yml').read_text(encoding='utf-8')
-        # push tag 触发器
+        # push tag 触发器（使用 release/v* 避免在编译前暴露未编译的 v* tag）
         self.assertIn('  push:', workflow)
-        self.assertIn("      - 'v*'", workflow)
+        self.assertIn("      - 'release/v*'", workflow)
+        self.assertNotIn("      - 'v*'", workflow)
         # 版本解析用 push 的 tag 名
         self.assertIn("PUSH_TAG: ${{ github.ref_type == 'tag' && github.ref_name || '' }}", workflow)
         self.assertIn("$isPushTag = ($env:EVENT_NAME -eq 'push'", workflow)
@@ -219,7 +220,7 @@ class PyAppifyLauncherTest(unittest.TestCase):
         self.assertNotIn('inputs.package_format }}', workflow.split('jobs:')[1])
 
     def test_pushed_tag_keeps_exact_version(self):
-        """推 v* tag 必须用该 tag 的精确版本，不能被自动升级。
+        """推 release/v* tag 必须用剥离前缀后的精确版本，不能被自动升级。
 
         旧逻辑把 checkout 里已存在的 tag 也算进"最新 tag"，导致 v1.0.77
         被误判为"不比最新新"而升到 v2.0.0，tag 推送永远跳大版本。
@@ -227,7 +228,7 @@ class PyAppifyLauncherTest(unittest.TestCase):
         workflow = Path('.github/workflows/portable-release.yml').read_text(encoding='utf-8')
         self.assertIn("$isPushTag = ($env:EVENT_NAME -eq 'push'", workflow)
         self.assertIn('if (-not $newer -and -not $isPushTag)', workflow)
-        self.assertIn('using it as-is (no version bump)', workflow)
+        self.assertIn('reusing it if slim.', workflow)
         # collision 处理（会改名）必须跳过 push tag
         self.assertIn('if (-not $isPushTag) {\n          $used = @(', workflow)
 
