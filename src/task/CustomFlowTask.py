@@ -615,7 +615,8 @@ class CustomFlowTask(WWOneTimeTask, BaseCombatTask):
                     except Exception:
                         pass
                 raise
-            auth_fail_count = 0
+            if status in ('queue', 'popup') or not getattr(self, '_last_cloud_ocr_empty', False):
+                auth_fail_count = 0
             if status == 'popup':
                 self.sleep(1)
                 continue
@@ -726,7 +727,13 @@ class CustomFlowTask(WWOneTimeTask, BaseCombatTask):
                     browser_cfg = {}
                     device_manager.browser_config = browser_cfg
                 prev_dir = browser_cfg.get('user_data_dir')
-                if prev_dir and prev_dir != profile_dir and getattr(device_manager, 'capture_method', None) is not None:
+                cm = getattr(device_manager, 'capture_method', None)
+                is_browser_cm = cm is not None and (
+                    getattr(cm, 'page', None) is not None
+                    or hasattr(cm, 'cdp')
+                    or type(cm).__name__ == 'BrowserCaptureMethod'
+                )
+                if prev_dir != profile_dir and is_browser_cm:
                     close_cloud_browser(device_manager)
                 browser_cfg['user_data_dir'] = profile_dir
                 self.log_info(

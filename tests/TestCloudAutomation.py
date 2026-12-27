@@ -446,6 +446,99 @@ class TestCloudProfiles(unittest.TestCase):
             val_mock.assert_called_once()
             exp_mock.assert_not_called()
 
+    def test_wait_for_cloud_ready_preserves_auth_fail_count_across_empty_frames(self):
+        flow = CustomFlowTask.__new__(CustomFlowTask)
+        flow.tr = lambda msg, **kw: msg
+        flow.log_info = Mock()
+        flow.sleep = Mock()
+        flow.sleep_check = Mock()
+        flow.set_flow_detail = Mock()
+        flow.info_set = Mock()
+        flow._executor = SimpleNamespace(config_folder='configs')
+        flow.wait_login = Mock(return_value=False)
+
+        calls = {'n': 0}
+
+        def fake_status():
+            calls['n'] += 1
+            if calls['n'] in (1, 3, 5):
+                flow._last_cloud_ocr_empty = False
+                raise CloudAuthRequiredException('expired')
+            # Empty/no-frame OCR polls must not reset auth_fail_count.
+            flow._last_cloud_ocr_empty = True
+            return None
+
+        flow.check_cloud_status = Mock(side_effect=fake_status)
+        with patch.object(og, 'my_app', SimpleNamespace(logged_in=False)), \
+                patch('src.cloud_compat.mark_cloud_session_expired') as exp_mock:
+            with self.assertRaises(CloudAuthRequiredException):
+                flow._wait_for_cloud_ready(account_key='1317250')
+            self.assertEqual(calls['n'], 5)
+            exp_mock.assert_called_once()
+
+    def test_start_client_closes_default_profile_browser_when_switching_to_account_profile(self):
+        flow = CustomFlowTask.__new__(CustomFlowTask)
+        flow.tr = lambda msg, **kw: msg
+        flow.log_info = Mock()
+        flow.log_warning = Mock()
+        flow.set_flow_detail = Mock()
+        flow._executor = SimpleNamespace(config_folder='configs')
+        flow._remaining_steps = [{'id': 'login', 'params': {'账号来源': '从已配置账号选择', '选择账号': '1317250'}}]
+        flow._switch_device = Mock()
+        flow._wait_for_cloud_ready = Mock(return_value=True)
+        flow._is_cloud_flow = Mock(return_value=True)
+
+        class BrowserCaptureMethod:
+            def __init__(self):
+                self.page = object()
+
+        dm = SimpleNamespace(
+            browser_config={},
+            capture_method=BrowserCaptureMethod(),
+            get_preferred_device=lambda: {'device': 'browser'},
+            do_start=Mock(),
+        )
+        with patch.object(og, 'device_manager', dm), \
+                patch('config.set_server_override'), \
+                patch('src.ak_accel_patch.ensure_accelerated_for_server'), \
+                patch('src.schedule_runtime.scheduled_device', return_value='browser'), \
+                patch('src.cloud_compat.cloud_profile_dir_for_account', return_value=r'C:\profiles\1317250'), \
+                patch('src.cloud_compat.close_cloud_browser') as close_mock:
+            flow._start_client('国服', device='云鸣潮')
+            close_mock.assert_called_once_with(dm)
+            self.assertEqual(dm.browser_config['user_data_dir'], r'C:\profiles\1317250')
+
+    def test_start_client_does_not_close_non_browser_capture_method(self):
+        flow = CustomFlowTask.__new__(CustomFlowTask)
+        flow.tr = lambda msg, **kw: msg
+        flow.log_info = Mock()
+        flow.log_warning = Mock()
+        flow.set_flow_detail = Mock()
+        flow._executor = SimpleNamespace(config_folder='configs')
+        flow._remaining_steps = [{'id': 'login', 'params': {'账号来源': '从已配置账号选择', '选择账号': '1317250'}}]
+        flow._switch_device = Mock()
+        flow._wait_for_cloud_ready = Mock(return_value=True)
+        flow._is_cloud_flow = Mock(return_value=True)
+
+        class BitBltCaptureMethod:
+            pass
+
+        dm = SimpleNamespace(
+            browser_config={},
+            capture_method=BitBltCaptureMethod(),
+            get_preferred_device=lambda: {'device': 'windows'},
+            do_start=Mock(),
+        )
+        with patch.object(og, 'device_manager', dm), \
+                patch('config.set_server_override'), \
+                patch('src.ak_accel_patch.ensure_accelerated_for_server'), \
+                patch('src.schedule_runtime.scheduled_device', return_value='browser'), \
+                patch('src.cloud_compat.cloud_profile_dir_for_account', return_value=r'C:\profiles\1317250'), \
+                patch('src.cloud_compat.close_cloud_browser') as close_mock:
+            flow._start_client('国服', device='云鸣潮')
+            close_mock.assert_not_called()
+            self.assertEqual(dm.browser_config['user_data_dir'], r'C:\profiles\1317250')
+
     def test_account_dashboard_exposes_cloud_badge_and_fixed_pill_size(self):
         from PySide6.QtWidgets import QApplication, QLabel, QSizePolicy
         from src.gui.DailyReportTab import DailyReportTab, _pill

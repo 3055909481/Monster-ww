@@ -1995,9 +1995,11 @@ class BaseWWTask(BaseTask):
         """
         if not _cloud_mode(self):
             return None
+        self._last_cloud_ocr_empty = False
         if texts is None:
             texts = self.ocr(log=self.debug)
         if not texts:
+            self._last_cloud_ocr_empty = True
             return None
         if hasattr(self, 'handle_account_banned'):
             self.handle_account_banned(texts)
