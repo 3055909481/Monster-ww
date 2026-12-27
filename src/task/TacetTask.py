@@ -208,8 +208,6 @@ class TacetTask(WWOneTimeTask, BaseCombatTask):
                             raise
                         except Exception:
                             pass  # 清理失败不应掩盖已到上限的退出
-                        if not return_spent and stamina_spent == 0:
-                            raise RuntimeError('无音清剿连续恢复失败且未消耗体力')
                         return stamina_spent if return_spent else None
                     revived = isinstance(death_error, CharRevivedException)
                     self.log_info(self.tr('farm_tacet: {kind}, re-enter from F2 book').format(
@@ -233,8 +231,6 @@ class TacetTask(WWOneTimeTask, BaseCombatTask):
                         self.log_info(self.tr('farm_tacet: exceeded recovery retries ({max_recovery_retries}), stop farming').format(max_recovery_retries=max_recovery_retries),
                                       notify=True)
                         self.ensure_main(time_out=120)
-                        if not return_spent and stamina_spent == 0:
-                            raise RuntimeError('无音清剿连续恢复失败且未消耗体力')
                         return stamina_spent if return_spent else None
                     self.log_warning(self.tr('farm_tacet: claim reward failed ({error}), exiting domain to retry').format(error=claim_error))
                     self.ensure_main(time_out=120)
@@ -250,8 +246,6 @@ class TacetTask(WWOneTimeTask, BaseCombatTask):
                         self.log_info(self.tr('farm_tacet: exceeded recovery retries ({max_recovery_retries}), stop farming').format(max_recovery_retries=max_recovery_retries),
                                       notify=True)
                         self.ensure_main(time_out=120)
-                        if not return_spent and stamina_spent == 0:
-                            raise RuntimeError('无音清剿连续恢复失败且未消耗体力')
                         return stamina_spent if return_spent else None
                     self.esc_cancel()
                     self.log_info(self.tr('is not claim treasure, re-enter from F2 book ({attempt}/{max})').format(
