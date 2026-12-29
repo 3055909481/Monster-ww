@@ -1,12 +1,12 @@
 {
   "schema": 1,
-  "generated_at": "2026-12-27T14:59:14+00:00",
-  "run_id": "52124671011",
-  "commit": "ccefa147cbc8df8a43c16051fc68dd0a5e966f09",
-  "build_tag": "v1.1.157",
-  "app_slug": "cypress-delta",
-  "app_title": "Cypress-Delta",
-  "log_basename": "Cypress-Delta-runtime",
-  "notifier_app_user_model_id": "Cypress-Delta.Shell",
-  "mutex_marker_prefix": "cypress-delta-script-"
+  "generated_at": "2026-12-29T13:28:52+00:00",
+  "run_id": "52527488529",
+  "commit": "69cb3db73e320b6bdfec27977430c829267bf0a9",
+  "build_tag": "v1.1.158",
+  "app_slug": "cobalt-grove",
+  "app_title": "Cobalt-Grove",
+  "log_basename": "Cobalt-Grove-runtime",
+  "notifier_app_user_model_id": "Cobalt-Grove.Shell",
+  "mutex_marker_prefix": "cobalt-grove-script-"
 }
