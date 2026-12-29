@@ -289,37 +289,6 @@ def fetch_bound_roles(token, dev_code=None, session=None, timeout=DEFAULT_TIMEOU
     return roles
 
 
-def fetch_role_box(
-    token,
-    role_id,
-    server_id=DEFAULT_SERVER_ID,
-    user_id='',
-    dev_code=None,
-    source='h5',
-    session=None,
-    timeout=DEFAULT_TIMEOUT,
-):
-    """Refresh (best-effort) and fetch the resonator box payload for a UID."""
-    uid = str(role_id or '').strip()
-    if not uid:
-        raise ValueError('缺少游戏 UID (roleId)')
-    srv = str(server_id or DEFAULT_SERVER_ID).strip() or DEFAULT_SERVER_ID
-    user_str = str(user_id or '').strip()
-    used_source = source or 'h5'
-    client = session or requests
-
-    if not user_str:
-        try:
-            roles, used_source = fetch_default_roles(token, dev_code=dev_code, session=client, timeout=timeout)
-            matched = next((r for r in roles if str(r.get('roleId') or '') == uid), None)
-            if matched is None:
-                matched = next((r for r in roles if str(r.get('gameId') or '') == GAME_ID_WW), None)
-            if matched:
-                user_str = str(matched.get('userId') or '').strip()
-                srv = str(matched.get('serverId') or srv).strip() or srv
-        except Exception as e:  # noqa: BLE001
-            logger.debug(f'kurobbs: defaultRole lookup skipped ({e})')
-
 def _decode_jwt_claims(token):
     """Best-effort decode of JWT payload claims (e.g., userId, source) without verification."""
     parts = str(token or '').strip().split('.')
@@ -747,7 +716,7 @@ def _read_profile_kuro(account):
         dev_code = str(entry.get('dev_code') or '').strip()
         return tok, app_tok, uid, user_id, dev_code
     except Exception as e:  # noqa: BLE001
-        logger.debug(f'kurobbs: read profile failed for {key}: {e}')
+        logger.debug(f'kurobbs: read profile failed for {_mask_log_account(key)}: {e}')
         return '', '', '', '', ''
 
 
@@ -836,7 +805,7 @@ def save_kurobbs_config(data, account=None, path=None):
                 kwargs['dev_code'] = dev_code
             AccountProfileStore(config_dir()).update_identity(acc_key, **kwargs)
         except Exception as e:  # noqa: BLE001
-            logger.warning(f'kurobbs: sync token to profile failed ({acc_key}): {e}')
+            logger.warning(f'kurobbs: sync token to profile failed ({_mask_log_account(acc_key)}): {e}')
     return target
 
 
@@ -1057,7 +1026,7 @@ def maybe_daily_kurobbs_checkin(
     if result is not None and (result.game_ok or result.community_ok):
         state[state_key] = {'last_date': today, 'summary': result.summary}
         save_checkin_state(state, path=state_path)
-        logger.info(f'库街区每日签到 ({label}): {result.summary}')
+        logger.info(f'库街区每日签到 ({_mask_log_account(label)}): {result.summary}')
     elif result is not None:
         logger.warning(f'库街区每日签到失败 ({label}): {result.summary}')
     return result
@@ -1373,6 +1342,8 @@ def capture_kurobbs_web_token(
             shutil.rmtree(user_data_dir, ignore_errors=True)
 
     token = captured['token']
+    if not token:
+        raise ValueError('未捕获到库街区 Token，请重试或改用短信验证码获取')
     dev_code = captured['dev_code']
     role_id = ''
     user_id = ''

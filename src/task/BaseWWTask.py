@@ -103,13 +103,15 @@ class AccountBannedException(Exception):
     """账号已被封禁，需跳过该账号并在看板记录封禁时间。"""
 
     def __init__(self, message='', *, remaining_seconds=0, remaining_text='',
-                 banned_at='', unban_at='', raw_text=''):
+                 banned_at='', unban_at='', raw_text='', reason='', recorded=False):
         super().__init__(message)
         self.remaining_seconds = int(remaining_seconds or 0)
         self.remaining_text = str(remaining_text or '')
         self.banned_at = str(banned_at or '')
         self.unban_at = str(unban_at or '')
         self.raw_text = str(raw_text or '')
+        self.reason = str(reason or '')
+        self.recorded = bool(recorded)
 
 
 _BAN_POPUP_TEXT_RE = re.compile(
@@ -1055,9 +1057,23 @@ class BaseWWTask(BaseTask):
             boxes = self.ocr(x1, y1, x2, y2) or []
             return ' '.join(str(getattr(b, 'name', '') or '').strip() for b in boxes if getattr(b, 'name', None))
 
-        def _cancel_dialog():
+        def _cancel_dialog(close_outer=False):
             self.click_relative(0.30, 0.71, hcenter=True, after_sleep=0.8)
+            if close_outer:
+                # Lock 2 / Lock 3 run inside the second confirmation dialog; closing
+                # it can leave the outer gem_add_stamina dialog open on screen.
+                try:
+                    if self.find_one('gem_add_stamina', horizontal_variance=0.4,
+                                     vertical_variance=0.05, threshold=0.7):
+                        self.click_relative(0.30, 0.71, hcenter=True, after_sleep=0.6)
+                except Exception:
+                    pass
             return False
+
+        # Check disabled budget before clicking through Lock 1 into the second dialog.
+        if max_amount is not None and max_amount <= 0:
+            logger.warning(f'Refusing backup crystal exchange: disabled (max_amount={max_amount})')
+            return _cancel_dialog()
 
         # Lock 1: 补充结晶波片弹窗必须确认选中「结晶单质」，否则尝试点最左侧绿色卡片再复核；仍不对则取消
         text1 = _ocr_text(0.35, 0.53, 0.65, 0.62)
@@ -1077,21 +1093,18 @@ class BaseWWTask(BaseTask):
                 and not _BACKUP_CRYSTAL_FORBID_RE.search(left_text)
                 and not _BACKUP_CRYSTAL_FORBID_RE.search(full_text)):
             logger.warning(f'Refusing backup crystal dialog 2: left={left_text!r}, full={full_text!r}')
-            return _cancel_dialog()
+            return _cancel_dialog(close_outer=True)
 
         # Lock 3: 数量上限校验（如配置最大使用 5 点则绝不兑换超过 5 点；0 表示禁用兑换）
         if max_amount is not None:
-            if max_amount <= 0:
-                logger.warning(f'Refusing backup crystal exchange: disabled (max_amount={max_amount})')
-                return _cancel_dialog()
             amt_match = _BACKUP_CRYSTAL_AMOUNT_RE.search(left_text) or _BACKUP_CRYSTAL_AMOUNT_RE.search(full_text)
             if not amt_match:
                 logger.warning(f'Refusing backup crystal exchange: amount unreadable in {left_text!r} / {full_text!r}')
-                return _cancel_dialog()
+                return _cancel_dialog(close_outer=True)
             amt = int(amt_match.group(1) or amt_match.group(2))
             if amt > max_amount:
                 logger.warning(f'Refusing backup crystal exchange: amount {amt} exceeds max {max_amount}')
-                return _cancel_dialog()
+                return _cancel_dialog(close_outer=True)
 
         logger.info('Backup crystal verified (结晶单质); exchanging and re-claiming reward.')
         self.click_relative(0.70, 0.71, hcenter=True, after_sleep=1)
@@ -1171,7 +1184,11 @@ class BaseWWTask(BaseTask):
                 if hasattr(self, '_handle_disconnect_popup'):
                     self._handle_disconnect_popup()
             except Exception as err:
-                if type(err).__name__ in ('TaskDisabledException', 'FinishedException'):
+                if type(err).__name__ in (
+                    'TaskDisabledException', 'FinishedException',
+                    'AccountBannedException', 'CloudTimeExhaustedException',
+                    'CloudAuthRequiredException',
+                ):
                     raise
             sleep_fn = getattr(self, 'sleep', None)
             if callable(sleep_fn):
@@ -2313,7 +2330,7 @@ class BaseWWTask(BaseTask):
         self._login_restart_detected = False
         self._update_restart_observed = False
         try:
-            self._login_window_hwnd = self._current_game_hwnd()
+            self._login_window_hwnd = getattr(getattr(self, 'hwnd', None), 'hwnd', 0) or 0
         except Exception:
             self._login_window_hwnd = 0
 
@@ -2653,15 +2670,15 @@ class BaseWWTask(BaseTask):
         ).strip()
         if not resolved_account:
             try:
-                from src.schedule_runtime import get_current_account
-                resolved_account = str(get_current_account() or '').strip()
+                from src.schedule_runtime import current_account
+                resolved_account = str(current_account() or '').strip()
             except Exception:
                 resolved_account = ''
         resolved_server = str(server or '').strip()
         if not resolved_server:
             try:
-                from config import effective_server
-                resolved_server = str(effective_server() or '').strip()
+                from config import get_current_server
+                resolved_server = str(get_current_server() or '').strip()
             except Exception:
                 resolved_server = ''
         config_folder = getattr(getattr(self, 'executor', None), 'config_folder', 'configs') or 'configs'
@@ -2709,8 +2726,8 @@ class BaseWWTask(BaseTask):
         ).strip()
         if not account_key:
             try:
-                from src.schedule_runtime import get_current_account
-                account_key = str(get_current_account() or '').strip()
+                from src.schedule_runtime import current_account
+                account_key = str(current_account() or '').strip()
             except Exception:
                 account_key = ''
         self.record_account_ban(ban_info, account_key=account_key)
@@ -2746,6 +2763,8 @@ class BaseWWTask(BaseTask):
             banned_at=ban_info.get('banned_at', ''),
             unban_at=unban_at,
             raw_text=ban_info.get('raw_text', ''),
+            reason=ban_info.get('reason', ''),
+            recorded=True,
         )
 
     def handle_server_disconnect_popup(self, texts=None, *, raise_reselect=None):

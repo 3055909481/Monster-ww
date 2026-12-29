@@ -198,12 +198,40 @@ class AccountProfileStore:
             return {}
         return self.load()['profiles'].get(key, {})
 
+    def _load_for_write(self):
+        """Read existing profiles strictly for mutations; never overwrite with empty on error."""
+        if not self.path.exists():
+            return {'profiles': {}}
+        import time
+        last_err = None
+        for attempt in range(3):
+            try:
+                with self.path.open(encoding='utf-8') as stream:
+                    data = json.load(stream)
+                break
+            except PermissionError as err:
+                last_err = err
+                if attempt < 2:
+                    time.sleep(0.05)
+                else:
+                    raise
+            except (OSError, ValueError) as err:
+                raise RuntimeError(f'无法读取账号档案文件（拒绝覆盖以免丢失数据）：{err}') from err
+        else:
+            raise RuntimeError(f'无法读取账号档案文件：{last_err}')
+        if not isinstance(data, dict) or not isinstance(data.get('profiles'), dict):
+            raise RuntimeError('账号档案文件格式异常，拒绝覆盖以免丢失数据')
+        return {'profiles': {
+            str(k): deepcopy(v) for k, v in data['profiles'].items()
+            if isinstance(k, str) and k.strip() and isinstance(v, dict)
+        }}
+
     def _mutate(self, account_key, updater):
         key = str(account_key or '').strip()
         if not key:
             return None
         with _PROFILE_LOCK:
-            doc = self.load()
+            doc = self._load_for_write()
             entry = doc['profiles'].setdefault(key, {})
             updater(entry)
             doc['profiles'][key] = entry
@@ -429,10 +457,10 @@ class AccountProfileStore:
                 skip_overwrite = False
                 if prev_stamina.get('source') == 'game' and prev_stamina.get('updated_at'):
                     try:
-                        prev_dt = datetime.fromisoformat(str(prev_stamina['updated_at']))
-                        cur_dt = _now_naive(now)
-                        prev_naive = prev_dt.replace(tzinfo=None)
-                        cur_naive = cur_dt.replace(tzinfo=None)
+                        prev_naive = _parse_iso(str(prev_stamina['updated_at']))
+                        if prev_naive is None:
+                            raise ValueError('invalid updated_at')
+                        cur_naive = _now_naive(now)
                         refresh_ts = payload.get('refreshTimeStamp')
                         if refresh_ts:
                             try:

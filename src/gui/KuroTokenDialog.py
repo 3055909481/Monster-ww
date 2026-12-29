@@ -29,6 +29,7 @@ class KuroSmsLoginDialog(Dialog):
             width=460,
         )
         self.login_result = None
+        self._closed = False
         self._done.connect(self._on_finished)
 
         self.body.addWidget(Label('登录通道', role='secondary', parent=self.panel))
@@ -70,18 +71,33 @@ class KuroSmsLoginDialog(Dialog):
         def work():
             try:
                 res = login_kurobbs_sms(mobile, code, source=source)
-                self._done.emit(res, None)
+                if not self._closed:
+                    try:
+                        self._done.emit(res, None)
+                    except RuntimeError:
+                        pass
             except Exception as err:  # noqa: BLE001
-                self._done.emit(None, str(err))
+                if not self._closed:
+                    try:
+                        self._done.emit(None, str(err))
+                    except RuntimeError:
+                        pass
 
         threading.Thread(target=work, daemon=True).start()
 
+    def reject(self):
+        self._closed = True
+        super().reject()
+
     def _on_finished(self, result, error):
+        if self._closed:
+            return
         self._set_busy(False)
         if error:
             self.status_label.setText(f'获取失败: {error}')
             return
         self.login_result = result
+        self._closed = True
         super().accept()
 
 
@@ -111,9 +127,19 @@ class KuroWebCaptureDialog(Dialog):
         def work():
             try:
                 res = capture_kurobbs_web_token(cancel_event=self._cancel_event)
-                self._done.emit(res, None)
+                if self._cancel_event.is_set():
+                    return
+                try:
+                    self._done.emit(res, None)
+                except RuntimeError:
+                    pass
             except Exception as err:  # noqa: BLE001
-                self._done.emit(None, str(err))
+                if self._cancel_event.is_set():
+                    return
+                try:
+                    self._done.emit(None, str(err))
+                except RuntimeError:
+                    pass
 
         threading.Thread(target=work, daemon=True).start()
 
@@ -197,9 +223,18 @@ class CloudLoginDialog(Dialog):
         proc = self._proc
 
         def work():
-            from src.cloud_compat import poll_cloud_cookies_via_cdp
-            count, domains = poll_cloud_cookies_via_cdp(profile_dir, proc)
-            self._poll_done.emit(count, domains)
+            count, domains = 0, []
+            try:
+                from src.cloud_compat import poll_cloud_cookies_via_cdp
+                count, domains = poll_cloud_cookies_via_cdp(profile_dir, proc)
+            except Exception:
+                count, domains = 0, []
+            if self._closed:
+                return
+            try:
+                self._poll_done.emit(count, domains)
+            except RuntimeError:
+                pass
 
         threading.Thread(target=work, daemon=True).start()
 

@@ -574,9 +574,12 @@ def translate_ui(message):
         },
     }
 
-    # Match locale prefix/exact match
+    # Prefer exact locale match before falling back to 2-letter language prefix
+    # so zh_TW does not get shadowed by zh_CN.
+    if locale_str in _locale_fallbacks and message in _locale_fallbacks[locale_str]:
+        return _locale_fallbacks[locale_str][message]
     for loc_key, d in _locale_fallbacks.items():
-        if locale_str == loc_key or (locale_str and loc_key.startswith(locale_str[:2])):
+        if locale_str and loc_key.startswith(locale_str[:2]):
             if message in d:
                 return d[message]
 
@@ -1097,7 +1100,7 @@ class WorkshopDialog(TranslatedDialog):
 
             dialog.ok_button.setText(self.tr("Import"))
             dialog.cancel_button.setText(self.tr("Close"))
-            if dialog.exec():
+            if run_dialog(dialog):
                 self.import_requested.emit(code)
 
 
@@ -1421,11 +1424,11 @@ class CharacterCodeTab(CustomTab):
         teams = list_custom_teams()
         states = {team: team_code_state(team) for team in teams}
         team = self.current_team
-        row = teams.index(team) if team in teams else -1
-        if row >= 0:
+        for row in range(self.team_list.count()):
             item = self.team_list.item(row)
-            if item is not None:
-                self._mark_team_state(item, team_dot_state(team, states[team]))
+            if item is not None and normalize_team(item.data(Qt.UserRole)) == team:
+                self._mark_team_state(item, team_dot_state(team, states.get(team, TEAM_CODE_STATE_NONE)))
+                break
         self._update_switch_all_button(states)
 
     def _team_selected(self, row):
@@ -1507,7 +1510,7 @@ class CharacterCodeTab(CustomTab):
         if not stored:
             return
         dialog = VariantDeleteDialog(stored, self.window())
-        if not dialog.exec():
+        if not run_dialog(dialog):
             return
         deleted = 0
         try:
@@ -1575,7 +1578,7 @@ class CharacterCodeTab(CustomTab):
         item = self.team_list.currentItem()
         if self.current_team is None or item is None:
             return
-        TeamInfoDialog(read_team_manifest(self.current_team), item.text(), self.window()).exec()
+        run_dialog(TeamInfoDialog(read_team_manifest(self.current_team), item.text(), self.window()))
 
     def _member_selected(self, index):
         if index < 0 or self.current_team is None or self.suppress_selection_guard:
@@ -1629,7 +1632,7 @@ class CharacterCodeTab(CustomTab):
 
     def _confirm_discard_changes(self):
         box = confirmation_dialog(self.tr("Unsaved Changes"), self.tr("Discard unsaved character code changes?"), self.window())
-        return bool(box.exec())
+        return bool(run_dialog(box))
 
     def _guard_unsaved_changes(self):
         """Ask before unsaved code gets dropped and return whether to go on.
@@ -1648,7 +1651,7 @@ class CharacterCodeTab(CustomTab):
         if len(defaults) != 3:
             defaults = self.characters[:3]
         dialog = TeamSelectionDialog(self.characters, defaults, self.window())
-        if not dialog.exec():
+        if not run_dialog(dialog):
             return
         if not self._guard_unsaved_changes():
             return
@@ -1671,7 +1674,7 @@ class CharacterCodeTab(CustomTab):
             self.tr("Permanently delete the team {team}?").format(team=team_name),
             self.window(),
         )
-        if not box.exec():
+        if not run_dialog(box):
             return
         if not self._guard_unsaved_changes():
             return
@@ -1751,7 +1754,7 @@ class CharacterCodeTab(CustomTab):
         )
         box.ok_button.setText(self.tr("Save"))
         box.cancel_button.setText(translate_ui("Cancel"))
-        return bool(box.exec())
+        return bool(run_dialog(box))
 
     @staticmethod
     def _switch_all_target(states):
@@ -1835,7 +1838,7 @@ class CharacterCodeTab(CustomTab):
         box = confirmation_dialog(translate_ui("Switch All Team Code"), content, self.window())
         box.ok_button.setText(translate_ui("Switch"))
         box.cancel_button.setText(translate_ui("Cancel"))
-        if not box.exec():
+        if not run_dialog(box):
             return
         try:
             summary = switch_all_teams_code_mode(target)
@@ -1953,7 +1956,7 @@ class CharacterCodeTab(CustomTab):
             translate_ui("Reset Character Code"),
             translate_ui("Reset this character to built in code for this team?"),
             self.window())
-        if not box.exec():
+        if not run_dialog(box):
             return
         self.editor.setPlainText(read_builtin_char_code(self.current_char_cls))
 
@@ -2010,7 +2013,7 @@ class CharacterCodeTab(CustomTab):
             return
         default_name = "_".join(get_english_char_name(name).replace(" ", "_") for name in team)
         dialog = ExportTeamDialog(default_name, self.window())
-        if not dialog.exec():
+        if not run_dialog(dialog):
             return
         destination = QFileDialog.getExistingDirectory(self.window(), self.tr("Choose Export Folder"))
         if not destination:
@@ -2045,7 +2048,7 @@ class CharacterCodeTab(CustomTab):
         dialog = WorkshopDialog(codes, parent=self.window(), current_team=current_team, roster=roster)
         dialog.import_requested.connect(lambda code: self._import_workshop_code(code, dialog))
         dialog.refresh_requested.connect(lambda *_: self._refresh_workshop(dialog))
-        dialog.exec()
+        run_dialog(dialog)
 
     def _load_workshop_codes(self):
         """Merge cached and bundled indexes so refresh/upgrades never shrink the list.
@@ -2094,6 +2097,12 @@ class CharacterCodeTab(CustomTab):
         app = QApplication.instance()
         if app is not None:
             app.restoreOverrideCursor()
+        try:
+            import shiboken6
+            if not shiboken6.isValid(dialog) or not dialog.isVisible():
+                return
+        except Exception:
+            return
         if err or result is None:
             show_info_bar(dialog, self.tr("Workshop refresh failed: {error}").format(error=err),
                           title=self.tr("Workshop Error"), error=True)
@@ -2141,6 +2150,12 @@ class CharacterCodeTab(CustomTab):
         app = QApplication.instance()
         if app is not None:
             app.restoreOverrideCursor()
+        try:
+            import shiboken6
+            if not shiboken6.isValid(parent) or not parent.isVisible():
+                return
+        except Exception:
+            return
         if err:
             show_info_bar(parent, str(err), title=self.tr("Workshop Error"), error=True)
             return
@@ -2165,13 +2180,13 @@ class CharacterCodeTab(CustomTab):
             box = confirmation_dialog(translate_ui("Invalid Team Archive"), str(e), self.window())
             box.ok_button.setText(translate_ui("Close"))
             box.cancel_button.hide()
-            box.exec()
+            run_dialog(box)
             return False
         translated_team = ", ".join(
             self.tr(name.strip()) for name in info["manifest"]["team"].split(",")
         )
         dialog = ImportTeamDialog(info["manifest"], translated_team, self.window())
-        if not dialog.exec():
+        if not run_dialog(dialog):
             return False
         if not self._guard_unsaved_changes():
             return False
@@ -2303,6 +2318,4 @@ class CharacterCodeTab(CustomTab):
         self._update_char_image()
 
     def hideEvent(self, event):
-        if self._has_unsaved_changes():
-            self._confirm_discard_changes()
         super().hideEvent(event)

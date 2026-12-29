@@ -530,12 +530,15 @@ class DailyReportTab(CustomTab):
 
     # --------------------------------------------------------------- cards grid
     def _clear_grid(self):
+        row_count = self.cards_grid.rowCount()
         while self.cards_grid.count():
             item = self.cards_grid.takeAt(0)
             widget = item.widget()
             if widget is not None:
                 widget.setParent(None)
                 widget.deleteLater()
+        for row in range(row_count):
+            self.cards_grid.setRowStretch(row, 0)
 
     def _render_cards(self, cards):
         self._clear_grid()
@@ -851,8 +854,11 @@ class DailyReportTab(CustomTab):
         dialog = Dialog(self.window(), self.tr('删除账号卡片'), message=msg)
         dialog.ok_button.setText(self.tr('删除'))
         dialog.cancel_button.setText(self.tr('取消'))
-        if not dialog.exec():
-            return
+        try:
+            if not dialog.exec():
+                return
+        finally:
+            dialog.deleteLater()
         result = delete_account_card(folder, key)
         if self._selected_account == key:
             self._selected_account = None
@@ -880,12 +886,16 @@ class DailyReportTab(CustomTab):
         if selected is None:
             self.detail_scroll.setVisible(False)
             return
+        prev_scroll = self.detail_scroll.verticalScrollBar().value()
         panel = self._build_detail_panel(selected, _dark(self.cards_scroll))
         self.detail_scroll.setWidget(panel)
         height = max(DETAIL_MIN_HEIGHT, min(DETAIL_MAX_HEIGHT, panel.sizeHint().height() + 14))
         self.detail_scroll.setMinimumHeight(height)
         self.detail_scroll.setMaximumHeight(height)
         self.detail_scroll.setVisible(True)
+        if prev_scroll > 0:
+            bar = self.detail_scroll.verticalScrollBar()
+            QTimer.singleShot(0, lambda v=prev_scroll, b=bar: b.setValue(min(v, b.maximum())))
 
     def _build_detail_panel(self, card_data, dark):
         panel = QWidget()
@@ -1169,14 +1179,23 @@ class DailyReportTab(CustomTab):
                 show_toast(dlg, msg, tone='success' if (res or {}).get('ok') else 'warning')
 
         cloud_bridge.done.connect(_on_cloud_check_done)
+        cloud_dialog_closed = threading.Event()
 
         def _check_cloud():
             cloud_check_btn.setEnabled(False)
             cloud_check_btn.setText(self.tr('检测中…'))
 
             def _worker():
-                res = verify_and_renew_cloud_session(key, config_folder=folder)
-                cloud_bridge.done.emit(res if isinstance(res, dict) else {'ok': False, 'message': '检测异常'})
+                try:
+                    res = verify_and_renew_cloud_session(key, config_folder=folder)
+                except Exception as err:  # noqa: BLE001
+                    res = {'ok': False, 'message': f'检测失败：{err}'}
+                if cloud_dialog_closed.is_set():
+                    return
+                try:
+                    cloud_bridge.done.emit(res if isinstance(res, dict) else {'ok': False, 'message': '检测异常'})
+                except RuntimeError:
+                    pass
 
             threading.Thread(target=_worker, daemon=True).start()
 
@@ -1212,6 +1231,7 @@ class DailyReportTab(CustomTab):
             'caption', dlg.panel, word_wrap=True))
 
         accepted = dlg.exec()
+        cloud_dialog_closed.set()
         nick_val = nick_edit.text().strip()
         code_val = code_edit.text().strip()
         token_val = token_edit.text().strip()

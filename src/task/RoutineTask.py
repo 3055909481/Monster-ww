@@ -16,7 +16,8 @@ from Mon import Logger, PostMessageInteraction, TaskDisabledException
 from Mon.task.exceptions import WaitFailedException
 
 from src.task.BaseWWTask import (
-    LOGIN_TEXTS, LOGIN_UPDATE_RESTART_RETRIES, AccountBannedException, LoginRestartedException,
+    LOGIN_TEXTS, LOGIN_UPDATE_RESTART_RETRIES, AccountBannedException,
+    CloudAuthRequiredException, CloudTimeExhaustedException, LoginRestartedException,
 )
 from src.task.BaseCombatTask import BaseCombatTask
 from src.task.DailyTask import DailyTask
@@ -669,7 +670,8 @@ class RoutineTask(WWOneTimeTask, BaseCombatTask):
                     pass
                 try:
                     self._run_entry_with_restart_retry(entry_id, item['params'])
-                except TaskDisabledException:
+                except (TaskDisabledException, AccountBannedException,
+                        CloudTimeExhaustedException, CloudAuthRequiredException):
                     self._record_daily_step(entry_id, item['params'], 'partial', only_if_spent=True)
                     if entry is not None:
                         entry['status'] = 'pending'
@@ -791,7 +793,8 @@ class RoutineTask(WWOneTimeTask, BaseCombatTask):
             self._resource_verify_recovered = False
             try:
                 self._run_entry(entry_id, params)
-            except TaskDisabledException:
+            except (TaskDisabledException, AccountBannedException,
+                    CloudTimeExhaustedException, CloudAuthRequiredException):
                 raise
             except Exception:
                 if getattr(self, '_resource_verify_recovered', False) and attempt == 0:

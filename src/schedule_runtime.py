@@ -486,11 +486,12 @@ def _spawn_launcher_detached(launcher_exe: str) -> None:
         cmd_line = f'ping -n 2 127.0.0.1 >nul & start "" "{launcher_exe}"'
         flags = (
             getattr(subprocess, 'CREATE_NO_WINDOW', 0)
-            | getattr(subprocess, 'DETACHED_PROCESS', 0)
             | getattr(subprocess, 'CREATE_NEW_PROCESS_GROUP', 0)
         )
+        # Pass a raw command string so subprocess.list2cmdline does not escape
+        # embedded quotes as \", which cmd.exe /c cannot parse.
         subprocess.Popen(
-            [comspec, '/c', cmd_line],
+            f'"{comspec}" /c "{cmd_line}"',
             cwd=launcher_dir,
             creationflags=flags,
             close_fds=True,

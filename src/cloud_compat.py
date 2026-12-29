@@ -138,15 +138,21 @@ def parse_cloud_remaining_time(text):
     """Parse Cloud game remaining available playtime from DOM or OCR text.
 
     Skips queue-wait lines and ban-duration notices to avoid false positives.
+    Handles both single-line and adjacent label+value lines.
     Returns ``{'remaining_minutes': int, 'remaining_text': str}`` or ``None``.
     """
     raw = str(text or '').strip()
     if not raw:
         return None
-    for line in raw.splitlines():
-        seg = line.strip()
-        if not seg or _CLOUD_PLAYTIME_IGNORE_RE.search(seg):
+    segments = [line.strip() for line in raw.splitlines() if line.strip()]
+    candidates = []
+    for i, seg in enumerate(segments):
+        if _CLOUD_PLAYTIME_IGNORE_RE.search(seg):
             continue
+        candidates.append(seg)
+        if i + 1 < len(segments) and not _CLOUD_PLAYTIME_IGNORE_RE.search(segments[i + 1]):
+            candidates.append(f'{seg} {segments[i + 1]}')
+    for seg in candidates:
         m_colon = _CLOUD_PLAYTIME_COLON_RE.search(seg)
         if m_colon:
             hours = int(m_colon.group(1) or 0)
@@ -415,6 +421,8 @@ def clear_cloud_session(account_key, config_folder=None):
     profile_dir = cloud_profile_dir_for_account(key, config_folder=config_folder, create=False)
     if not os.path.exists(profile_dir):
         return False
+    if _is_cloud_profile_busy(profile_dir):
+        return False
     shutil.rmtree(profile_dir, ignore_errors=True)
     meta_path = os.path.join(profile_dir, CLOUD_SESSION_META)
     if os.path.isfile(meta_path):
@@ -422,7 +430,7 @@ def clear_cloud_session(account_key, config_folder=None):
             os.unlink(meta_path)
         except OSError:
             pass
-    return True
+    return not os.path.exists(profile_dir)
 
 
 def find_cloud_browser_executable():

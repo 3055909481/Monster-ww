@@ -135,7 +135,8 @@ class TacetTask(WWOneTimeTask, BaseCombatTask):
                 msg = '无法读取当前体力，中止无音清剿（避免误判体力已用尽）'
                 self.log_warning(msg, notify=True)
                 raise RuntimeError(msg)
-            elif not self._can_afford_with_backup(current, back_up, self.stamina_once):
+            elif not (self._can_afford_with_backup(current, back_up, self.stamina_once)
+                      or (must_use > 0 and (current + max(0, back_up)) >= self.stamina_once)):
                 # Routine runs may wait once for natural recovery. An unlimited
                 # count is capped to one run after the wait so the task ends with
                 # stamina rather than burning it all again.
@@ -153,7 +154,7 @@ class TacetTask(WWOneTimeTask, BaseCombatTask):
                     result = self.not_enough_stamina()
                     # Hook callers (CultivationTask) expect a spent-stamina count;
                     # default callers keep the historical None return.
-                    return 0 if open_entry is not None else result
+                    return stamina_spent if return_spent else result
 
             if enter_tacet is None:
                 self.open_boss_book('wuyin')

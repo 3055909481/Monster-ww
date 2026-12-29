@@ -44,14 +44,58 @@ _GWL_EXSTYLE = -20
 _PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
 
 _ENUM_PROC = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+_TH32CS_SNAPPROCESS = 0x00000002
+_INVALID_HANDLE_VALUE = wintypes.HANDLE(-1).value
+_KERNEL32 = None
+_USER32 = None
 
 
 def _user32():
-    return ctypes.windll.user32
+    global _USER32
+    if _USER32 is None:
+        lib = ctypes.WinDLL('user32', use_last_error=True)
+        lib.IsWindowVisible.argtypes = [wintypes.HWND]
+        lib.IsWindowVisible.restype = wintypes.BOOL
+        lib.GetWindowLongW.argtypes = [wintypes.HWND, ctypes.c_int]
+        lib.GetWindowLongW.restype = wintypes.LONG
+        lib.GetWindowTextLengthW.argtypes = [wintypes.HWND]
+        lib.GetWindowTextLengthW.restype = ctypes.c_int
+        lib.GetWindowTextW.argtypes = [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int]
+        lib.GetWindowTextW.restype = ctypes.c_int
+        lib.GetWindowThreadProcessId.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.DWORD)]
+        lib.GetWindowThreadProcessId.restype = wintypes.DWORD
+        lib.EnumWindows.argtypes = [_ENUM_PROC, wintypes.LPARAM]
+        lib.EnumWindows.restype = wintypes.BOOL
+        lib.IsWindow.argtypes = [wintypes.HWND]
+        lib.IsWindow.restype = wintypes.BOOL
+        lib.PostMessageW.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM]
+        lib.PostMessageW.restype = wintypes.BOOL
+        _USER32 = lib
+    return _USER32
 
 
 def _kernel32():
-    return ctypes.windll.kernel32
+    global _KERNEL32
+    if _KERNEL32 is None:
+        lib = ctypes.WinDLL('kernel32', use_last_error=True)
+        lib.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+        lib.OpenProcess.restype = wintypes.HANDLE
+        lib.QueryFullProcessImageNameW.argtypes = [
+            wintypes.HANDLE, wintypes.DWORD, wintypes.LPWSTR, ctypes.POINTER(wintypes.DWORD)
+        ]
+        lib.QueryFullProcessImageNameW.restype = wintypes.BOOL
+        lib.CloseHandle.argtypes = [wintypes.HANDLE]
+        lib.CloseHandle.restype = wintypes.BOOL
+        lib.CreateToolhelp32Snapshot.argtypes = [wintypes.DWORD, wintypes.DWORD]
+        lib.CreateToolhelp32Snapshot.restype = wintypes.HANDLE
+        lib.Process32FirstW.argtypes = [wintypes.HANDLE, ctypes.c_void_p]
+        lib.Process32FirstW.restype = wintypes.BOOL
+        lib.Process32NextW.argtypes = [wintypes.HANDLE, ctypes.c_void_p]
+        lib.Process32NextW.restype = wintypes.BOOL
+        lib.TerminateProcess.argtypes = [wintypes.HANDLE, wintypes.UINT]
+        lib.TerminateProcess.restype = wintypes.BOOL
+        _KERNEL32 = lib
+    return _KERNEL32
 
 
 def _query_image_path(pid):
@@ -150,14 +194,12 @@ def list_client_processes():
     limited-info image-path query.
     """
     kernel32 = _kernel32()
-    TH32CS_SNAPPROCESS = 0x00000002
-    INVALID_HANDLE_VALUE = ctypes.c_void_p(-1).value
     try:
-        snapshot = kernel32.CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0)
+        snapshot = kernel32.CreateToolhelp32Snapshot(_TH32CS_SNAPPROCESS, 0)
     except Exception as error:
         logger.debug('CreateToolhelp32Snapshot failed: %s', error)
         return []
-    if not snapshot or snapshot == INVALID_HANDLE_VALUE:
+    if not snapshot or snapshot == _INVALID_HANDLE_VALUE:
         return []
     rows = []
     try:
@@ -192,14 +234,12 @@ def _is_pid_running(pid):
         return False
     target = int(pid)
     kernel32 = _kernel32()
-    TH32CS_SNAPPROCESS = 0x00000002
-    INVALID_HANDLE_VALUE = ctypes.c_void_p(-1).value
     try:
-        snapshot = kernel32.CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0)
+        snapshot = kernel32.CreateToolhelp32Snapshot(_TH32CS_SNAPPROCESS, 0)
     except Exception as error:
         logger.debug('CreateToolhelp32Snapshot failed: %s', error)
         return False
-    if not snapshot or snapshot == INVALID_HANDLE_VALUE:
+    if not snapshot or snapshot == _INVALID_HANDLE_VALUE:
         return False
     try:
         entry = _PROCESSENTRY32W()

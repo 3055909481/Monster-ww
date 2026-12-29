@@ -597,6 +597,39 @@ class CustomFlowTask(WWOneTimeTask, BaseCombatTask):
                     pass
             try:
                 status = self.check_cloud_status() if hasattr(self, 'check_cloud_status') else None
+                if status == 'popup':
+                    auth_fail_count = 0
+                    self.sleep(1)
+                    continue
+                if status == 'queue':
+                    auth_fail_count = 0
+                    if account_key and not queue_marked_valid:
+                        queue_marked_valid = True
+                        try:
+                            from src.cloud_compat import mark_cloud_session_valid
+                            cfg_folder = getattr(getattr(self, 'executor', None), 'config_folder', None)
+                            mark_cloud_session_valid(account_key, config_folder=cfg_folder)
+                        except Exception:
+                            pass
+                    self.set_flow_detail('云鸣潮排队中，等待进入游戏...')
+                    deadline = min(hard_deadline, max(deadline, time.monotonic() + 120))
+                    self.sleep(5)
+                    continue
+                if not getattr(self, '_last_cloud_ocr_empty', False):
+                    auth_fail_count = 0
+                if self.wait_login() or self.logged_in:
+                    if account_key:
+                        self._flow_account_key = account_key
+                        from src.schedule_runtime import set_current_account
+                        set_current_account(account_key)
+                        self.info_set('当前账号', display_account(account_key))
+                        try:
+                            from src.cloud_compat import mark_cloud_session_valid
+                            cfg_folder = getattr(getattr(self, 'executor', None), 'config_folder', None)
+                            mark_cloud_session_valid(account_key, config_folder=cfg_folder)
+                        except Exception:
+                            pass
+                    return True
             except (CloudTimeExhaustedException, AccountBannedException):
                 raise
             except CloudAuthRequiredException:
@@ -615,37 +648,6 @@ class CustomFlowTask(WWOneTimeTask, BaseCombatTask):
                     except Exception:
                         pass
                 raise
-            if status in ('queue', 'popup') or not getattr(self, '_last_cloud_ocr_empty', False):
-                auth_fail_count = 0
-            if status == 'popup':
-                self.sleep(1)
-                continue
-            if status == 'queue':
-                if account_key and not queue_marked_valid:
-                    queue_marked_valid = True
-                    try:
-                        from src.cloud_compat import mark_cloud_session_valid
-                        cfg_folder = getattr(getattr(self, 'executor', None), 'config_folder', None)
-                        mark_cloud_session_valid(account_key, config_folder=cfg_folder)
-                    except Exception:
-                        pass
-                self.set_flow_detail('云鸣潮排队中，等待进入游戏...')
-                deadline = min(hard_deadline, max(deadline, time.monotonic() + 120))
-                self.sleep(5)
-                continue
-            if self.wait_login() or self.logged_in:
-                if account_key:
-                    self._flow_account_key = account_key
-                    from src.schedule_runtime import set_current_account
-                    set_current_account(account_key)
-                    self.info_set('当前账号', display_account(account_key))
-                    try:
-                        from src.cloud_compat import mark_cloud_session_valid
-                        cfg_folder = getattr(getattr(self, 'executor', None), 'config_folder', None)
-                        mark_cloud_session_valid(account_key, config_folder=cfg_folder)
-                    except Exception:
-                        pass
-                return True
             now = time.monotonic()
             if now - last_diag_at >= 15:
                 last_diag_at = now
@@ -1067,26 +1069,26 @@ class CustomFlowTask(WWOneTimeTask, BaseCombatTask):
                     entry['detail'] = str(error)
                     entry['substep'] = ''
                     self.results.append((label, 'banned', str(error)))
-                    if hasattr(self, 'record_account_ban'):
+                    if not getattr(error, 'recorded', False) and hasattr(self, 'record_account_ban'):
                         self.record_account_ban(
                             {
                                 'banned_at': error.banned_at,
                                 'unban_at': error.unban_at,
                                 'remaining_text': error.remaining_text,
-                                'reason': '账号封禁',
+                                'reason': getattr(error, 'reason', '') or '账号封禁',
                             },
                             account_key=getattr(self, '_flow_account_key', '') or '',
                             server=getattr(self, 'current_server', '') or '',
                         )
                     self.log_warning(f'步骤「{label}」账号已被封禁，跳过该账号后续步骤：{error}')
-                    if step_id in ACCOUNT_STEPS:
-                        skip_until_next_boundary = True
-                        skip_reason = str(error)
-                        skip_boundaries = account_boundaries
-                    elif step_id == 'start_game':
+                    if step_id == 'start_game':
                         skip_until_next_boundary = True
                         skip_reason = str(error)
                         skip_boundaries = ('start_game', 'switch_account', 'exit_game', 'exit_app', 'ak_stop')
+                    else:
+                        skip_until_next_boundary = True
+                        skip_reason = str(error)
+                        skip_boundaries = account_boundaries
                     continue
                 except Exception as error:
                     entry['status'] = 'failed'
@@ -1331,7 +1333,11 @@ class CustomFlowTask(WWOneTimeTask, BaseCombatTask):
                 if hasattr(self, '_handle_disconnect_popup'):
                     self._handle_disconnect_popup()
             except Exception as err:
-                if type(err).__name__ in ('TaskDisabledException', 'FinishedException'):
+                if type(err).__name__ in (
+                    'TaskDisabledException', 'FinishedException',
+                    'AccountBannedException', 'CloudTimeExhaustedException',
+                    'CloudAuthRequiredException',
+                ):
                     raise
             self.sleep(30)
 
