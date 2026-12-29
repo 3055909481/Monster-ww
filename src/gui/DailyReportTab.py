@@ -746,6 +746,22 @@ class DailyReportTab(CustomTab):
                 status_tags.append((self.tr('云鸣潮 Cookie：✓ 有效'), STATUS_COLORS_DARK['success']))
             else:
                 status_tags.append((self.tr('云鸣潮 Cookie：○ 已保存'), STATUS_COLORS_DARK['partial']))
+
+            rem_min = card_data.get('cloud_remaining_minutes')
+            if rem_min is not None:
+                rem_text = str(card_data.get('cloud_remaining_text') or '').strip()
+                if not rem_text:
+                    from src.cloud_compat import format_cloud_remaining_time
+                    rem_text = format_cloud_remaining_time(rem_min)
+                if rem_min <= 0:
+                    rem_color = '#EF4444'
+                elif rem_min <= 30:
+                    rem_color = STATUS_COLORS_DARK['partial']
+                else:
+                    rem_color = STATUS_COLORS_DARK['success']
+                status_tags.append((self.tr('云鸣潮时长：{t}').format(t=rem_text), rem_color))
+            else:
+                status_tags.append((self.tr('云鸣潮时长：待检测'), '#94A3B8'))
         outer.addWidget(_tag_grid(card, status_tags, dark, columns=3, limit=6))
 
         # --- 4. Today's dungeon & task farming records -------------------------
@@ -1124,6 +1140,10 @@ class DailyReportTab(CustomTab):
                     parts = [self.tr('已保存云鸣潮登录态（尚未检测，可点击「检测并续期 Cookie」验证）')]
                 if st.get('cookie_count'):
                     parts.append(f"Cookie {st['cookie_count']} 条")
+                if st.get('remaining_minutes') is not None:
+                    rem_txt = str(st.get('remaining_text') or '').strip()
+                    if rem_txt:
+                        parts.append(f"剩余时长：{rem_txt}")
                 if st.get('updated_at'):
                     parts.append(f"保存：{str(st['updated_at']).replace('T', ' ')}")
                 if st.get('last_checked_at'):
@@ -1139,7 +1159,9 @@ class DailyReportTab(CustomTab):
         def _on_cloud_check_done(res):
             cloud_check_btn.setEnabled(bool(cloud_session_status(key, config_folder=folder).get('has_session')))
             cloud_check_btn.setText(self.tr('检测并续期 Cookie'))
-            if isinstance(res, dict) and res.get('state') in ('valid', 'expired'):
+            if isinstance(res, dict) and (
+                res.get('state') in ('valid', 'expired') or res.get('remaining_minutes') is not None
+            ):
                 cloud_changed['value'] = True
             _refresh_cloud_status()
             msg = str((res or {}).get('message') or '')

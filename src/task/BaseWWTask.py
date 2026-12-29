@@ -2027,9 +2027,33 @@ class BaseWWTask(BaseTask):
                 self.login_screen_visible = True
                 return 'popup'
         if self.find_boxes(texts, match=CLOUD_TIME_EXHAUSTED_RE):
+            acct = getattr(self, '_flow_account_key', None)
+            if acct:
+                try:
+                    from src.cloud_compat import update_cloud_remaining_time
+                    cfg_folder = getattr(getattr(self, 'executor', None), 'config_folder', None)
+                    update_cloud_remaining_time(acct, config_folder=cfg_folder, remaining_minutes=0, source='ocr')
+                except Exception:
+                    pass
             msg = self.tr('Cloud game playtime exhausted; please recharge or wait for daily reset.')
             self.log_error(msg, notify=True)
             raise CloudTimeExhaustedException(msg)
+        acct = getattr(self, '_flow_account_key', None)
+        if acct:
+            try:
+                from src.cloud_compat import parse_cloud_remaining_time, update_cloud_remaining_time
+                joined = '\n'.join(str(getattr(b, 'name', '') or '') for b in texts)
+                parsed = parse_cloud_remaining_time(joined)
+                if parsed is not None:
+                    cfg_folder = getattr(getattr(self, 'executor', None), 'config_folder', None)
+                    update_cloud_remaining_time(
+                        acct, config_folder=cfg_folder,
+                        remaining_minutes=parsed['remaining_minutes'],
+                        remaining_text=parsed['remaining_text'],
+                        source='ocr',
+                    )
+            except Exception:
+                pass
         if self.find_boxes(texts, match=CLOUD_WEB_AUTH_RE):
             msg = self.tr('Cloud game web session expired; please sign in manually in the browser profile.')
             self.log_warning(msg, notify=True)

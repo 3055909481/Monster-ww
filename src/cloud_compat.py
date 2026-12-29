@@ -95,12 +95,132 @@ def _write_cloud_session_meta(meta_path, payload):
     return meta_path
 
 
+_CLOUD_PLAYTIME_IGNORE_RE = re.compile(
+    r'封禁|已封|网络错误|错误码|预计等待|排队|当前排队',
+    re.IGNORECASE,
+)
+_CLOUD_PLAYTIME_LABEL_RE = re.compile(
+    r'(?:剩余可用时长|剩余可用时间|可用时长|可用时间|剩余时长|免费时长|畅玩时长|云游戏时长|总时长)'
+    r'[:：\s]*(?:(\d+)\s*小时)?\s*(?:(\d+)\s*分钟?)?\s*(?:(\d+)\s*秒)?',
+    re.IGNORECASE,
+)
+_CLOUD_PLAYTIME_COLON_RE = re.compile(
+    r'(?:剩余可用时长|剩余可用时间|可用时长|可用时间|剩余时长|免费时长|畅玩时长|云游戏时长)'
+    r'[:：\s]*(\d+):(\d{2})(?::(\d{2}))?',
+    re.IGNORECASE,
+)
+_CLOUD_PLAYTIME_HM_RE = re.compile(
+    r'(?:剩余可用时长|剩余可用时间|可用时长|可用时间|剩余时长|免费时长|畅玩时长)'
+    r'[:：\s]*(?:(\d+)\s*h(?:ours?|rs?)?)?\s*(?:(\d+)\s*m(?:in(?:utes?)?)?)',
+    re.IGNORECASE,
+)
+
+
+def format_cloud_remaining_time(minutes):
+    """Format remaining cloud playtime minutes as concise Chinese text."""
+    if minutes is None:
+        return ''
+    try:
+        total = max(0, int(minutes))
+    except (TypeError, ValueError):
+        return ''
+    if total == 0:
+        return '0分钟'
+    hours, mins = divmod(total, 60)
+    if hours and mins:
+        return f'{hours}小时{mins}分钟'
+    if hours:
+        return f'{hours}小时'
+    return f'{mins}分钟'
+
+
+def parse_cloud_remaining_time(text):
+    """Parse Cloud game remaining available playtime from DOM or OCR text.
+
+    Skips queue-wait lines and ban-duration notices to avoid false positives.
+    Returns ``{'remaining_minutes': int, 'remaining_text': str}`` or ``None``.
+    """
+    raw = str(text or '').strip()
+    if not raw:
+        return None
+    for line in raw.splitlines():
+        seg = line.strip()
+        if not seg or _CLOUD_PLAYTIME_IGNORE_RE.search(seg):
+            continue
+        m_colon = _CLOUD_PLAYTIME_COLON_RE.search(seg)
+        if m_colon:
+            hours = int(m_colon.group(1) or 0)
+            mins = int(m_colon.group(2) or 0)
+            secs = int(m_colon.group(3) or 0)
+            total = hours * 60 + mins + (1 if hours == 0 and mins == 0 and secs > 0 else 0)
+            if 0 <= total <= 100000:
+                return {
+                    'remaining_minutes': total,
+                    'remaining_text': format_cloud_remaining_time(total),
+                }
+        m_zh = _CLOUD_PLAYTIME_LABEL_RE.search(seg)
+        if m_zh and any(m_zh.group(i) for i in (1, 2, 3)):
+            hours = int(m_zh.group(1) or 0)
+            mins = int(m_zh.group(2) or 0)
+            secs = int(m_zh.group(3) or 0)
+            total = hours * 60 + mins + (1 if hours == 0 and mins == 0 and secs > 0 else 0)
+            if 0 <= total <= 100000:
+                return {
+                    'remaining_minutes': total,
+                    'remaining_text': format_cloud_remaining_time(total),
+                }
+        m_hm = _CLOUD_PLAYTIME_HM_RE.search(seg)
+        if m_hm and any(m_hm.group(i) for i in (1, 2)):
+            hours = int(m_hm.group(1) or 0)
+            mins = int(m_hm.group(2) or 0)
+            total = hours * 60 + mins
+            if 0 <= total <= 100000:
+                return {
+                    'remaining_minutes': total,
+                    'remaining_text': format_cloud_remaining_time(total),
+                }
+    return None
+
+
+def _normalize_remaining_minutes(value):
+    if value is None or value == '':
+        return None
+    try:
+        minutes = int(value)
+    except (TypeError, ValueError):
+        return None
+    return max(0, minutes)
+
+
+def update_cloud_remaining_time(account_key, config_folder=None, *, remaining_minutes,
+                                remaining_text='', source=''):
+    """Persist the latest remaining cloud playtime without altering cookie state."""
+    key = str(account_key or '').strip()
+    if not key:
+        return ''
+    minutes = _normalize_remaining_minutes(remaining_minutes)
+    if minutes is None:
+        return ''
+    profile_dir = cloud_profile_dir_for_account(key, config_folder=config_folder, create=True)
+    meta_path = os.path.join(profile_dir, CLOUD_SESSION_META)
+    existing = _load_cloud_session_meta(meta_path)
+    now = datetime.now().isoformat(timespec='seconds')
+    payload = dict(existing)
+    payload['remaining_minutes'] = minutes
+    payload['remaining_text'] = str(remaining_text or format_cloud_remaining_time(minutes))
+    payload['playtime_updated_at'] = now
+    payload['playtime_source'] = str(source or '')
+    return _write_cloud_session_meta(meta_path, payload)
+
+
 def save_cloud_session_meta(account_key, config_folder=None, *, cookie_count=0,
                             browser='', domains=()):
     """Persist metadata marking an account's cloud browser profile as saved (unverified)."""
     profile_dir = cloud_profile_dir_for_account(account_key, config_folder=config_folder, create=True)
     meta_path = os.path.join(profile_dir, CLOUD_SESSION_META)
+    existing = _load_cloud_session_meta(meta_path)
     now = datetime.now().isoformat(timespec='seconds')
+    rem_min = _normalize_remaining_minutes(existing.get('remaining_minutes'))
     payload = {
         'logged_in': True,
         'state': 'saved',
@@ -111,6 +231,10 @@ def save_cloud_session_meta(account_key, config_folder=None, *, cookie_count=0,
         'cookie_count': max(0, int(cookie_count or 0)),
         'browser': str(browser or ''),
         'domains': list(dict.fromkeys(str(d) for d in (domains or ()) if d)),
+        'remaining_minutes': rem_min,
+        'remaining_text': str(existing.get('remaining_text') or (format_cloud_remaining_time(rem_min) if rem_min is not None else '')),
+        'playtime_updated_at': str(existing.get('playtime_updated_at') or ''),
+        'playtime_source': str(existing.get('playtime_source') or ''),
     }
     return _write_cloud_session_meta(meta_path, payload)
 
@@ -124,6 +248,7 @@ def mark_cloud_session_expired(account_key, config_folder=None, reason=''):
     meta_path = os.path.join(profile_dir, CLOUD_SESSION_META)
     existing = _load_cloud_session_meta(meta_path)
     now = datetime.now().isoformat(timespec='seconds')
+    rem_min = _normalize_remaining_minutes(existing.get('remaining_minutes'))
     payload = {
         'logged_in': False,
         'state': 'expired',
@@ -134,12 +259,17 @@ def mark_cloud_session_expired(account_key, config_folder=None, reason=''):
         'cookie_count': max(0, int(existing.get('cookie_count') or 0)),
         'browser': str(existing.get('browser') or ''),
         'domains': list(dict.fromkeys(str(d) for d in (existing.get('domains') or ()) if d)),
+        'remaining_minutes': rem_min,
+        'remaining_text': str(existing.get('remaining_text') or (format_cloud_remaining_time(rem_min) if rem_min is not None else '')),
+        'playtime_updated_at': str(existing.get('playtime_updated_at') or ''),
+        'playtime_source': str(existing.get('playtime_source') or ''),
     }
     return _write_cloud_session_meta(meta_path, payload)
 
 
 def mark_cloud_session_valid(account_key, config_folder=None, *, cookie_count=None,
-                             browser=None, domains=None):
+                             browser=None, domains=None, remaining_minutes=None,
+                             remaining_text=None, playtime_source=None):
     """Mark an account's cloud browser session as valid and refresh its check timestamp."""
     key = str(account_key or '').strip()
     if not key:
@@ -151,6 +281,16 @@ def mark_cloud_session_valid(account_key, config_folder=None, *, cookie_count=No
     eff_count = existing.get('cookie_count') if cookie_count is None else cookie_count
     eff_browser = existing.get('browser') if browser is None else browser
     eff_domains = existing.get('domains') if domains is None else domains
+    if remaining_minutes is not None:
+        eff_rem = _normalize_remaining_minutes(remaining_minutes)
+        eff_rem_text = str(remaining_text or format_cloud_remaining_time(eff_rem))
+        eff_pt_at = now
+        eff_pt_src = str(playtime_source or '')
+    else:
+        eff_rem = _normalize_remaining_minutes(existing.get('remaining_minutes'))
+        eff_rem_text = str(existing.get('remaining_text') or (format_cloud_remaining_time(eff_rem) if eff_rem is not None else ''))
+        eff_pt_at = str(existing.get('playtime_updated_at') or '')
+        eff_pt_src = str(existing.get('playtime_source') or '')
     payload = {
         'logged_in': True,
         'state': 'valid',
@@ -161,6 +301,10 @@ def mark_cloud_session_valid(account_key, config_folder=None, *, cookie_count=No
         'cookie_count': max(0, int(eff_count or 0)),
         'browser': str(eff_browser or ''),
         'domains': list(dict.fromkeys(str(d) for d in (eff_domains or ()) if d)),
+        'remaining_minutes': eff_rem,
+        'remaining_text': eff_rem_text,
+        'playtime_updated_at': eff_pt_at,
+        'playtime_source': eff_pt_src,
     }
     return _write_cloud_session_meta(meta_path, payload)
 
@@ -181,6 +325,10 @@ def cloud_session_status(account_key, config_folder=None):
             'expired_reason': '',
             'cookie_count': 0,
             'browser': '',
+            'remaining_minutes': None,
+            'remaining_text': '',
+            'playtime_updated_at': '',
+            'playtime_source': '',
         }
     profile_dir = cloud_profile_dir_for_account(key, config_folder=config_folder, create=False)
     meta_path = os.path.join(profile_dir, CLOUD_SESSION_META)
@@ -190,6 +338,10 @@ def cloud_session_status(account_key, config_folder=None):
     expired_reason = ''
     cookie_count = 0
     browser = ''
+    remaining_minutes = None
+    remaining_text = ''
+    playtime_updated_at = ''
+    playtime_source = ''
     meta_logged_in = False
     meta_state = ''
     data = _load_cloud_session_meta(meta_path)
@@ -202,6 +354,13 @@ def cloud_session_status(account_key, config_folder=None):
         expired_reason = str(data.get('expired_reason') or '')
         cookie_count = max(0, int(data.get('cookie_count') or 0))
         browser = str(data.get('browser') or '')
+        remaining_minutes = _normalize_remaining_minutes(data.get('remaining_minutes'))
+        remaining_text = str(
+            data.get('remaining_text')
+            or (format_cloud_remaining_time(remaining_minutes) if remaining_minutes is not None else '')
+        )
+        playtime_updated_at = str(data.get('playtime_updated_at') or '')
+        playtime_source = str(data.get('playtime_source') or '')
 
     cookie_files = (
         os.path.join(profile_dir, 'Default', 'Network', 'Cookies'),
@@ -241,6 +400,10 @@ def cloud_session_status(account_key, config_folder=None):
         'expired_reason': expired_reason,
         'cookie_count': cookie_count,
         'browser': browser,
+        'remaining_minutes': remaining_minutes,
+        'remaining_text': remaining_text,
+        'playtime_updated_at': playtime_updated_at,
+        'playtime_source': playtime_source,
     }
 
 
@@ -690,15 +853,25 @@ def verify_and_renew_cloud_session(account_key, config_folder=None, timeout=20):
                 'cookie_count': count,
                 'message': '云鸣潮登录态已过期或未登录，请点击「云鸣潮登录并保存」重新登录',
             }
+        playtime = parse_cloud_remaining_time(page_text)
+        rem_min = playtime['remaining_minutes'] if playtime else None
+        rem_text = playtime['remaining_text'] if playtime else ''
         mark_cloud_session_valid(
             account_key, config_folder=config_folder,
             cookie_count=count, browser=channel, domains=domains,
+            remaining_minutes=rem_min, remaining_text=rem_text,
+            playtime_source='web' if rem_min is not None else None,
         )
+        msg = f'云鸣潮 Cookie 有效并已刷新保活（{count} 条）'
+        if rem_text:
+            msg += f'，剩余可用时长：{rem_text}'
         return {
             'ok': True,
             'state': 'valid',
             'cookie_count': count,
-            'message': f'云鸣潮 Cookie 有效并已刷新保活（{count} 条）',
+            'remaining_minutes': rem_min,
+            'remaining_text': rem_text,
+            'message': msg,
         }
     except Exception as err:
         return {

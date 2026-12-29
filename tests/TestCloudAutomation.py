@@ -420,6 +420,71 @@ class TestCloudProfiles(unittest.TestCase):
             self.assertIn('云鸣潮 Cookie：✓ 有效', texts_valid)
             self.assertIn('云鸣潮：已过期', texts_expired)
             self.assertIn('云鸣潮 Cookie：✕ 已过期', texts_expired)
+            self.assertIn('云鸣潮时长：待检测', texts_valid)
+
+    def test_parse_and_persist_cloud_remaining_time_on_dashboard(self):
+        from PySide6.QtWidgets import QApplication, QLabel
+        from src.gui.DailyReportTab import DailyReportTab
+        from src.task.account.AccountProfileStore import build_account_cards_data
+        from src.task.account.MultiAccountConfigStore import MultiAccountConfigStore
+
+        self.assertEqual(
+            cloud_compat.parse_cloud_remaining_time('剩余可用时长：1小时30分钟'),
+            {'remaining_minutes': 90, 'remaining_text': '1小时30分钟'},
+        )
+        self.assertEqual(
+            cloud_compat.parse_cloud_remaining_time('免费时长 45 分钟'),
+            {'remaining_minutes': 45, 'remaining_text': '45分钟'},
+        )
+        self.assertEqual(
+            cloud_compat.parse_cloud_remaining_time('可用时长：02:15:00'),
+            {'remaining_minutes': 135, 'remaining_text': '2小时15分钟'},
+        )
+        self.assertIsNone(cloud_compat.parse_cloud_remaining_time('预计等待时间 <10 分钟'))
+        self.assertIsNone(cloud_compat.parse_cloud_remaining_time('该账号由于第三方软件，已被封禁，剩余时间 2小时33分钟'))
+
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg_dir = os.path.join(tmp, 'configs')
+            os.makedirs(cfg_dir)
+            MultiAccountConfigStore(cfg_dir).save([
+                {'account_key': '1317250', 'server': '国服', 'task': None, 'config': {}, 'enabled': True},
+                {'account_key': '1327523', 'server': '国服', 'task': None, 'config': {}, 'enabled': True},
+            ])
+            cloud_compat.save_cloud_session_meta('1317250', config_folder=cfg_dir, cookie_count=4)
+            cloud_compat.mark_cloud_session_valid(
+                '1317250', config_folder=cfg_dir, remaining_minutes=90, playtime_source='web'
+            )
+            # Subsequent valid/expired transitions without playtime must preserve the stored value.
+            cloud_compat.mark_cloud_session_valid('1317250', config_folder=cfg_dir)
+            st = cloud_compat.cloud_session_status('1317250', config_folder=cfg_dir)
+            self.assertEqual(st['remaining_minutes'], 90)
+            self.assertEqual(st['remaining_text'], '1小时30分钟')
+            self.assertEqual(st['playtime_source'], 'web')
+
+            cloud_compat.save_cloud_session_meta('1327523', config_folder=cfg_dir, cookie_count=4)
+            cloud_compat.update_cloud_remaining_time(
+                '1327523', config_folder=cfg_dir, remaining_minutes=0, source='ocr'
+            )
+
+            data = build_account_cards_data(cfg_dir)
+            by_key = {c['account_key']: c for c in data['cards']}
+            self.assertEqual(by_key['1317250']['cloud_remaining_minutes'], 90)
+            self.assertEqual(by_key['1327523']['cloud_remaining_minutes'], 0)
+
+            app = QApplication.instance() or QApplication([])
+            self.assertIsNotNone(app)
+            tab = DailyReportTab.__new__(DailyReportTab)
+            tab._selected_account = None
+            tab._detail_mode = 'detail'
+            tab._syncing = set()
+            tab.cards_host = None
+            tab.tr = lambda s: s
+            card_ok = tab._build_account_card(by_key['1317250'], True)
+            card_zero = tab._build_account_card(by_key['1327523'], True)
+            texts_ok = [lbl.text() for lbl in card_ok.findChildren(QLabel)]
+            texts_zero = [lbl.text() for lbl in card_zero.findChildren(QLabel)]
+            self.assertIn('云鸣潮时长：1小时30分钟', texts_ok)
+            self.assertIn('云鸣潮时长：0分钟', texts_zero)
 
     def test_wait_for_cloud_ready_updates_session_state_on_auth_error_and_success(self):
         flow = CustomFlowTask.__new__(CustomFlowTask)
