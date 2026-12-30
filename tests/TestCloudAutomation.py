@@ -1323,7 +1323,7 @@ class TestCustomFlowCloudMode(unittest.TestCase):
             task.box_of_screen = Mock(return_value='box')
             task.find_one = Mock(return_value='icon')
             self.assertEqual(task.find_treasure_icon(), 'icon')
-            task.box_of_screen.assert_called_once_with(0.03, 0.1, 0.97, 0.88, hcenter=True, vcenter=True)
+            task.box_of_screen.assert_called_once_with(0.01, 0.06, 0.99, 0.92, hcenter=True, vcenter=True)
             task.find_one.assert_called_once_with('treasure_icon', box='box', threshold=expected_threshold, target_height=720)
 
     def test_do_walk_to_box_recenters_when_treasure_drifts_laterally(self):
