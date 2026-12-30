@@ -1,12 +1,12 @@
 {
   "schema": 1,
-  "generated_at": "2026-12-30T15:20:24+00:00",
-  "run_id": "52776164395",
-  "commit": "f136230089315857810892e585f65bc5bff0de59",
-  "build_tag": "v1.1.166",
-  "app_slug": "beryl-kestrel",
-  "app_title": "Beryl-Kestrel",
-  "log_basename": "Beryl-Kestrel-runtime",
-  "notifier_app_user_model_id": "Beryl-Kestrel.Shell",
-  "mutex_marker_prefix": "beryl-kestrel-script-"
+  "generated_at": "2026-12-30T16:15:02+00:00",
+  "run_id": "52786259506",
+  "commit": "15d98f39631a17a955223427d6066e5708627ccf",
+  "build_tag": "v1.1.168",
+  "app_slug": "maple-jasper",
+  "app_title": "Maple-Jasper",
+  "log_basename": "Maple-Jasper-runtime",
+  "notifier_app_user_model_id": "Maple-Jasper.Shell",
+  "mutex_marker_prefix": "maple-jasper-script-"
 }

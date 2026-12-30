@@ -3,6 +3,8 @@ from src.char.BaseChar import BaseChar, SwitchPriority
 
 
 class Mornye(BaseChar):
+    avoid_post_combat_stand = True
+
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.last_heavy = 0
