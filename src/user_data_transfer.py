@@ -28,8 +28,30 @@ from contextlib import contextmanager
 from pathlib import Path
 
 CONFIG_DIRS = ('configs',)
-LOGIN_DIRS = ('cache/playwright',)
+LOGIN_DIRS = ('cache/playwright', 'data/cloud_profiles', 'cloud_profiles')
 MANIFEST_NAME = 'userdata-manifest.json'
+
+
+def _safe_replace(src: Path, dst: Path) -> None:
+    """Atomically replace ``dst`` with ``src``; fall back across drives (WinError 17 / EXDEV)."""
+    try:
+        os.replace(src, dst)
+    except OSError as exc:
+        winerr = getattr(exc, 'winerror', None)
+        if exc.errno == 18 or winerr == 17:
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            fd, tmp_name = tempfile.mkstemp(dir=dst.parent, suffix='.xdev-tmp')
+            os.close(fd)
+            tmp_path = Path(tmp_name)
+            try:
+                shutil.copy2(src, tmp_path)
+                os.replace(tmp_path, dst)
+                src.unlink(missing_ok=True)
+            except BaseException:
+                tmp_path.unlink(missing_ok=True)
+                raise
+        else:
+            raise
 
 
 @contextmanager
@@ -39,7 +61,7 @@ def _staged_write(target: Path, suffix: str):
     try:
         with dst:
             yield dst
-        os.replace(dst.name, target)
+        _safe_replace(Path(dst.name), target)
     except BaseException:
         Path(dst.name).unlink(missing_ok=True)
         raise

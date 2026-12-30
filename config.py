@@ -519,6 +519,7 @@ char_config_option = ConfigOption('Character Config', {
     'Chisa DPS': False,
     'Suoming DPS': False,
 }, description='Character Config', show_at_tab=True, icon=Icon.PEOPLE)
+char_config_option.nav_section = 'combat'
 
 monthly_card_config_option = ConfigOption('Monthly Card Config', {
     'Check Monthly Card': True,
@@ -535,6 +536,7 @@ cloud_config_option = ConfigOption('Cloud Game', {
     'Hide System Cursor': True,
     'Middle Click Without Moving': True,
     'Mouse Lock Mode': 'Fake Lock (legacy)',
+    'Enable Combat Axis': False,
 }, config_type={
     'Screen Resolution': {
         'type': 'drop_down',
@@ -551,6 +553,7 @@ cloud_config_option = ConfigOption('Cloud Game', {
     'Hide System Cursor': 'Hide the pointer over the cloud game until you switch devices or disable this option.',
     'Middle Click Without Moving': 'Keep the pointer in place when centering the camera in cloud games.',
     'Mouse Lock Mode': 'How the cloud game page is allowed to lock the mouse. Fake Lock (legacy) is the default and keeps the previous behaviour. Real Pointer Lock: let the page lock it, so the platform hides its in-game pointer and camera input is exact; the window must stay in the foreground. Absolute Coordinates: refuse the lock, the pointer always follows the page coordinates and the in-game pointer stays visible.',
+    'Enable Combat Axis': 'Use fixed timeline combat rotation from configs/combat_axis.json (default off; automatically falls back to character scripts on error).',
 })
 
 config = {
@@ -583,6 +586,13 @@ config = {
     # Team / character-code editor. Upstream unregistered this page (commits
     # 8979325e / aa543c43) but still ships its implementation, tests and i18n,
     # so re-enable it here for this build.
+    'nav_sections': [
+        ('run', 'Run'),
+        ('automation', 'Automation'),
+        ('combat', 'Combat'),
+        ('game', 'Game'),
+        ('develop', 'Develop'),
+    ],
     'custom_tabs': [
         ["src.gui.CharacterCodeTab", "CharacterCodeTab"],
         ["src.gui.RoutineTab", "RoutineTab"],
@@ -590,6 +600,7 @@ config = {
         ["src.gui.TaskMonitorTab", "TaskMonitorTab"],
         ["src.gui.DailyReportTab", "DailyReportTab"],
         ["src.gui.EndgameTab", "EndgameTab"],
+        ["src.gui.UserDataTab", "UserDataTab"],
         # 跑轴记录/复盘暂时移除：recorder.py 的嵌套 wrapper 无法 Cython 编译，
         # 保留源码会泄露实现。代码仍在仓库，需要时恢复这行和 src/recorder/。
     ],
@@ -750,6 +761,7 @@ config = {
         ["src.task.FastTravelTask", "FastTravelTask"],
         ["src.task.MouseResetTask", "MouseResetTask"],
         ["src.combat.FKeyStart", "FStartCombatTask"],
+        ["src.cube_duel.CubeDuelBattleTask", "CubeDuelBattleTask"],
         # AxisRecorderTask 暂时移除（同上方 tab 说明）。
     ], 'scene': ["src.scene.WWScene", "WWScene"],
     # No `update_pyappify`: the standalone exe is the launcher, and the

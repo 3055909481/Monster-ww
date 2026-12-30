@@ -97,6 +97,7 @@ class FarmEchoTask(WWOneTimeTask, BaseCombatTask):
             **dict.fromkeys(boss_picker.IDS.values(), 0),  # 0 keeps selection by number.
             'Which Special Nightmare to Teleport': 1,
             'Cloud Error Restarts': '0',
+            'Skip Echo Absorb': False,
         })
         self.config_description.update({
             'Boss': 'Select boss profile (includes Combat Wait Time)',
@@ -114,6 +115,7 @@ class FarmEchoTask(WWOneTimeTask, BaseCombatTask):
                                     'a disconnect or a screen that keeps timing out, before the task stops. '
                                     '0 keeps the old behaviour (no restart). Entering the cloud game again can '
                                     'queue or use play time, so this is off by default.',
+            'Skip Echo Absorb': 'Skip automatic Echo absorption after defeating the boss (useful when farming materials or testing rotations).',
         })
         self.find_echo_method = ['Yolo', 'Run in Circle', 'Walk']
         self.config_type['Teleport to Boss'] = {'type': "drop_down",
@@ -336,6 +338,8 @@ class FarmEchoTask(WWOneTimeTask, BaseCombatTask):
                 self.combat_once(wait_combat_time=5, raise_if_not_found=False)
 
                 dropped = self._pickup_boss_echo(default_method='Yolo')
+                if self.should_esc_rechallenge_after_pickup():
+                    self.esc_rechallenge_after_pickup()
                 if not self.bypass_end_wait:
                     if dropped and not self._has_treasure:
                         self.wait_until(self.in_combat, raise_if_not_found=False, time_out=5)
@@ -373,6 +377,9 @@ class FarmEchoTask(WWOneTimeTask, BaseCombatTask):
 
     def _pickup_boss_echo(self, default_method='Walk'):
         """战后先尝试寻找并吸收掉落声骸（刷 4C 与领奖模式共用）。"""
+        if not getattr(self, '_claim_rewards', False) and self.config.get('Skip Echo Absorb', False):
+            logger.info('Skip Echo Absorb enabled; skipping post-combat echo pickup')
+            return False
         dropped = False
         if self.pick_echo():
             logger.info('farm echo on the face')
@@ -448,6 +455,79 @@ class FarmEchoTask(WWOneTimeTask, BaseCombatTask):
         logger.info('Fenrico: no Echo collected within the search window')
         return False
 
+    def should_esc_rechallenge_after_pickup(self):
+        """4C realm runs use ESC -> Rechallenge after pickup; Special Nightmare and claim runs do not."""
+        if getattr(self, '_claim_rewards', False):
+            return False
+        if not getattr(self, '_in_realm', False):
+            return False
+        if getattr(self, 'treat_as_not_in_realm', False):
+            return False
+        if getattr(self, '_executor', None) is None and 'wait_until' not in getattr(self, '__dict__', {}):
+            return False
+        if self._teleport_mode() == 'Special Nightmare':
+            return False
+        return True
+
+    def _find_rechallenge_text(self):
+        from src.task.BaseWWTask import BaseWWTask
+        try:
+            matcher = getattr(self, 'ocr_match_with_invert', None)
+            pattern = BaseWWTask.RECHALLENGE_TEXT
+            if callable(matcher):
+                found = matcher(
+                    box=self.box_of_screen(0.08, 0.12, 0.95, 0.95, name='esc_rechallenge_area'),
+                    match=pattern,
+                    name='esc_rechallenge_text',
+                ) or []
+            else:
+                found = self.ocr(
+                    box=self.box_of_screen(0.08, 0.12, 0.95, 0.95, name='esc_rechallenge_area'),
+                    match=pattern,
+                    name='esc_rechallenge_text',
+                ) or []
+        except TaskDisabledException:
+            raise
+        except Exception as error:
+            self.log_debug(f'rechallenge OCR failed: {error}')
+            found = []
+        return found[0] if found else None
+
+    def esc_rechallenge_after_pickup(self):
+        """Press ESC and click Rechallenge after combat + pickup in a 4C realm."""
+        if not self.should_esc_rechallenge_after_pickup():
+            return False
+        if self.in_combat():
+            self.wait_until(lambda: not self.in_combat(), raise_if_not_found=False, time_out=3)
+        if self.in_combat():
+            self.log_warning('esc rechallenge skipped: still in combat')
+            return False
+        box = self._find_rechallenge_text()
+        if box is None:
+            self.log_info('after pickup: send ESC for rechallenge')
+            self.send_key('esc', after_sleep=0.6)
+            box = self.wait_until(self._find_rechallenge_text, raise_if_not_found=False, time_out=4)
+        if not box:
+            self.sleep(0.4)
+            box = self._find_rechallenge_text()
+        if not box:
+            self.log_warning('after pickup: ESC menu did not show Rechallenge button')
+            return False
+        if callable(getattr(self, 'click_rechallenge_and_wait', None)):
+            if not self.click_rechallenge_and_wait(box):
+                self.log_warning(self.tr('rechallenge click did not take effect, continue farming'))
+                return False
+        else:
+            self.click(box, after_sleep=0.8)
+            if hasattr(self, 'wait_click_skip_dialog_confirm'):
+                self.wait_click_skip_dialog_confirm(time_out=1)
+        try:
+            self.wait_in_team_and_world(time_out=120)
+        except WaitFailedException as exc:
+            raise RealmRestartError(self.tr('Rechallenge did not finish loading. Stopped.')) from exc
+        self._just_entered_boss_realm = True
+        return True
+
     def execute_treasure_hunt(self):
         if not self.in_combat() and self.find_treasure_icon() and self.walk_to_treasure_and_restart():
             self.handle_boss_restart_after_treasure()
@@ -463,7 +543,7 @@ class FarmEchoTask(WWOneTimeTask, BaseCombatTask):
         return self._teleport_mode() != 'No'
 
     def should_reteleport_after_farm_exception(self):
-        return self.teleport_to_boss_enabled() and self._teleport_walk_result == 'combat'
+        return self.teleport_to_boss_enabled() and getattr(self, '_teleport_walk_result', None) == 'combat'
 
     def teleport_to_configured_boss_and_prepare(self):
         self._teleport_walk_result = None

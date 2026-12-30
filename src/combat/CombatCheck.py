@@ -12,7 +12,9 @@ from src import text_white_color
 from src.Labels import Labels
 from src.char.Roccia import Roccia
 from src.combat.FKeyStart import GRACE_LOG_INTERVAL, GRACE_TARGET_INTERVAL
-from src.task.BaseWWTask import BaseWWTask
+from src.task.BaseWWTask import BaseWWTask, invert_for_ocr
+
+_invert_for_ocr = invert_for_ocr
 
 logger = Logger.get_logger(__name__)
 # 云游戏血条消失后仍视为战斗中的秒数, 之后才检查结束条件(声骸识别)
@@ -244,6 +246,10 @@ class CombatCheck(BaseWWTask):
             if not self.on_combat_check():
                 self.log_info(self.tr('on_combat_check failed'))
                 return self.reset_to_false(reason='on_combat_check failed')
+            if (self.is_browser_safe()
+                    and hasattr(self, 'check_combat_end_notice')
+                    and self.check_combat_end_notice()):
+                return self.reset_to_false(reason='combat end notice')
             if self.has_target():
                 self.last_in_realm_not_combat = 0
                 self._unlocked_health_since = 0.0

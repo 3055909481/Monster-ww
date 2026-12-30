@@ -115,3 +115,16 @@ def middle_click_in_place(task, down_time=0.02):
         raise
     task.mouse_up(key='middle')
     return True
+
+
+def set_automation_active(active: bool) -> bool:
+    """Delegate temporary 'real' pointer-lock downgrade to BrowserCaptureMethod."""
+    try:
+        manager = getattr(og, 'device_manager', None)
+        capture = getattr(manager, 'capture_method', None)
+        setter = getattr(capture, 'set_automation_active', None)
+        if callable(setter):
+            return bool(setter(bool(active)))
+    except Exception as exc:
+        logger.debug(f'Cloud pointer-lock automation switch failed: {exc}')
+    return False

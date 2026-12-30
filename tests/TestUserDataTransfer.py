@@ -54,7 +54,9 @@ class UserDataTransferTest(unittest.TestCase):
         archive = self.working.parent / 'export.zip'
         udt.export_config(self.working, archive, include_login=True)
         for rel in dirs:
-            shutil.rmtree(self.working / rel)
+            target = self.working / rel
+            if target.exists():
+                shutil.rmtree(target)
         udt.import_config(self.working, archive, include_login=True)
         self.assertEqual(before, {rel: fingerprint(self.working, rel) for rel in dirs})
 

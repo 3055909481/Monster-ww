@@ -185,6 +185,7 @@ class _WidgetSyncSignals(QObject):
 
 class DailyReportTab(CustomTab):
     icon = 'calendar'
+    nav_section = 'automation'
 
     def __init__(self):
         self._executor = None

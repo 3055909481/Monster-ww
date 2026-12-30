@@ -236,6 +236,15 @@ def wait_cloud_ready(task, time_out: int = 600) -> bool:
     加长超时。``esc=False`` 避免在加载页按返回退回云游戏首页。
     """
     task.logged_in = False
+    try:
+        from src.reward_dungeon_recovery import in_reward_dungeon, resume_reward_dungeon
+        if is_cloud_game(task) and in_reward_dungeon(task):
+            if resume_reward_dungeon(task):
+                return True
+    except _NEVER_RETRY:
+        raise
+    except Exception as error:
+        logger.debug(f'cloud_restart: reward dungeon recovery skipped: {error}')
     task.ensure_main(esc=False, time_out=time_out)
     return True
 

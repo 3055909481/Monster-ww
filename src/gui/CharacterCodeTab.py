@@ -1132,6 +1132,7 @@ class VariantDeleteDialog(TranslatedDialog):
 
 class CharacterCodeTab(CustomTab):
     icon = 'code'
+    nav_section = 'combat'
     current_team_loaded = Signal(object)
     _workshop_refresh_done = Signal(object, object, str)
     _workshop_download_done = Signal(object, object, str)

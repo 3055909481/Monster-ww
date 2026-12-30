@@ -544,6 +544,7 @@ class TaskMonitorTab(CustomTab):
     # Distinct sidebar icon (the default APPLICATION/grid collides with other
     # pages). 'monitor' is a bundled kit icon registered in nav_icons.
     icon = 'monitor'
+    nav_section = 'run'
 
     def __init__(self):
         self._executor = None

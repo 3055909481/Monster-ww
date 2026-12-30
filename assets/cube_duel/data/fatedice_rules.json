@@ -1,0 +1,4874 @@
+{
+  "meta": {
+    "activity_id": 112100001,
+    "dice_equip_max": 6,
+    "red_dice_equip_max": 1,
+    "core_badge_equip_max": 1,
+    "badge_equip_max": 3
+  },
+  "core_badges": [
+    {
+      "id": 80894001,
+      "name": "命运徽记",
+      "rarity": 4,
+      "category_id": 101,
+      "archetype": "fate",
+      "obtainable": true,
+      "icon_file": "T_IconDiceBadge256_1",
+      "levels": [
+        {
+          "level": 1,
+          "proper_vals": [],
+          "effect_desc": "无特性"
+        }
+      ]
+    },
+    {
+      "id": 80894002,
+      "name": "深岩徽记",
+      "rarity": 6,
+      "category_id": 101,
+      "archetype": "deep_rock",
+      "obtainable": true,
+      "icon_file": "T_IconDiceBadge256_2",
+      "levels": [
+        {
+          "level": 1,
+          "proper_vals": [
+            "1",
+            "50",
+            "5",
+            "25"
+          ],
+          "effect_desc": "「单方块」1的「基础分数」增加50点。\n「单方块」5的「基础分数」增加25点。"
+        },
+        {
+          "level": 2,
+          "proper_vals": [
+            "1",
+            "50",
+            "5",
+            "25",
+            "4",
+            "20%"
+          ],
+          "effect_desc": "「单方块」1的「基础分数」增加50点。\n「单方块」5的「基础分数」增加25点。\n对于4颗及以上方块组成的得分组合而言，「基础分数」提高20%。"
+        },
+        {
+          "level": 3,
+          "proper_vals": [
+            "1",
+            "50",
+            "5",
+            "25",
+            "4",
+            "20%",
+            "450"
+          ],
+          "effect_desc": "「单方块」1的「基础分数」增加50点。\n「单方块」5的「基础分数」增加25点。\n对于4颗及以上方块组成的得分组合而言，「基础分数」提高20%。\n每次触发「连击」后，额外获得450点「分数」。"
+        }
+      ]
+    },
+    {
+      "id": 80894003,
+      "name": "灵药徽记",
+      "rarity": 6,
+      "category_id": 101,
+      "archetype": "elixir",
+      "obtainable": true,
+      "icon_file": "T_IconDiceBadge256_3",
+      "levels": [
+        {
+          "level": 1,
+          "proper_vals": [
+            "3",
+            "1",
+            "75"
+          ],
+          "effect_desc": "每回合开始后，随机在「2\\3\\4\\6点」中选择一个作为「灵药点数」。每回合至多通过徽记触发3次「灵药徽记效果」。\n触发「灵药徽记效果」时：\n1.「灵药点数」可以作为「单方块」选取，但作为「单方块」选取时无法获得分数。\n2. 选取投出「灵药点数」的方块时，每选取1颗，使对手受到75点「伤害」。"
+        },
+        {
+          "level": 2,
+          "proper_vals": [
+            "3",
+            "1",
+            "100"
+          ],
+          "effect_desc": "每回合开始后，随机在「2\\3\\4\\6点」中选择一个作为「灵药点数」。每回合至多通过徽记触发3次「灵药徽记效果」。\n触发「灵药徽记效果」时：\n1.「灵药点数」可以作为「单方块」选取，但作为「单方块」选取时无法获得分数。\n2. 选取投出「灵药点数」的方块时，每选取1颗，使对手受到100点「伤害」。"
+        },
+        {
+          "level": 3,
+          "proper_vals": [
+            "4",
+            "1",
+            "100"
+          ],
+          "effect_desc": "每回合开始后，随机在「2\\3\\4\\6点」中选择一个作为「灵药点数」。每回合至多通过徽记触发4次「灵药徽记效果」。\n触发「灵药徽记效果」时：\n1.「灵药点数」可以作为「单方块」选取，但作为「单方块」选取时无法获得分数。\n2. 选取投出「灵药点数」的方块时，每选取1颗，使对手受到100点「伤害」。"
+        }
+      ]
+    },
+    {
+      "id": 80894004,
+      "name": "聚响徽记",
+      "rarity": 6,
+      "category_id": 101,
+      "archetype": "resonance",
+      "obtainable": true,
+      "icon_file": "T_IconDiceBadge256_5",
+      "levels": [
+        {
+          "level": 1,
+          "proper_vals": [],
+          "effect_desc": "「对子」可以作为得分组合选取，但「同点」和「三对」的得分组合失效。"
+        },
+        {
+          "level": 2,
+          "proper_vals": [
+            "2",
+            "10%"
+          ],
+          "effect_desc": "「对子」可以作为得分组合选取，但「同点」和「三对」的得分组合失效。\n一次选取2组及以上「对子」时，对应的「基础分数」提高10%。"
+        },
+        {
+          "level": 3,
+          "proper_vals": [
+            "2",
+            "10%",
+            "50"
+          ],
+          "effect_desc": "「对子」可以作为得分组合选取，但「同点」和「三对」的得分组合失效。\n一次选取2组及以上「对子」时，对应的「基础分数」提高10%。\n单次选取时所有得分组合均为「对子」时，额外获得50点「分数」。"
+        }
+      ]
+    },
+    {
+      "id": 80894005,
+      "name": "共舞徽记",
+      "rarity": 6,
+      "category_id": 101,
+      "archetype": "dance",
+      "obtainable": true,
+      "icon_file": "T_IconDiceBadge256_4",
+      "levels": [
+        {
+          "level": 1,
+          "proper_vals": [
+            "3"
+          ],
+          "effect_desc": "「三对」和「同点」的得分组合失效。\n「顺子」的得分组合最低要求为3颗。"
+        },
+        {
+          "level": 2,
+          "proper_vals": [
+            "3",
+            "20%"
+          ],
+          "effect_desc": "「三对」和「同点」的得分组合失效。\n「顺子」的得分组合最低要求为3颗。\n「顺子」得分组合的「基础分数」提高20%。"
+        },
+        {
+          "level": 3,
+          "proper_vals": [
+            "3",
+            "20%",
+            "5",
+            "20%",
+            "1"
+          ],
+          "effect_desc": "「三对」和「同点」的得分组合失效。\n「顺子」的得分组合最低要求为3颗。\n「顺子」得分组合的「基础分数」提高20%。\n同时选取的方块数量不低于5颗时，使对手受到本次选取得分组合对应「分数*20%」的「伤害」，该效果每回合最多生效1次。"
+        }
+      ]
+    },
+    {
+      "id": 80894006,
+      "name": "热焰徽记",
+      "rarity": 6,
+      "category_id": 101,
+      "archetype": "flame",
+      "obtainable": true,
+      "icon_file": "T_IconDiceBadge256_6",
+      "levels": [
+        {
+          "level": 1,
+          "proper_vals": [
+            "1",
+            "1",
+            "2",
+            "1",
+            "8",
+            "15"
+          ],
+          "effect_desc": "我方每1次投掷可获得1点「灼热能量」，对手每2次投掷可获得1点「灼热能量」，若「空掷」则失去一半「灼热能量」。\n「灼热能量」累计上限为8点，达到上限后将进入「炽炎状态」，触发「结算」或「空掷」则退出「炽炎状态」并清空「灼热能量」。\n在「炽炎状态」下每次投掷，可额外获得「投掷点数总和*15」点的「分数」。"
+        },
+        {
+          "level": 2,
+          "proper_vals": [
+            "1",
+            "1",
+            "2",
+            "1",
+            "8",
+            "20"
+          ],
+          "effect_desc": "我方每1次投掷可获得1点「灼热能量」，对手每2次投掷可获得1点「灼热能量」，若「空掷」则失去一半「灼热能量」。\n「灼热能量」累计上限为8点，达到上限后将进入「炽炎状态」，触发「结算」或「空掷」则退出「炽炎状态」并清空「灼热能量」。\n在「炽炎状态」下每次投掷，可额外获得「投掷点数总和*20」点的「分数」。"
+        },
+        {
+          "level": 3,
+          "proper_vals": [
+            "1",
+            "1",
+            "2",
+            "1",
+            "7",
+            "20",
+            "20%"
+          ],
+          "effect_desc": "我方每1次投掷可获得1点「灼热能量」，对手每2次投掷可获得1点「灼热能量」，若「空掷」则失去一半「灼热能量」。\n「灼热能量」累计上限为7点，达到上限后将进入「炽炎状态」，触发「结算」或「空掷」则退出「炽炎状态」并清空「灼热能量」。\n在「炽炎状态」下每次投掷，可额外获得「投掷点数总和*20」点的「分数」。\n「炽炎状态」下获得的「分数」提高20%。"
+        }
+      ]
+    },
+    {
+      "id": 80894007,
+      "name": "不夜徽记",
+      "rarity": 6,
+      "category_id": 101,
+      "archetype": "sleepless",
+      "obtainable": true,
+      "icon_file": "T_IconDiceBadge256_7",
+      "levels": [
+        {
+          "level": 1,
+          "proper_vals": [
+            "150",
+            "300",
+            "650",
+            "100",
+            "100"
+          ],
+          "effect_desc": "在挑战开始时，获得4个需要按顺序完成的「徽记任务」，每完成1个任务即可激活1个「收益标记」，并获得对应的标记效果。\n激活标记1时：在下一回合中，额外获得150点「分数」。\n激活标记2时：使对手受到300点「伤害」。\n激活标记3时：立即恢复我方650点「生命值」。每回合首次投掷时，当投掷出「2点」时可作为「单方块」选取，获得100点「分数」，若作为其他得分组合选取，得分组合中每包含1个「2点」，获得100点「分数」。\n激活标记4时：标记3效果「每回合首次投掷生效」改为「每次投掷均生效」。"
+        },
+        {
+          "level": 2,
+          "proper_vals": [
+            "180",
+            "360",
+            "780",
+            "120",
+            "120"
+          ],
+          "effect_desc": "在挑战开始时，获得4个需要按顺序完成的「徽记任务」，每完成1个任务即可激活1个「收益标记」，并获得对应的标记效果。\n激活标记1时：在下一回合中，额外获得180点「分数」。\n激活标记2时：使对手受到360点「伤害」。\n激活标记3时：立即恢复我方780点「生命值」。每回合首次投掷时，当投掷出「2点」时可作为「单方块」选取，获得120点「分数」，若作为其他得分组合选取，得分组合中每包含1个「2点」，获得120点「分数」。\n激活标记4时：标记3效果「每回合首次投掷生效」改为「每次投掷均生效」。"
+        },
+        {
+          "level": 3,
+          "proper_vals": [
+            "50",
+            "180",
+            "360",
+            "780",
+            "120",
+            "120"
+          ],
+          "effect_desc": "在挑战开始时，获得4个需要按顺序完成的「徽记任务」，每完成1个任务即可激活1个「收益标记」，并获得对应的标记效果。分数结算时，每激活1个「收益标记」，对对手造成的「伤害」增加50点。\n激活标记1时：在下一回合中，额外获得180点「分数」。\n激活标记2时：使对手受到360点「伤害」。\n激活标记3时：立即恢复我方780点「生命值」。每回合首次投掷时，当投掷出「2点」时可作为「单方块」选取，获得120点「分数」，若作为其他得分组合选取，得分组合中每包含1个「2点」，获得120点「分数」。\n激活标记4时：标记3效果「每回合首次投掷生效」改为「每次投掷均生效」。"
+        }
+      ]
+    },
+    {
+      "id": 80894008,
+      "name": "始源徽记",
+      "rarity": 6,
+      "category_id": 0,
+      "archetype": "enemy_only",
+      "obtainable": false,
+      "icon_file": "T_IconDiceBadgeBig1",
+      "levels": [
+        {
+          "level": 3,
+          "proper_vals": [
+            "1"
+          ],
+          "effect_desc": "随持有者生命值变化，获得可同时生效的能力：\n能力1：挑战开始时，可额外获得「暗金方块」及「星痕方块」。\n能力2，每触发1次「连击」，可重置方块的效果；「暗金方块」及「星痕方块」的效果可以始终触发。\n能力3，每回合首次触发「空掷」时，可以重新进行一次投掷。"
+        }
+      ]
+    },
+    {
+      "id": 80894009,
+      "name": "不夜徽记",
+      "rarity": 6,
+      "category_id": 0,
+      "archetype": "enemy_only",
+      "obtainable": false,
+      "icon_file": "",
+      "levels": [
+        {
+          "level": 3,
+          "proper_vals": [
+            "50",
+            "180",
+            "360",
+            "780",
+            "120",
+            "120"
+          ],
+          "effect_desc": "在挑战开始时，获得4个需要按顺序完成的「徽记任务」，每完成1个任务即可激活1个「收益标记」，并获得对应的标记效果。分数结算时，每激活1个「收益标记」，对对手造成的「伤害」增加50点。\n激活标记1时：在下一回合中，额外获得180点「分数」。\n激活标记2时：使对手受到360点「伤害」。\n激活标记3时：立即恢复我方780点「生命值」。每回合首次投掷时，当投掷出「2点」时可作为「单方块」选取，获得120点「分数」，若作为其他得分组合选取，得分组合中每包含1个「2点」，获得120点「分数」。\n激活标记4时：标记3效果「每回合首次投掷生效」改为「每次投掷均生效」。"
+        }
+      ]
+    },
+    {
+      "id": 80894010,
+      "name": "热焰徽记",
+      "rarity": 6,
+      "category_id": 0,
+      "archetype": "enemy_only",
+      "obtainable": false,
+      "icon_file": "",
+      "levels": [
+        {
+          "level": 3,
+          "proper_vals": [
+            "1",
+            "1",
+            "2",
+            "1",
+            "7",
+            "20",
+            "20%"
+          ],
+          "effect_desc": "我方每1次投掷可获得1点「灼热能量」，对手每2次投掷可获得1点「灼热能量」，若「空掷」则失去一半「灼热能量」。\n「灼热能量」累计上限为7点，达到上限后将进入「炽炎状态」，触发「结算」或「空掷」则退出「炽炎状态」并清空「灼热能量」。\n在「炽炎状态」下每次投掷，可额外获得「投掷点数总和*20」点的「分数」。\n「炽炎状态」下获得的「分数」提高20%。"
+        }
+      ]
+    },
+    {
+      "id": 80894011,
+      "name": "共舞徽记",
+      "rarity": 6,
+      "category_id": 0,
+      "archetype": "enemy_only",
+      "obtainable": false,
+      "icon_file": "",
+      "levels": [
+        {
+          "level": 3,
+          "proper_vals": [
+            "3",
+            "20%",
+            "5",
+            "20%",
+            "1"
+          ],
+          "effect_desc": "「三对」和「同点」的得分组合失效。\n「顺子」的得分组合最低要求为3颗。\n「顺子」得分组合的「基础分数」提高20%。\n同时选取的方块数量不低于5颗时，使对手受到本次选取得分组合对应「分数*20%」的「伤害」，该效果每回合最多生效1次。"
+        }
+      ]
+    },
+    {
+      "id": 80894012,
+      "name": "聚响徽记",
+      "rarity": 6,
+      "category_id": 0,
+      "archetype": "enemy_only",
+      "obtainable": false,
+      "icon_file": "",
+      "levels": [
+        {
+          "level": 3,
+          "proper_vals": [
+            "2",
+            "10%",
+            "50"
+          ],
+          "effect_desc": "「对子」可以作为得分组合选取，但「同点」和「三对」的得分组合失效。\n一次选取2组及以上「对子」时，对应「基础分数」提高10%点。\n单次选取时所有得分组合均为「对子」时，额外获得50点「分数」。"
+        }
+      ]
+    },
+    {
+      "id": 80894013,
+      "name": "灵药徽记",
+      "rarity": 6,
+      "category_id": 0,
+      "archetype": "enemy_only",
+      "obtainable": false,
+      "icon_file": "",
+      "levels": [
+        {
+          "level": 3,
+          "proper_vals": [
+            "4",
+            "1",
+            "100"
+          ],
+          "effect_desc": "每回合开始后，随机在「2\\3\\4\\6点」中选择一个作为「灵药点数」。每回合至多通过徽记触发4次「灵药徽记效果」。\n触发「灵药徽记效果」时：\n1.「灵药点数」可以作为「单方块」选取，但作为「单方块」选取时无法获得分数。\n2. 选取投出「灵药点数」的方块时，每选取1颗，使对手受到100点「伤害」。"
+        }
+      ]
+    },
+    {
+      "id": 80894014,
+      "name": "深岩徽记",
+      "rarity": 6,
+      "category_id": 0,
+      "archetype": "enemy_only",
+      "obtainable": false,
+      "icon_file": "",
+      "levels": [
+        {
+          "level": 3,
+          "proper_vals": [
+            "1",
+            "50",
+            "5",
+            "25",
+            "4",
+            "20%",
+            "450"
+          ],
+          "effect_desc": "「单方块」1的「基础分数」增加50点。\n「单方块」5的「基础分数」增加25点。\n4颗及以上方块所形成的得分组合，「基础分数」提高20%点。\n每次触发「连击」后，额外获得450点「分数」。"
+        }
+      ]
+    }
+  ],
+  "dice": [
+    {
+      "id": 80893001,
+      "name": "苍白方块",
+      "rarity": 1,
+      "max_count": 6,
+      "is_red": false,
+      "is_default": true,
+      "category_id": 0,
+      "suit_id": 0,
+      "face_points": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6
+      ],
+      "face_probs": [
+        1000,
+        1000,
+        1000,
+        1000,
+        1000,
+        1000
+      ],
+      "special_face": [
+        0
+      ],
+      "proper_vals": [],
+      "icon_file": "T_IconDiceItem1_11",
+      "desc": "白色的普通方块，点数十分均衡。"
+    },
+    {
+      "id": 80893002,
+      "name": "桂冠方块",
+      "rarity": 6,
+      "max_count": 1,
+      "is_red": true,
+      "is_default": false,
+      "category_id": 303,
+      "suit_id": 0,
+      "face_points": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6
+      ],
+      "face_probs": [
+        1000,
+        1000,
+        1000,
+        1000,
+        1000,
+        1000
+      ],
+      "special_face": [
+        0
+      ],
+      "proper_vals": [
+        "100"
+      ],
+      "icon_file": "T_IconDiceItem3_4",
+      "desc": "投掷出「2\\3\\4\\6点」时选取此方块，可额外获得100点「分数」。\n存在「灵药点数」时，投掷必定为「灵药点数」，每个回合内触发「连击」后失效。"
+    },
+    {
+      "id": 80893003,
+      "name": "翡翠方块·一",
+      "rarity": 4,
+      "max_count": 1,
+      "is_red": false,
+      "is_default": false,
+      "category_id": 303,
+      "suit_id": 0,
+      "face_points": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6
+      ],
+      "face_probs": [
+        1000,
+        1000,
+        1000,
+        1000,
+        1000,
+        1000
+      ],
+      "special_face": [
+        0
+      ],
+      "proper_vals": [
+        "50"
+      ],
+      "icon_file": "T_IconDiceItem2_3",
+      "desc": "当投掷出「1\\5点」时，选取此方块，可额外获得50点「分数」，并将该方块点数视为「灵药点数」，触发「灵药徽记」的效果。通过该方块效果触发的「灵药徽记」效果不会计入徽记的上限。"
+    },
+    {
+      "id": 80893005,
+      "name": "青金方块·一",
+      "rarity": 4,
+      "max_count": 1,
+      "is_red": false,
+      "is_default": false,
+      "category_id": 303,
+      "suit_id": 0,
+      "face_points": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6
+      ],
+      "face_probs": [
+        1000,
+        1000,
+        1000,
+        1000,
+        1000,
+        1000
+      ],
+      "special_face": [
+        0
+      ],
+      "proper_vals": [
+        "10",
+        "20"
+      ],
+      "icon_file": "T_IconDiceItem2_10",
+      "desc": "选取此方块时，可额外获得「投掷点数*10」点的「分数」，若作为「灵药点数」被选取，改为额外获得「投掷点数*20」点「分数」。"
+    },
+    {
+      "id": 80893006,
+      "name": "翡翠方块·二",
+      "rarity": 3,
+      "max_count": 2,
+      "is_red": false,
+      "is_default": false,
+      "category_id": 303,
+      "suit_id": 0,
+      "face_points": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6
+      ],
+      "face_probs": [
+        1000,
+        1000,
+        1000,
+        1000,
+        1000,
+        1000
+      ],
+      "special_face": [
+        0
+      ],
+      "proper_vals": [
+        "50"
+      ],
+      "icon_file": "T_IconDiceItem2_3",
+      "desc": "当选取点数为「5点」的此方块时，额外获得50点「分数」，并将该方块点数视为「灵药点数」，触发「灵药徽记效果」。通过该方块效果触发的「灵药徽记效果」不会计入徽记的上限。"
+    },
+    {
+      "id": 80893007,
+      "name": "靛青方块",
+      "rarity": 3,
+      "max_count": 2,
+      "is_red": false,
+      "is_default": false,
+      "category_id": 303,
+      "suit_id": 0,
+      "face_points": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6
+      ],
+      "face_probs": [
+        1000,
+        1000,
+        1000,
+        1000,
+        1000,
+        1000
+      ],
+      "special_face": [
+        0
+      ],
+      "proper_vals": [
+        "10%"
+      ],
+      "icon_file": "T_IconDiceItem1_7",
+      "desc": "选取此方块时，若本次选取方块总数为奇数，则对本次选取的所有得分组合而言，「基础分数」提高10%。"
+    },
+    {
+      "id": 80893008,
+      "name": "青金方块·二",
+      "rarity": 3,
+      "max_count": 2,
+      "is_red": false,
+      "is_default": false,
+      "category_id": 303,
+      "suit_id": 0,
+      "face_points": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6
+      ],
+      "face_probs": [
+        1000,
+        1000,
+        1000,
+        1000,
+        1000,
+        1000
+      ],
+      "special_face": [
+        0
+      ],
+      "proper_vals": [
+        "6",
+        "12"
+      ],
+      "icon_file": "T_IconDiceItem2_10",
+      "desc": "选取此方块时，可额外获得「投掷点数*6」点的「分数」，若选取点数等同于「灵药点数」的该方块，则改为额外获得「投掷点数*12」点的「分数」"
+    },
+    {
+      "id": 80893009,
+      "name": "暗金方块",
+      "rarity": 6,
+      "max_count": 1,
+      "is_red": true,
+      "is_default": false,
+      "category_id": 302,
+      "suit_id": 0,
+      "face_points": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6
+      ],
+      "face_probs": [
+        1000,
+        1000,
+        1000,
+        1000,
+        1000,
+        1000
+      ],
+      "special_face": [
+        0
+      ],
+      "proper_vals": [],
+      "icon_file": "T_IconDiceItem3_2",
+      "desc": "该方块被投掷后，将复制当前随机方块的点数。单个回合内触发「连击」后失效。"
+    },
+    {
+      "id": 80893012,
+      "name": "乌木方块",
+      "rarity": 3,
+      "max_count": 2,
+      "is_red": false,
+      "is_default": false,
+      "category_id": 302,
+      "suit_id": 0,
+      "face_points": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6
+      ],
+      "face_probs": [
+        1000,
+        1000,
+        1000,
+        1000,
+        1000,
+        1000
+      ],
+      "special_face": [
+        0
+      ],
+      "proper_vals": [
+        "10%"
+      ],
+      "icon_file": "T_IconDiceItem1_14",
+      "desc": "选取此方块时，若本次选取方块个数为偶数，则对本次选取的所有得分组合而言，「基础分数」各提高10%。"
+    },
+    {
+      "id": 80893014,
+      "name": "星痕方块",
+      "rarity": 6,
+      "max_count": 1,
+      "is_red": true,
+      "is_default": false,
+      "category_id": 304,
+      "suit_id": 0,
+      "face_points": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6
+      ],
+      "face_probs": [
+        1000,
+        1000,
+        1000,
+        1000,
+        1000,
+        1000
+      ],
+      "special_face": [
+        1
+      ],
+      "proper_vals": [
+        "1"
+      ],
+      "icon_file": "T_IconDiceItem3_1",
+      "desc": "当投掷出「1点」时，该枚方块可以作为「任意点数」选取，并按照最高得分组合计算「分数」，单个回合仅限触发1次。"
+    },
+    {
+      "id": 80893019,
+      "name": "熔浆方块",
+      "rarity": 6,
+      "max_count": 1,
+      "is_red": true,
+      "is_default": false,
+      "category_id": 305,
+      "suit_id": 0,
+      "face_points": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6
+      ],
+      "face_probs": [
+        1000,
+        1000,
+        1000,
+        1000,
+        1000,
+        1000
+      ],
+      "special_face": [
+        0
+      ],
+      "proper_vals": [
+        "75",
+        "1",
+        "125"
+      ],
+      "icon_file": "T_IconDiceItem3_3",
+      "desc": "选取此方块时，可获得75点「分数」。若在非「炽炎状态」下选取此方块，则额外获得1点「灼热能量」；若在「炽炎状态」下选取此方块，则额外获得125点「分数」。"
+    },
+    {
+      "id": 80893020,
+      "name": "变彩方块·一",
+      "rarity": 4,
+      "max_count": 1,
+      "is_red": false,
+      "is_default": false,
+      "category_id": 305,
+      "suit_id": 0,
+      "face_points": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6
+      ],
+      "face_probs": [
+        1000,
+        1000,
+        1000,
+        1000,
+        1000,
+        1000
+      ],
+      "special_face": [
+        0
+      ],
+      "proper_vals": [
+        "100"
+      ],
+      "icon_file": "T_IconDiceItem2_8",
+      "desc": "选取此方块时，若处于「炽炎状态」，则恢复「方块点数*100」点生命值。"
+    },
+    {
+      "id": 80893021,
+      "name": "玛瑙方块·一",
+      "rarity": 4,
+      "max_count": 1,
+      "is_red": false,
+      "is_default": false,
+      "category_id": 305,
+      "suit_id": 0,
+      "face_points": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6
+      ],
+      "face_probs": [
+        1000,
+        1000,
+        1000,
+        1000,
+        1000,
+        1000
+      ],
+      "special_face": [
+        0
+      ],
+      "proper_vals": [
+        "25"
+      ],
+      "icon_file": "T_IconDiceItem2_4",
+      "desc": "选取此方块时，若处于「炽炎状态」，则立即使对手受到「方块点数*25」点伤害。"
+    },
+    {
+      "id": 80893022,
+      "name": "灰岩方块·一",
+      "rarity": 4,
+      "max_count": 1,
+      "is_red": false,
+      "is_default": false,
+      "category_id": 305,
+      "suit_id": 0,
+      "face_points": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6
+      ],
+      "face_probs": [
+        1000,
+        1000,
+        1000,
+        1000,
+        1000,
+        1000
+      ],
+      "special_face": [
+        0
+      ],
+      "proper_vals": [
+        "2"
+      ],
+      "icon_file": "T_IconDiceItem2_1",
+      "desc": "选取此方块时，额外获得2点「灼热能量」。"
+    },
+    {
+      "id": 80893023,
+      "name": "变彩方块·二",
+      "rarity": 3,
+      "max_count": 2,
+      "is_red": false,
+      "is_default": false,
+      "category_id": 305,
+      "suit_id": 0,
+      "face_points": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6
+      ],
+      "face_probs": [
+        1000,
+        1000,
+        1000,
+        1000,
+        1000,
+        1000
+      ],
+      "special_face": [
+        0
+      ],
+      "proper_vals": [
+        "75"
+      ],
+      "icon_file": "T_IconDiceItem2_8",
+      "desc": "选取此方块时，若处于「炽炎状态」，则恢复「方块点数*75」点生命值。"
+    },
+    {
+      "id": 80893024,
+      "name": "玛瑙方块·二",
+      "rarity": 3,
+      "max_count": 2,
+      "is_red": false,
+      "is_default": false,
+      "category_id": 305,
+      "suit_id": 0,
+      "face_points": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6
+      ],
+      "face_probs": [
+        1000,
+        1000,
+        1000,
+        1000,
+        1000,
+        1000
+      ],
+      "special_face": [
+        0
+      ],
+      "proper_vals": [
+        "20"
+      ],
+      "icon_file": "T_IconDiceItem2_4",
+      "desc": "选取此方块时，若处于「炽炎状态」，则立即使对手受到「方块点数*20」点伤害。"
+    },
+    {
+      "id": 80893025,
+      "name": "灰岩方块·二",
+      "rarity": 3,
+      "max_count": 2,
+      "is_red": false,
+      "is_default": false,
+      "category_id": 305,
+      "suit_id": 0,
+      "face_points": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6
+      ],
+      "face_probs": [
+        1000,
+        1000,
+        1000,
+        1000,
+        1000,
+        1000
+      ],
+      "special_face": [
+        0
+      ],
+      "proper_vals": [
+        "1"
+      ],
+      "icon_file": "T_IconDiceItem2_1",
+      "desc": "选取此方块时，额外获得1点「灼热能量」。"
+    },
+    {
+      "id": 80893026,
+      "name": "纯金方块",
+      "rarity": 6,
+      "max_count": 1,
+      "is_red": true,
+      "is_default": false,
+      "category_id": 306,
+      "suit_id": 0,
+      "face_points": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6
+      ],
+      "face_probs": [
+        1000,
+        1000,
+        1000,
+        1000,
+        1000,
+        1000
+      ],
+      "special_face": [
+        0
+      ],
+      "proper_vals": [
+        "2",
+        "50",
+        "50"
+      ],
+      "icon_file": "T_IconDiceItem3_5",
+      "desc": "当此方块投掷出「2点」时，可以作为「单方块」选取，获得50点「分数」。\n选取此方块时，若拥有「收益标记」，则额外获得「标记数量*50」点的「分数」。"
+    },
+    {
+      "id": 80893027,
+      "name": "钻石方块·一",
+      "rarity": 4,
+      "max_count": 1,
+      "is_red": false,
+      "is_default": false,
+      "category_id": 306,
+      "suit_id": 0,
+      "face_points": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6
+      ],
+      "face_probs": [
+        1000,
+        1000,
+        1000,
+        1000,
+        1000,
+        1000
+      ],
+      "special_face": [
+        0
+      ],
+      "proper_vals": [
+        "2"
+      ],
+      "icon_file": "T_IconDiceItem2_7",
+      "desc": "若至少拥有2个「收益标记」，且仅投掷该枚方块时，必定会投出「1或5点」。"
+    },
+    {
+      "id": 80893028,
+      "name": "钻石方块·二",
+      "rarity": 3,
+      "max_count": 2,
+      "is_red": false,
+      "is_default": false,
+      "category_id": 306,
+      "suit_id": 0,
+      "face_points": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6
+      ],
+      "face_probs": [
+        1000,
+        1000,
+        1000,
+        1000,
+        1000,
+        1000
+      ],
+      "special_face": [
+        0
+      ],
+      "proper_vals": [
+        "2"
+      ],
+      "icon_file": "T_IconDiceItem2_7",
+      "desc": "若至少拥有2个「收益标记」，且仅投掷该枚方块时，必定会投出奇数点。"
+    },
+    {
+      "id": 80893029,
+      "name": "黄玉方块·一",
+      "rarity": 4,
+      "max_count": 1,
+      "is_red": false,
+      "is_default": false,
+      "category_id": 306,
+      "suit_id": 0,
+      "face_points": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6
+      ],
+      "face_probs": [
+        1000,
+        1000,
+        1000,
+        1000,
+        1000,
+        1000
+      ],
+      "special_face": [
+        0
+      ],
+      "proper_vals": [
+        "1",
+        "2",
+        "50"
+      ],
+      "icon_file": "T_IconDiceItem2_5",
+      "desc": "若至少拥有1个「收益标记」，且当此方块投掷出「2点」时，可以作为「单方块」选取，获得50点「分数」"
+    },
+    {
+      "id": 80893030,
+      "name": "黄玉方块·二",
+      "rarity": 3,
+      "max_count": 2,
+      "is_red": false,
+      "is_default": false,
+      "category_id": 306,
+      "suit_id": 0,
+      "face_points": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6
+      ],
+      "face_probs": [
+        1000,
+        1000,
+        1000,
+        1000,
+        1000,
+        1000
+      ],
+      "special_face": [
+        0
+      ],
+      "proper_vals": [
+        "1",
+        "2"
+      ],
+      "icon_file": "T_IconDiceItem2_5",
+      "desc": "若至少拥有1个「收益标记」，且当此方块投掷出「2点」时，可以作为「单方块」选取，但无法获得「分数」。"
+    },
+    {
+      "id": 80893031,
+      "name": "卵石方块·一",
+      "rarity": 4,
+      "max_count": 1,
+      "is_red": false,
+      "is_default": false,
+      "category_id": 306,
+      "suit_id": 0,
+      "face_points": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6
+      ],
+      "face_probs": [
+        1000,
+        1000,
+        1000,
+        1000,
+        1000,
+        1000
+      ],
+      "special_face": [
+        0
+      ],
+      "proper_vals": [
+        "2",
+        "100"
+      ],
+      "icon_file": "T_IconDiceItem2_13",
+      "desc": "若至少拥有2个「收益标记」，则选取此方块时，额外获得100点「分数」。"
+    },
+    {
+      "id": 80893032,
+      "name": "卵石方块·二",
+      "rarity": 3,
+      "max_count": 2,
+      "is_red": false,
+      "is_default": false,
+      "category_id": 306,
+      "suit_id": 0,
+      "face_points": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6
+      ],
+      "face_probs": [
+        1000,
+        1000,
+        1000,
+        1000,
+        1000,
+        1000
+      ],
+      "special_face": [
+        0
+      ],
+      "proper_vals": [
+        "3",
+        "100"
+      ],
+      "icon_file": "T_IconDiceItem2_13",
+      "desc": "若至少拥有3个「收益标记」，则选取此方块时，额外获得100点「分数」。"
+    },
+    {
+      "id": 80893035,
+      "name": "深黄方块",
+      "rarity": 3,
+      "max_count": 2,
+      "is_red": false,
+      "is_default": false,
+      "category_id": 301,
+      "suit_id": 0,
+      "face_points": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6
+      ],
+      "face_probs": [
+        1000,
+        1000,
+        1000,
+        1000,
+        1000,
+        1000
+      ],
+      "special_face": [
+        0
+      ],
+      "proper_vals": [
+        "1"
+      ],
+      "icon_file": "T_IconDiceItem1_3",
+      "desc": "重投此方块时，必定投掷出和上次相同的结果，每回合仅能触发1次。"
+    },
+    {
+      "id": 80893040,
+      "name": "深紫方块",
+      "rarity": 3,
+      "max_count": 2,
+      "is_red": false,
+      "is_default": false,
+      "category_id": 301,
+      "suit_id": 0,
+      "face_points": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6
+      ],
+      "face_probs": [
+        1000,
+        1000,
+        1000,
+        1000,
+        1000,
+        1000
+      ],
+      "special_face": [
+        0
+      ],
+      "proper_vals": [
+        "100"
+      ],
+      "icon_file": "T_IconDiceItem1_9",
+      "desc": "选取此方块时，若同时选取的方块点数无重复，则恢复我方100点「血量」"
+    },
+    {
+      "id": 80893010,
+      "name": "黑曜方块",
+      "rarity": 4,
+      "max_count": 2,
+      "is_red": false,
+      "is_default": false,
+      "category_id": 302,
+      "suit_id": 1,
+      "face_points": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6
+      ],
+      "face_probs": [
+        1000,
+        1000,
+        1000,
+        1000,
+        1000,
+        1000
+      ],
+      "special_face": [
+        0
+      ],
+      "proper_vals": [
+        "50%"
+      ],
+      "icon_file": "T_IconDiceItem2_6",
+      "desc": "装备两个「黑曜方块」时，有50%概率投掷出相同结果。"
+    },
+    {
+      "id": 80893011,
+      "name": "铸铁方块·一",
+      "rarity": 4,
+      "max_count": 1,
+      "is_red": false,
+      "is_default": false,
+      "category_id": 302,
+      "suit_id": 0,
+      "face_points": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6
+      ],
+      "face_probs": [
+        1000,
+        1000,
+        1000,
+        1000,
+        1000,
+        1000
+      ],
+      "special_face": [
+        0
+      ],
+      "proper_vals": [
+        "75"
+      ],
+      "icon_file": "T_IconDiceItem2_2",
+      "desc": "选取此方块时，若方块所在得分组合为「对子」、「三对」或「同点」，则额外获得75点「分数」。"
+    },
+    {
+      "id": 80893013,
+      "name": "铸铁方块·二",
+      "rarity": 3,
+      "max_count": 2,
+      "is_red": false,
+      "is_default": false,
+      "category_id": 302,
+      "suit_id": 0,
+      "face_points": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6
+      ],
+      "face_probs": [
+        1000,
+        1000,
+        1000,
+        1000,
+        1000,
+        1000
+      ],
+      "special_face": [
+        0
+      ],
+      "proper_vals": [
+        "50"
+      ],
+      "icon_file": "T_IconDiceItem2_2",
+      "desc": "选取此方块时，若方块所在得分组合为「对子」、「三对」或「同点」，则额外获得50点「分数」。"
+    },
+    {
+      "id": 80893015,
+      "name": "紫晶方块·一",
+      "rarity": 4,
+      "max_count": 2,
+      "is_red": false,
+      "is_default": false,
+      "category_id": 304,
+      "suit_id": 2,
+      "face_points": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6
+      ],
+      "face_probs": [
+        1000,
+        1000,
+        1000,
+        1000,
+        1000,
+        1000
+      ],
+      "special_face": [
+        0
+      ],
+      "proper_vals": [
+        "50%"
+      ],
+      "icon_file": "T_IconDiceItem2_9",
+      "desc": "装备两个「紫晶方块·一」时，有50%概率投掷出相邻结果。"
+    },
+    {
+      "id": 80893016,
+      "name": "瑰盐方块·一",
+      "rarity": 4,
+      "max_count": 1,
+      "is_red": false,
+      "is_default": false,
+      "category_id": 304,
+      "suit_id": 0,
+      "face_points": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6
+      ],
+      "face_probs": [
+        1000,
+        1000,
+        1000,
+        1000,
+        1000,
+        1000
+      ],
+      "special_face": [
+        0
+      ],
+      "proper_vals": [
+        "75"
+      ],
+      "icon_file": "T_IconDiceItem2_11",
+      "desc": "选取此方块时，若方块所在得分组合为「顺子」或「单方块」，则额外获得75点「分数」。"
+    },
+    {
+      "id": 80893017,
+      "name": "紫晶方块·二",
+      "rarity": 3,
+      "max_count": 2,
+      "is_red": false,
+      "is_default": false,
+      "category_id": 304,
+      "suit_id": 3,
+      "face_points": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6
+      ],
+      "face_probs": [
+        1000,
+        1000,
+        1000,
+        1000,
+        1000,
+        1000
+      ],
+      "special_face": [
+        0
+      ],
+      "proper_vals": [],
+      "icon_file": "T_IconDiceItem2_9",
+      "desc": "装备两个「紫晶方块·二」时，必定投掷出不同点数。"
+    },
+    {
+      "id": 80893018,
+      "name": "瑰盐方块·二",
+      "rarity": 3,
+      "max_count": 2,
+      "is_red": false,
+      "is_default": false,
+      "category_id": 304,
+      "suit_id": 0,
+      "face_points": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6
+      ],
+      "face_probs": [
+        1000,
+        1000,
+        1000,
+        1000,
+        1000,
+        1000
+      ],
+      "special_face": [
+        0
+      ],
+      "proper_vals": [
+        "50"
+      ],
+      "icon_file": "T_IconDiceItem2_11",
+      "desc": "选取此方块时，若方块所在得分组合为「顺子」或「单方块」，则额外获得50点「分数」。"
+    },
+    {
+      "id": 80893033,
+      "name": "翠蓝方块",
+      "rarity": 3,
+      "max_count": 2,
+      "is_red": false,
+      "is_default": false,
+      "category_id": 301,
+      "suit_id": 0,
+      "face_points": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6
+      ],
+      "face_probs": [
+        2330,
+        1000,
+        2330,
+        1000,
+        2330,
+        1000
+      ],
+      "special_face": [
+        0
+      ],
+      "proper_vals": [],
+      "icon_file": "T_IconDiceItem1_6",
+      "desc": "投掷此方块时，出现奇数点的概率大幅提升，同时出现偶数点的概率下降。"
+    },
+    {
+      "id": 80893034,
+      "name": "浅绿方块",
+      "rarity": 3,
+      "max_count": 2,
+      "is_red": false,
+      "is_default": false,
+      "category_id": 301,
+      "suit_id": 0,
+      "face_points": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6
+      ],
+      "face_probs": [
+        1000,
+        2330,
+        1000,
+        2330,
+        1000,
+        2330
+      ],
+      "special_face": [
+        0
+      ],
+      "proper_vals": [],
+      "icon_file": "T_IconDiceItem1_4",
+      "desc": "投掷此方块时，出现偶数点的概率大幅提升，同时出现奇数点的概率下降。"
+    },
+    {
+      "id": 80893036,
+      "name": "橙红方块",
+      "rarity": 3,
+      "max_count": 2,
+      "is_red": false,
+      "is_default": false,
+      "category_id": 301,
+      "suit_id": 0,
+      "face_points": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6
+      ],
+      "face_probs": [
+        1000,
+        1000,
+        1000,
+        1000,
+        1000,
+        1000
+      ],
+      "special_face": [
+        0
+      ],
+      "proper_vals": [],
+      "icon_file": "T_IconDiceItem1_10",
+      "desc": "重投此方块时，必定投掷出和上次不同的结果。"
+    },
+    {
+      "id": 80893037,
+      "name": "烟色方块",
+      "rarity": 3,
+      "max_count": 2,
+      "is_red": false,
+      "is_default": false,
+      "category_id": 301,
+      "suit_id": 4,
+      "face_points": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6
+      ],
+      "face_probs": [
+        1000,
+        1000,
+        1000,
+        1000,
+        1000,
+        1000
+      ],
+      "special_face": [
+        0
+      ],
+      "proper_vals": [
+        "7"
+      ],
+      "icon_file": "T_IconDiceItem1_8",
+      "desc": "装备两个「烟色方块」时，投掷的点数总和必定为7。"
+    },
+    {
+      "id": 80893038,
+      "name": "暗绿方块",
+      "rarity": 3,
+      "max_count": 2,
+      "is_red": false,
+      "is_default": false,
+      "category_id": 301,
+      "suit_id": 0,
+      "face_points": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6
+      ],
+      "face_probs": [
+        2250,
+        1375,
+        1375,
+        1375,
+        2250,
+        1375
+      ],
+      "special_face": [
+        0
+      ],
+      "proper_vals": [],
+      "icon_file": "T_IconDiceItem1_5",
+      "desc": "投掷此方块时，出现「1\\5点」的概率大幅提升。"
+    },
+    {
+      "id": 80893039,
+      "name": "铅灰方块",
+      "rarity": 3,
+      "max_count": 2,
+      "is_red": false,
+      "is_default": false,
+      "category_id": 301,
+      "suit_id": 0,
+      "face_points": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6
+      ],
+      "face_probs": [
+        1000,
+        1000,
+        1000,
+        1000,
+        1000,
+        1000
+      ],
+      "special_face": [
+        0
+      ],
+      "proper_vals": [
+        "100"
+      ],
+      "icon_file": "T_IconDiceItem1_13",
+      "desc": "选取此方块时，若选取后的得分组合仅为「对子」、「三对」或「同点」，则恢复我方100点生命值。"
+    },
+    {
+      "id": 80893004,
+      "name": "深空方块",
+      "rarity": 4,
+      "max_count": 1,
+      "is_red": false,
+      "is_default": false,
+      "category_id": 303,
+      "suit_id": 0,
+      "face_points": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6
+      ],
+      "face_probs": [
+        1000,
+        1000,
+        1000,
+        1000,
+        1000,
+        1000
+      ],
+      "special_face": [
+        0
+      ],
+      "proper_vals": [
+        "100"
+      ],
+      "icon_file": "T_IconDiceItem2_12",
+      "desc": "选取此方块时，若该方块所属的得分组合中不存在「1\\5点」，则额外获得100点「分数」。"
+    }
+  ],
+  "badges": [
+    {
+      "id": 80895001,
+      "name": "机兵模型",
+      "rarity": 3,
+      "category_id": 201,
+      "proper_vals": [
+        "25"
+      ],
+      "icon_file": "T_IconDiceBadge1",
+      "desc": "点数为1的「单方块」，「基础分数」增加25点。",
+      "effect_spec": {
+        "badge_id": 80895001,
+        "name": "机兵模型",
+        "single_1_bonus": 25,
+        "single_5_bonus": 0,
+        "per_die_bonus": 0,
+        "straight_mult": 0.0,
+        "pair_mult": 0.0,
+        "triple_bonus": 0,
+        "all_score_mult": 0.0,
+        "settle_low_threshold": 0,
+        "settle_low_bonus": 0,
+        "settle_high_threshold": 0,
+        "settle_high_mult": 0.0,
+        "hot_dice_bonus": 0,
+        "bust_keep_ratio": 0.0
+      }
+    },
+    {
+      "id": 80895002,
+      "name": "仿制长剑",
+      "rarity": 3,
+      "category_id": 201,
+      "proper_vals": [
+        "25"
+      ],
+      "icon_file": "T_IconDiceBadge2",
+      "desc": "点数为5的「单方块」，「基础分数」增加25点。",
+      "effect_spec": {
+        "badge_id": 80895002,
+        "name": "仿制长剑",
+        "single_1_bonus": 0,
+        "single_5_bonus": 25,
+        "per_die_bonus": 0,
+        "straight_mult": 0.0,
+        "pair_mult": 0.0,
+        "triple_bonus": 0,
+        "all_score_mult": 0.0,
+        "settle_low_threshold": 0,
+        "settle_low_bonus": 0,
+        "settle_high_threshold": 0,
+        "settle_high_mult": 0.0,
+        "hot_dice_bonus": 0,
+        "bust_keep_ratio": 0.0
+      }
+    },
+    {
+      "id": 80895003,
+      "name": "单车模型",
+      "rarity": 3,
+      "category_id": 201,
+      "proper_vals": [
+        "10%"
+      ],
+      "icon_file": "T_IconDiceBadge3",
+      "desc": "「顺子」对应的「基础得分」增加10%点。",
+      "effect_spec": {
+        "badge_id": 80895003,
+        "name": "单车模型",
+        "single_1_bonus": 0,
+        "single_5_bonus": 0,
+        "per_die_bonus": 0,
+        "straight_mult": 0.1,
+        "pair_mult": 0.0,
+        "triple_bonus": 0,
+        "all_score_mult": 0.0,
+        "settle_low_threshold": 0,
+        "settle_low_bonus": 0,
+        "settle_high_threshold": 0,
+        "settle_high_mult": 0.0,
+        "hot_dice_bonus": 0,
+        "bust_keep_ratio": 0.0
+      }
+    },
+    {
+      "id": 80895004,
+      "name": "旧闹钟",
+      "rarity": 3,
+      "category_id": 201,
+      "proper_vals": [
+        "10%"
+      ],
+      "icon_file": "T_IconDiceBadge4",
+      "desc": "「对子」、「三对」或「同点」对应的「基础得分」增加10%点。",
+      "effect_spec": {
+        "badge_id": 80895004,
+        "name": "旧闹钟",
+        "single_1_bonus": 0,
+        "single_5_bonus": 0,
+        "per_die_bonus": 0,
+        "straight_mult": 0.0,
+        "pair_mult": 0.1,
+        "triple_bonus": 0,
+        "all_score_mult": 0.0,
+        "settle_low_threshold": 0,
+        "settle_low_bonus": 0,
+        "settle_high_threshold": 0,
+        "settle_high_mult": 0.0,
+        "hot_dice_bonus": 0,
+        "bust_keep_ratio": 0.0
+      }
+    },
+    {
+      "id": 80895007,
+      "name": "萃能晶体",
+      "rarity": 3,
+      "category_id": 201,
+      "proper_vals": [
+        "100"
+      ],
+      "icon_file": "T_IconDiceBadge7",
+      "desc": "若本回合内选取过的方块点数同时包含奇数和偶数，则在「结算」时，额外获得100点「分数」。",
+      "effect_spec": {
+        "badge_id": 80895007,
+        "name": "萃能晶体",
+        "single_1_bonus": 0,
+        "single_5_bonus": 0,
+        "per_die_bonus": 0,
+        "straight_mult": 0.0,
+        "pair_mult": 0.0,
+        "triple_bonus": 0,
+        "all_score_mult": 0.0,
+        "settle_low_threshold": 0,
+        "settle_low_bonus": 0,
+        "settle_high_threshold": 0,
+        "settle_high_mult": 0.0,
+        "hot_dice_bonus": 0,
+        "bust_keep_ratio": 0.0
+      }
+    },
+    {
+      "id": 80895008,
+      "name": "棱镜碎片",
+      "rarity": 3,
+      "category_id": 201,
+      "proper_vals": [
+        "120"
+      ],
+      "icon_file": "T_IconDiceBadge8",
+      "desc": "若本回合内选取过的方块点数全部为奇数，则在「结算」时，额外获得120点「分数」。",
+      "effect_spec": {
+        "badge_id": 80895008,
+        "name": "棱镜碎片",
+        "single_1_bonus": 0,
+        "single_5_bonus": 0,
+        "per_die_bonus": 0,
+        "straight_mult": 0.0,
+        "pair_mult": 0.0,
+        "triple_bonus": 0,
+        "all_score_mult": 0.0,
+        "settle_low_threshold": 0,
+        "settle_low_bonus": 0,
+        "settle_high_threshold": 0,
+        "settle_high_mult": 0.0,
+        "hot_dice_bonus": 0,
+        "bust_keep_ratio": 0.0
+      }
+    },
+    {
+      "id": 80895009,
+      "name": "晶体阵列",
+      "rarity": 3,
+      "category_id": 201,
+      "proper_vals": [
+        "200"
+      ],
+      "icon_file": "T_IconDiceBadge9",
+      "desc": "若本回合内选取过的方块点数全部为偶数，则在「结算」时，额外获得200点「分数」。",
+      "effect_spec": {
+        "badge_id": 80895009,
+        "name": "晶体阵列",
+        "single_1_bonus": 0,
+        "single_5_bonus": 0,
+        "per_die_bonus": 0,
+        "straight_mult": 0.0,
+        "pair_mult": 0.0,
+        "triple_bonus": 0,
+        "all_score_mult": 0.0,
+        "settle_low_threshold": 0,
+        "settle_low_bonus": 0,
+        "settle_high_threshold": 0,
+        "settle_high_mult": 0.0,
+        "hot_dice_bonus": 0,
+        "bust_keep_ratio": 0.0
+      }
+    },
+    {
+      "id": 80895010,
+      "name": "便携燃料",
+      "rarity": 3,
+      "category_id": 201,
+      "proper_vals": [
+        "120"
+      ],
+      "icon_file": "T_IconDiceBadge10",
+      "desc": "每回合首次选取「同点」时，获得120点「分数」。",
+      "effect_spec": {
+        "badge_id": 80895010,
+        "name": "便携燃料",
+        "single_1_bonus": 0,
+        "single_5_bonus": 0,
+        "per_die_bonus": 0,
+        "straight_mult": 0.0,
+        "pair_mult": 0.0,
+        "triple_bonus": 120,
+        "all_score_mult": 0.0,
+        "settle_low_threshold": 0,
+        "settle_low_bonus": 0,
+        "settle_high_threshold": 0,
+        "settle_high_mult": 0.0,
+        "hot_dice_bonus": 0,
+        "bust_keep_ratio": 0.0
+      }
+    },
+    {
+      "id": 80895011,
+      "name": "不稳节律",
+      "rarity": 3,
+      "category_id": 201,
+      "proper_vals": [
+        "100"
+      ],
+      "icon_file": "T_IconDiceBadge11",
+      "desc": "每回合第三次完成选取时，造成100点「伤害」。",
+      "effect_spec": {
+        "badge_id": 80895011,
+        "name": "不稳节律",
+        "single_1_bonus": 0,
+        "single_5_bonus": 0,
+        "per_die_bonus": 0,
+        "straight_mult": 0.0,
+        "pair_mult": 0.0,
+        "triple_bonus": 0,
+        "all_score_mult": 0.0,
+        "settle_low_threshold": 0,
+        "settle_low_bonus": 0,
+        "settle_high_threshold": 0,
+        "settle_high_mult": 0.0,
+        "hot_dice_bonus": 0,
+        "bust_keep_ratio": 0.0
+      }
+    },
+    {
+      "id": 80895012,
+      "name": "激励之手",
+      "rarity": 3,
+      "category_id": 201,
+      "proper_vals": [
+        "2",
+        "30%"
+      ],
+      "icon_file": "T_IconDiceBadge12",
+      "desc": "单次选取仅选取到2枚「单方块」时，对应「基础分数」提高30%。",
+      "effect_spec": {
+        "badge_id": 80895012,
+        "name": "激励之手",
+        "single_1_bonus": 0,
+        "single_5_bonus": 0,
+        "per_die_bonus": 0,
+        "straight_mult": 0.0,
+        "pair_mult": 0.0,
+        "triple_bonus": 0,
+        "all_score_mult": 0.0,
+        "settle_low_threshold": 0,
+        "settle_low_bonus": 0,
+        "settle_high_threshold": 0,
+        "settle_high_mult": 0.0,
+        "hot_dice_bonus": 0,
+        "bust_keep_ratio": 0.0
+      }
+    },
+    {
+      "id": 80895015,
+      "name": "未成熟的炸药苞",
+      "rarity": 3,
+      "category_id": 201,
+      "proper_vals": [
+        "1",
+        "10"
+      ],
+      "icon_file": "T_IconDiceBadge15",
+      "desc": "每选取1枚方块，额外获得10点「分数」。",
+      "effect_spec": {
+        "badge_id": 80895015,
+        "name": "未成熟的炸药苞",
+        "single_1_bonus": 0,
+        "single_5_bonus": 0,
+        "per_die_bonus": 10,
+        "straight_mult": 0.0,
+        "pair_mult": 0.0,
+        "triple_bonus": 0,
+        "all_score_mult": 0.0,
+        "settle_low_threshold": 0,
+        "settle_low_bonus": 0,
+        "settle_high_threshold": 0,
+        "settle_high_mult": 0.0,
+        "hot_dice_bonus": 0,
+        "bust_keep_ratio": 0.0
+      }
+    },
+    {
+      "id": 80895016,
+      "name": "便携炊具",
+      "rarity": 3,
+      "category_id": 201,
+      "proper_vals": [
+        "10%"
+      ],
+      "icon_file": "T_IconDiceBadge16",
+      "desc": "若我方「生命值」百分比低于对手当前阶段的「生命值」百分比，则获得的所有「得分」提高10%。",
+      "effect_spec": {
+        "badge_id": 80895016,
+        "name": "便携炊具",
+        "single_1_bonus": 0,
+        "single_5_bonus": 0,
+        "per_die_bonus": 0,
+        "straight_mult": 0.0,
+        "pair_mult": 0.0,
+        "triple_bonus": 0,
+        "all_score_mult": 0.0,
+        "settle_low_threshold": 0,
+        "settle_low_bonus": 0,
+        "settle_high_threshold": 0,
+        "settle_high_mult": 0.0,
+        "hot_dice_bonus": 0,
+        "bust_keep_ratio": 0.0
+      }
+    },
+    {
+      "id": 80895017,
+      "name": "多功能刀具",
+      "rarity": 3,
+      "category_id": 201,
+      "proper_vals": [
+        "30%",
+        "150"
+      ],
+      "icon_file": "T_IconDiceBadge17",
+      "desc": "若对手当前阶段中的「生命值」低于30%，则在回合内首次完成选取时，额外获得150点「分数」。",
+      "effect_spec": {
+        "badge_id": 80895017,
+        "name": "多功能刀具",
+        "single_1_bonus": 0,
+        "single_5_bonus": 0,
+        "per_die_bonus": 0,
+        "straight_mult": 0.0,
+        "pair_mult": 0.0,
+        "triple_bonus": 0,
+        "all_score_mult": 0.0,
+        "settle_low_threshold": 0,
+        "settle_low_bonus": 0,
+        "settle_high_threshold": 0,
+        "settle_high_mult": 0.0,
+        "hot_dice_bonus": 0,
+        "bust_keep_ratio": 0.0
+      }
+    },
+    {
+      "id": 80895018,
+      "name": "噩梦泳圈",
+      "rarity": 3,
+      "category_id": 201,
+      "proper_vals": [
+        "15%"
+      ],
+      "icon_file": "T_IconDiceBadge18",
+      "desc": "「空掷」时，仍能保留15%的「分数」。",
+      "effect_spec": {
+        "badge_id": 80895018,
+        "name": "噩梦泳圈",
+        "single_1_bonus": 0,
+        "single_5_bonus": 0,
+        "per_die_bonus": 0,
+        "straight_mult": 0.0,
+        "pair_mult": 0.0,
+        "triple_bonus": 0,
+        "all_score_mult": 0.0,
+        "settle_low_threshold": 0,
+        "settle_low_bonus": 0,
+        "settle_high_threshold": 0,
+        "settle_high_mult": 0.0,
+        "hot_dice_bonus": 0,
+        "bust_keep_ratio": 0.15
+      }
+    },
+    {
+      "id": 80895019,
+      "name": "收录仪",
+      "rarity": 3,
+      "category_id": 201,
+      "proper_vals": [
+        "30%"
+      ],
+      "icon_file": "T_IconDiceBadge19",
+      "desc": "「空掷」时，下一个回合首轮选取获得的「基础分数」增加30%。",
+      "effect_spec": {
+        "badge_id": 80895019,
+        "name": "收录仪",
+        "single_1_bonus": 0,
+        "single_5_bonus": 0,
+        "per_die_bonus": 0,
+        "straight_mult": 0.0,
+        "pair_mult": 0.0,
+        "triple_bonus": 0,
+        "all_score_mult": 0.0,
+        "settle_low_threshold": 0,
+        "settle_low_bonus": 0,
+        "settle_high_threshold": 0,
+        "settle_high_mult": 0.0,
+        "hot_dice_bonus": 0,
+        "bust_keep_ratio": 0.0
+      }
+    },
+    {
+      "id": 80895020,
+      "name": "愚人之船",
+      "rarity": 3,
+      "category_id": 201,
+      "proper_vals": [
+        "1",
+        "450",
+        "1"
+      ],
+      "icon_file": "T_IconDiceBadge20",
+      "desc": "当剩余1枚方块时进行投掷，可额外获得450点「分数」，每次挑战只能生效最多1次。",
+      "effect_spec": {
+        "badge_id": 80895020,
+        "name": "愚人之船",
+        "single_1_bonus": 0,
+        "single_5_bonus": 0,
+        "per_die_bonus": 0,
+        "straight_mult": 0.0,
+        "pair_mult": 0.0,
+        "triple_bonus": 0,
+        "all_score_mult": 0.0,
+        "settle_low_threshold": 0,
+        "settle_low_bonus": 0,
+        "settle_high_threshold": 0,
+        "settle_high_mult": 0.0,
+        "hot_dice_bonus": 0,
+        "bust_keep_ratio": 0.0
+      }
+    },
+    {
+      "id": 80895021,
+      "name": "虹色糖果",
+      "rarity": 3,
+      "category_id": 201,
+      "proper_vals": [
+        "30"
+      ],
+      "icon_file": "T_IconDiceBadge21",
+      "desc": "每次进行投掷时，额外获得30点「分数」。",
+      "effect_spec": {
+        "badge_id": 80895021,
+        "name": "虹色糖果",
+        "single_1_bonus": 0,
+        "single_5_bonus": 0,
+        "per_die_bonus": 0,
+        "straight_mult": 0.0,
+        "pair_mult": 0.0,
+        "triple_bonus": 0,
+        "all_score_mult": 0.0,
+        "settle_low_threshold": 0,
+        "settle_low_bonus": 0,
+        "settle_high_threshold": 0,
+        "settle_high_mult": 0.0,
+        "hot_dice_bonus": 0,
+        "bust_keep_ratio": 0.0
+      }
+    },
+    {
+      "id": 80895022,
+      "name": "移动电话",
+      "rarity": 3,
+      "category_id": 201,
+      "proper_vals": [
+        "100"
+      ],
+      "icon_file": "T_IconDiceBadge22",
+      "desc": "「连击」时，额外获得100点「分数」。",
+      "effect_spec": {
+        "badge_id": 80895022,
+        "name": "移动电话",
+        "single_1_bonus": 0,
+        "single_5_bonus": 0,
+        "per_die_bonus": 0,
+        "straight_mult": 0.0,
+        "pair_mult": 0.0,
+        "triple_bonus": 0,
+        "all_score_mult": 0.0,
+        "settle_low_threshold": 0,
+        "settle_low_bonus": 0,
+        "settle_high_threshold": 0,
+        "settle_high_mult": 0.0,
+        "hot_dice_bonus": 100,
+        "bust_keep_ratio": 0.0
+      }
+    },
+    {
+      "id": 80895023,
+      "name": "随身听",
+      "rarity": 3,
+      "category_id": 201,
+      "proper_vals": [
+        "10%",
+        "1"
+      ],
+      "icon_file": "T_IconDiceBadge23",
+      "desc": "「连击」时，额外获得当前「得分」的10%，每回合限1次。",
+      "effect_spec": {
+        "badge_id": 80895023,
+        "name": "随身听",
+        "single_1_bonus": 0,
+        "single_5_bonus": 0,
+        "per_die_bonus": 0,
+        "straight_mult": 0.0,
+        "pair_mult": 0.0,
+        "triple_bonus": 0,
+        "all_score_mult": 0.0,
+        "settle_low_threshold": 0,
+        "settle_low_bonus": 0,
+        "settle_high_threshold": 0,
+        "settle_high_mult": 0.0,
+        "hot_dice_bonus": 0,
+        "bust_keep_ratio": 0.0
+      }
+    },
+    {
+      "id": 80895024,
+      "name": "口袋相机",
+      "rarity": 3,
+      "category_id": 201,
+      "proper_vals": [
+        "10%"
+      ],
+      "icon_file": "T_IconDiceBadge24",
+      "desc": "「连击」时，本回合后续所有得分组合的「基础得分」提高10%。",
+      "effect_spec": {
+        "badge_id": 80895024,
+        "name": "口袋相机",
+        "single_1_bonus": 0,
+        "single_5_bonus": 0,
+        "per_die_bonus": 0,
+        "straight_mult": 0.0,
+        "pair_mult": 0.0,
+        "triple_bonus": 0,
+        "all_score_mult": 0.0,
+        "settle_low_threshold": 0,
+        "settle_low_bonus": 0,
+        "settle_high_threshold": 0,
+        "settle_high_mult": 0.0,
+        "hot_dice_bonus": 0,
+        "bust_keep_ratio": 0.0
+      }
+    },
+    {
+      "id": 80895025,
+      "name": "自律机兵",
+      "rarity": 3,
+      "category_id": 201,
+      "proper_vals": [
+        "900",
+        "150"
+      ],
+      "icon_file": "T_IconDiceBadge25",
+      "desc": "「结算」时，若当前「分数」低于900分，则额外获得150点「分数」。",
+      "effect_spec": {
+        "badge_id": 80895025,
+        "name": "自律机兵",
+        "single_1_bonus": 0,
+        "single_5_bonus": 0,
+        "per_die_bonus": 0,
+        "straight_mult": 0.0,
+        "pair_mult": 0.0,
+        "triple_bonus": 0,
+        "all_score_mult": 0.0,
+        "settle_low_threshold": 900,
+        "settle_low_bonus": 150,
+        "settle_high_threshold": 0,
+        "settle_high_mult": 0.0,
+        "hot_dice_bonus": 0,
+        "bust_keep_ratio": 0.0
+      }
+    },
+    {
+      "id": 80895026,
+      "name": "烹饪声骸",
+      "rarity": 3,
+      "category_id": 201,
+      "proper_vals": [
+        "1200",
+        "10%"
+      ],
+      "icon_file": "T_IconDiceBadge26",
+      "desc": "「结算」时，若当前「分数」高于1200分，则额外获得当前「分数」的10%。",
+      "effect_spec": {
+        "badge_id": 80895026,
+        "name": "烹饪声骸",
+        "single_1_bonus": 0,
+        "single_5_bonus": 0,
+        "per_die_bonus": 0,
+        "straight_mult": 0.0,
+        "pair_mult": 0.0,
+        "triple_bonus": 0,
+        "all_score_mult": 0.0,
+        "settle_low_threshold": 0,
+        "settle_low_bonus": 0,
+        "settle_high_threshold": 1200,
+        "settle_high_mult": 0.1,
+        "hot_dice_bonus": 0,
+        "bust_keep_ratio": 0.0
+      }
+    },
+    {
+      "id": 80895027,
+      "name": "气泡陷阱",
+      "rarity": 3,
+      "category_id": 201,
+      "proper_vals": [
+        "10%"
+      ],
+      "icon_file": "T_IconDiceBadge27",
+      "desc": "每场挑战的前两回合，获得的「分数」提高10%。",
+      "effect_spec": {
+        "badge_id": 80895027,
+        "name": "气泡陷阱",
+        "single_1_bonus": 0,
+        "single_5_bonus": 0,
+        "per_die_bonus": 0,
+        "straight_mult": 0.0,
+        "pair_mult": 0.0,
+        "triple_bonus": 0,
+        "all_score_mult": 0.0,
+        "settle_low_threshold": 0,
+        "settle_low_bonus": 0,
+        "settle_high_threshold": 0,
+        "settle_high_mult": 0.0,
+        "hot_dice_bonus": 0,
+        "bust_keep_ratio": 0.0
+      }
+    },
+    {
+      "id": 80895028,
+      "name": "摹造星声",
+      "rarity": 3,
+      "category_id": 201,
+      "proper_vals": [
+        "400"
+      ],
+      "icon_file": "T_IconDiceBadge28",
+      "desc": "我方额外增加400点「生命值」。",
+      "effect_spec": {
+        "badge_id": 80895028,
+        "name": "摹造星声",
+        "single_1_bonus": 0,
+        "single_5_bonus": 0,
+        "per_die_bonus": 0,
+        "straight_mult": 0.0,
+        "pair_mult": 0.0,
+        "triple_bonus": 0,
+        "all_score_mult": 0.0,
+        "settle_low_threshold": 0,
+        "settle_low_bonus": 0,
+        "settle_high_threshold": 0,
+        "settle_high_mult": 0.0,
+        "hot_dice_bonus": 0,
+        "bust_keep_ratio": 0.0
+      }
+    },
+    {
+      "id": 80895029,
+      "name": "微缩世界",
+      "rarity": 3,
+      "category_id": 201,
+      "proper_vals": [
+        "5%"
+      ],
+      "icon_file": "T_IconDiceBadge29",
+      "desc": "获得的所有「分数」提高5%。",
+      "effect_spec": {
+        "badge_id": 80895029,
+        "name": "微缩世界",
+        "single_1_bonus": 0,
+        "single_5_bonus": 0,
+        "per_die_bonus": 0,
+        "straight_mult": 0.0,
+        "pair_mult": 0.0,
+        "triple_bonus": 0,
+        "all_score_mult": 0.05,
+        "settle_low_threshold": 0,
+        "settle_low_bonus": 0,
+        "settle_high_threshold": 0,
+        "settle_high_mult": 0.0,
+        "hot_dice_bonus": 0,
+        "bust_keep_ratio": 0.0
+      }
+    },
+    {
+      "id": 80895030,
+      "name": "巨角猎号",
+      "rarity": 3,
+      "category_id": 201,
+      "proper_vals": [
+        "50"
+      ],
+      "icon_file": "T_IconDiceBadge30",
+      "desc": "每回合开始时，获得50点「分数」。",
+      "effect_spec": {
+        "badge_id": 80895030,
+        "name": "巨角猎号",
+        "single_1_bonus": 0,
+        "single_5_bonus": 0,
+        "per_die_bonus": 0,
+        "straight_mult": 0.0,
+        "pair_mult": 0.0,
+        "triple_bonus": 0,
+        "all_score_mult": 0.0,
+        "settle_low_threshold": 0,
+        "settle_low_bonus": 0,
+        "settle_high_threshold": 0,
+        "settle_high_mult": 0.0,
+        "hot_dice_bonus": 0,
+        "bust_keep_ratio": 0.0
+      }
+    },
+    {
+      "id": 80895031,
+      "name": "静滞外壳",
+      "rarity": 4,
+      "category_id": 201,
+      "proper_vals": [
+        "75"
+      ],
+      "icon_file": "T_IconDiceBadge31",
+      "desc": "「炽炎状态」下，每次「重投」可额外获得75点「分数」。",
+      "effect_spec": {
+        "badge_id": 80895031,
+        "name": "静滞外壳",
+        "single_1_bonus": 0,
+        "single_5_bonus": 0,
+        "per_die_bonus": 0,
+        "straight_mult": 0.0,
+        "pair_mult": 0.0,
+        "triple_bonus": 0,
+        "all_score_mult": 0.0,
+        "settle_low_threshold": 0,
+        "settle_low_bonus": 0,
+        "settle_high_threshold": 0,
+        "settle_high_mult": 0.0,
+        "hot_dice_bonus": 0,
+        "bust_keep_ratio": 0.0
+      }
+    },
+    {
+      "id": 80895032,
+      "name": "流光暂星",
+      "rarity": 4,
+      "category_id": 201,
+      "proper_vals": [
+        "2",
+        "150"
+      ],
+      "icon_file": "T_IconDiceBadge32",
+      "desc": "每回合第2次触发「灵药徽记效果」时，可额外获得150点「分数」。",
+      "effect_spec": {
+        "badge_id": 80895032,
+        "name": "流光暂星",
+        "single_1_bonus": 0,
+        "single_5_bonus": 0,
+        "per_die_bonus": 0,
+        "straight_mult": 0.0,
+        "pair_mult": 0.0,
+        "triple_bonus": 0,
+        "all_score_mult": 0.0,
+        "settle_low_threshold": 0,
+        "settle_low_bonus": 0,
+        "settle_high_threshold": 0,
+        "settle_high_mult": 0.0,
+        "hot_dice_bonus": 0,
+        "bust_keep_ratio": 0.0
+      }
+    },
+    {
+      "id": 80895033,
+      "name": "珠光贝母",
+      "rarity": 4,
+      "category_id": 201,
+      "proper_vals": [
+        "4",
+        "150",
+        "1"
+      ],
+      "icon_file": "T_IconDiceBadge33",
+      "desc": "选取方块数量在4枚及以上的「顺子」时，额外获得150点「得分」，每回合内最多生效1次。",
+      "effect_spec": {
+        "badge_id": 80895033,
+        "name": "珠光贝母",
+        "single_1_bonus": 0,
+        "single_5_bonus": 0,
+        "per_die_bonus": 0,
+        "straight_mult": 0.0,
+        "pair_mult": 0.0,
+        "triple_bonus": 0,
+        "all_score_mult": 0.0,
+        "settle_low_threshold": 0,
+        "settle_low_bonus": 0,
+        "settle_high_threshold": 0,
+        "settle_high_mult": 0.0,
+        "hot_dice_bonus": 0,
+        "bust_keep_ratio": 0.0
+      }
+    },
+    {
+      "id": 80895034,
+      "name": "偏斜裂隙",
+      "rarity": 4,
+      "category_id": 201,
+      "proper_vals": [
+        "2",
+        "150",
+        "1"
+      ],
+      "icon_file": "T_IconDiceBadge34",
+      "desc": "选取数量至少为2组及以上的「对子」时，额外获得150点「分数」，每回合内最多生效1次。",
+      "effect_spec": {
+        "badge_id": 80895034,
+        "name": "偏斜裂隙",
+        "single_1_bonus": 0,
+        "single_5_bonus": 0,
+        "per_die_bonus": 0,
+        "straight_mult": 0.0,
+        "pair_mult": 0.0,
+        "triple_bonus": 0,
+        "all_score_mult": 0.0,
+        "settle_low_threshold": 0,
+        "settle_low_bonus": 0,
+        "settle_high_threshold": 0,
+        "settle_high_mult": 0.0,
+        "hot_dice_bonus": 0,
+        "bust_keep_ratio": 0.0
+      }
+    },
+    {
+      "id": 80895035,
+      "name": "燃灭引灯",
+      "rarity": 4,
+      "category_id": 201,
+      "proper_vals": [
+        "150"
+      ],
+      "icon_file": "T_IconDiceBadge35",
+      "desc": "「收益标记」激活时，使对手受到150点「伤害」。",
+      "effect_spec": {
+        "badge_id": 80895035,
+        "name": "燃灭引灯",
+        "single_1_bonus": 0,
+        "single_5_bonus": 0,
+        "per_die_bonus": 0,
+        "straight_mult": 0.0,
+        "pair_mult": 0.0,
+        "triple_bonus": 0,
+        "all_score_mult": 0.0,
+        "settle_low_threshold": 0,
+        "settle_low_bonus": 0,
+        "settle_high_threshold": 0,
+        "settle_high_mult": 0.0,
+        "hot_dice_bonus": 0,
+        "bust_keep_ratio": 0.0
+      }
+    },
+    {
+      "id": 80895005,
+      "name": "黄铜钥匙",
+      "rarity": 3,
+      "category_id": 201,
+      "proper_vals": [
+        "4",
+        "100",
+        "1"
+      ],
+      "icon_file": "T_IconDiceBadge5",
+      "desc": "一次性选取4枚及以上的方块时，额外获得100点「分数」，每回合最多生效1次。",
+      "effect_spec": {
+        "badge_id": 80895005,
+        "name": "黄铜钥匙",
+        "single_1_bonus": 0,
+        "single_5_bonus": 0,
+        "per_die_bonus": 0,
+        "straight_mult": 0.0,
+        "pair_mult": 0.0,
+        "triple_bonus": 0,
+        "all_score_mult": 0.0,
+        "settle_low_threshold": 0,
+        "settle_low_bonus": 0,
+        "settle_high_threshold": 0,
+        "settle_high_mult": 0.0,
+        "hot_dice_bonus": 0,
+        "bust_keep_ratio": 0.0
+      }
+    },
+    {
+      "id": 80895006,
+      "name": "赤红钥匙",
+      "rarity": 3,
+      "category_id": 201,
+      "proper_vals": [
+        "2",
+        "100",
+        "1"
+      ],
+      "icon_file": "T_IconDiceBadge6",
+      "desc": "一次性选取2枚及以下的方块时，额外获得100点「分数」，每回合最多生效1次。",
+      "effect_spec": {
+        "badge_id": 80895006,
+        "name": "赤红钥匙",
+        "single_1_bonus": 0,
+        "single_5_bonus": 0,
+        "per_die_bonus": 0,
+        "straight_mult": 0.0,
+        "pair_mult": 0.0,
+        "triple_bonus": 0,
+        "all_score_mult": 0.0,
+        "settle_low_threshold": 0,
+        "settle_low_bonus": 0,
+        "settle_high_threshold": 0,
+        "settle_high_mult": 0.0,
+        "hot_dice_bonus": 0,
+        "bust_keep_ratio": 0.0
+      }
+    },
+    {
+      "id": 80895013,
+      "name": "澈电晶体",
+      "rarity": 3,
+      "category_id": 201,
+      "proper_vals": [
+        "3",
+        "100"
+      ],
+      "icon_file": "T_IconDiceBadge13",
+      "desc": "单次选取3枚方块时，额外获得100点「分数」。",
+      "effect_spec": {
+        "badge_id": 80895013,
+        "name": "澈电晶体",
+        "single_1_bonus": 0,
+        "single_5_bonus": 0,
+        "per_die_bonus": 0,
+        "straight_mult": 0.0,
+        "pair_mult": 0.0,
+        "triple_bonus": 0,
+        "all_score_mult": 0.0,
+        "settle_low_threshold": 0,
+        "settle_low_bonus": 0,
+        "settle_high_threshold": 0,
+        "settle_high_mult": 0.0,
+        "hot_dice_bonus": 0,
+        "bust_keep_ratio": 0.0
+      }
+    },
+    {
+      "id": 80895014,
+      "name": "含虫琥珀",
+      "rarity": 3,
+      "category_id": 201,
+      "proper_vals": [
+        "3",
+        "150"
+      ],
+      "icon_file": "T_IconDiceBadge14",
+      "desc": "若「结算」时，正好剩余3枚方块未选取，则额外获得150点「分数」。",
+      "effect_spec": {
+        "badge_id": 80895014,
+        "name": "含虫琥珀",
+        "single_1_bonus": 0,
+        "single_5_bonus": 0,
+        "per_die_bonus": 0,
+        "straight_mult": 0.0,
+        "pair_mult": 0.0,
+        "triple_bonus": 0,
+        "all_score_mult": 0.0,
+        "settle_low_threshold": 0,
+        "settle_low_bonus": 0,
+        "settle_high_threshold": 0,
+        "settle_high_mult": 0.0,
+        "hot_dice_bonus": 0,
+        "bust_keep_ratio": 0.0
+      }
+    },
+    {
+      "id": 80895037,
+      "name": "噩梦凝质",
+      "rarity": 4,
+      "category_id": 0,
+      "proper_vals": [
+        "15",
+        "2"
+      ],
+      "icon_file": "T_IconDiceBadge37",
+      "desc": "每当选取时，若方块总数大于6枚，且本次与上一次选取包含的「得分组合」类型完全不同，则本次获得的「分数」提高15%，该效果可叠加；触发「空掷」或连续2次选取包含相同类型的「得分组合」时，重置该效果；「单方块」视为同一类型。",
+      "effect_spec": {
+        "badge_id": 80895037,
+        "name": "噩梦凝质",
+        "single_1_bonus": 0,
+        "single_5_bonus": 0,
+        "per_die_bonus": 0,
+        "straight_mult": 0.0,
+        "pair_mult": 0.0,
+        "triple_bonus": 0,
+        "all_score_mult": 0.0,
+        "settle_low_threshold": 0,
+        "settle_low_bonus": 0,
+        "settle_high_threshold": 0,
+        "settle_high_mult": 0.0,
+        "hot_dice_bonus": 0,
+        "bust_keep_ratio": 0.0
+      }
+    },
+    {
+      "id": 80895038,
+      "name": "蚀刻圆盘",
+      "rarity": 4,
+      "category_id": 0,
+      "proper_vals": [
+        "3",
+        "250"
+      ],
+      "icon_file": "T_IconDiceBadge38",
+      "desc": "每当选取时，若方块总数大于6枚，且连续3次选取内的「得分组合」类型均与上一次选取完全不同，则对手受到250点「伤害」，并重新计数；「单方块」视为同一类型",
+      "effect_spec": {
+        "badge_id": 80895038,
+        "name": "蚀刻圆盘",
+        "single_1_bonus": 0,
+        "single_5_bonus": 0,
+        "per_die_bonus": 0,
+        "straight_mult": 0.0,
+        "pair_mult": 0.0,
+        "triple_bonus": 0,
+        "all_score_mult": 0.0,
+        "settle_low_threshold": 0,
+        "settle_low_bonus": 0,
+        "settle_high_threshold": 0,
+        "settle_high_mult": 0.0,
+        "hot_dice_bonus": 0,
+        "bust_keep_ratio": 0.0
+      }
+    },
+    {
+      "id": 80895039,
+      "name": "采样瓶",
+      "rarity": 4,
+      "category_id": 0,
+      "proper_vals": [
+        "2500",
+        "500"
+      ],
+      "icon_file": "T_IconDiceBadge39",
+      "desc": "当携带的所有方块均为「苍白方块」时，「生命值」每提高或降低 2500点，使对手受到500点「伤害」。",
+      "effect_spec": {
+        "badge_id": 80895039,
+        "name": "采样瓶",
+        "single_1_bonus": 0,
+        "single_5_bonus": 0,
+        "per_die_bonus": 0,
+        "straight_mult": 0.0,
+        "pair_mult": 0.0,
+        "triple_bonus": 0,
+        "all_score_mult": 0.0,
+        "settle_low_threshold": 0,
+        "settle_low_bonus": 0,
+        "settle_high_threshold": 0,
+        "settle_high_mult": 0.0,
+        "hot_dice_bonus": 0,
+        "bust_keep_ratio": 0.0
+      }
+    },
+    {
+      "id": 80895040,
+      "name": "烁金晶体",
+      "rarity": 4,
+      "category_id": 0,
+      "proper_vals": [
+        "30",
+        "20"
+      ],
+      "icon_file": "T_IconDiceBadge40",
+      "desc": "当携带的所有方块均为「苍白方块」时，最大「生命值」增加30%，但每次「投掷」损失20%当前「生命值」，该效果不会致死，最低保留1点「生命值」。",
+      "effect_spec": {
+        "badge_id": 80895040,
+        "name": "烁金晶体",
+        "single_1_bonus": 0,
+        "single_5_bonus": 0,
+        "per_die_bonus": 0,
+        "straight_mult": 0.0,
+        "pair_mult": 0.0,
+        "triple_bonus": 0,
+        "all_score_mult": 0.0,
+        "settle_low_threshold": 0,
+        "settle_low_bonus": 0,
+        "settle_high_threshold": 0,
+        "settle_high_mult": 0.0,
+        "hot_dice_bonus": 0,
+        "bust_keep_ratio": 0.0
+      }
+    },
+    {
+      "id": 80895041,
+      "name": "库洛洛模型",
+      "rarity": 4,
+      "category_id": 0,
+      "proper_vals": [
+        "1",
+        "5",
+        "120"
+      ],
+      "icon_file": "T_IconDiceBadge41",
+      "desc": "当携带的所有方块均为「苍白方块」时，每次成功选取后，若本次选取的所有方块点数均不为1或5，则立即回复本回合上一次损失「生命值」的120%。每次「生命值」损失只会触发一次该效果。",
+      "effect_spec": {
+        "badge_id": 80895041,
+        "name": "库洛洛模型",
+        "single_1_bonus": 0,
+        "single_5_bonus": 0,
+        "per_die_bonus": 0,
+        "straight_mult": 0.0,
+        "pair_mult": 0.0,
+        "triple_bonus": 0,
+        "all_score_mult": 0.0,
+        "settle_low_threshold": 0,
+        "settle_low_bonus": 0,
+        "settle_high_threshold": 0,
+        "settle_high_mult": 0.0,
+        "hot_dice_bonus": 0,
+        "bust_keep_ratio": 0.0
+      }
+    },
+    {
+      "id": 80895042,
+      "name": "超速罚单",
+      "rarity": 3,
+      "category_id": 0,
+      "proper_vals": [
+        "20"
+      ],
+      "icon_file": "T_IconDiceBadge42",
+      "desc": "每当成功选取一个方块时，使对手受到20点「伤害」。",
+      "effect_spec": {
+        "badge_id": 80895042,
+        "name": "超速罚单",
+        "single_1_bonus": 0,
+        "single_5_bonus": 0,
+        "per_die_bonus": 0,
+        "straight_mult": 0.0,
+        "pair_mult": 0.0,
+        "triple_bonus": 0,
+        "all_score_mult": 0.0,
+        "settle_low_threshold": 0,
+        "settle_low_bonus": 0,
+        "settle_high_threshold": 0,
+        "settle_high_mult": 0.0,
+        "hot_dice_bonus": 0,
+        "bust_keep_ratio": 0.0
+      }
+    },
+    {
+      "id": 80895043,
+      "name": "沉梦安瓿",
+      "rarity": 3,
+      "category_id": 0,
+      "proper_vals": [
+        "100"
+      ],
+      "icon_file": "T_IconDiceBadge43",
+      "desc": "每选取一个「对子」、「三对」或「同点」，回复100「生命值」。",
+      "effect_spec": {
+        "badge_id": 80895043,
+        "name": "沉梦安瓿",
+        "single_1_bonus": 0,
+        "single_5_bonus": 0,
+        "per_die_bonus": 0,
+        "straight_mult": 0.0,
+        "pair_mult": 0.0,
+        "triple_bonus": 0,
+        "all_score_mult": 0.0,
+        "settle_low_threshold": 0,
+        "settle_low_bonus": 0,
+        "settle_high_threshold": 0,
+        "settle_high_mult": 0.0,
+        "hot_dice_bonus": 0,
+        "bust_keep_ratio": 0.0
+      }
+    },
+    {
+      "id": 80895044,
+      "name": "深紫胞囊",
+      "rarity": 3,
+      "category_id": 0,
+      "proper_vals": [
+        "2"
+      ],
+      "icon_file": "T_IconDiceBadge44",
+      "desc": "每触发一次「灵药徽记效果」，「灵药徽记效果」造成的「伤害」效果永久提高2点。",
+      "effect_spec": {
+        "badge_id": 80895044,
+        "name": "深紫胞囊",
+        "single_1_bonus": 0,
+        "single_5_bonus": 0,
+        "per_die_bonus": 0,
+        "straight_mult": 0.0,
+        "pair_mult": 0.0,
+        "triple_bonus": 0,
+        "all_score_mult": 0.0,
+        "settle_low_threshold": 0,
+        "settle_low_bonus": 0,
+        "settle_high_threshold": 0,
+        "settle_high_mult": 0.0,
+        "hot_dice_bonus": 0,
+        "bust_keep_ratio": 0.0
+      }
+    },
+    {
+      "id": 80895045,
+      "name": "赝作星声",
+      "rarity": 3,
+      "category_id": 0,
+      "proper_vals": [
+        "30"
+      ],
+      "icon_file": "T_IconDiceBadge45",
+      "desc": "每回合第一次选取时，每选取一个方块，对手受到30点「伤害」。",
+      "effect_spec": {
+        "badge_id": 80895045,
+        "name": "赝作星声",
+        "single_1_bonus": 0,
+        "single_5_bonus": 0,
+        "per_die_bonus": 0,
+        "straight_mult": 0.0,
+        "pair_mult": 0.0,
+        "triple_bonus": 0,
+        "all_score_mult": 0.0,
+        "settle_low_threshold": 0,
+        "settle_low_bonus": 0,
+        "settle_high_threshold": 0,
+        "settle_high_mult": 0.0,
+        "hot_dice_bonus": 0,
+        "bust_keep_ratio": 0.0
+      }
+    },
+    {
+      "id": 80895046,
+      "name": "深洋渔获",
+      "rarity": 3,
+      "category_id": 0,
+      "proper_vals": [
+        "100"
+      ],
+      "icon_file": "T_IconDiceBadge46",
+      "desc": "退出「炽炎状态」时，对手受到100点「伤害」。",
+      "effect_spec": {
+        "badge_id": 80895046,
+        "name": "深洋渔获",
+        "single_1_bonus": 0,
+        "single_5_bonus": 0,
+        "per_die_bonus": 0,
+        "straight_mult": 0.0,
+        "pair_mult": 0.0,
+        "triple_bonus": 0,
+        "all_score_mult": 0.0,
+        "settle_low_threshold": 0,
+        "settle_low_bonus": 0,
+        "settle_high_threshold": 0,
+        "settle_high_mult": 0.0,
+        "hot_dice_bonus": 0,
+        "bust_keep_ratio": 0.0
+      }
+    },
+    {
+      "id": 80895047,
+      "name": "噩梦裂隙",
+      "rarity": 3,
+      "category_id": 0,
+      "proper_vals": [
+        "20%"
+      ],
+      "icon_file": "T_IconDiceBadge47",
+      "desc": "前两个回合中，我方受到的「伤害」降低20%。",
+      "effect_spec": {
+        "badge_id": 80895047,
+        "name": "噩梦裂隙",
+        "single_1_bonus": 0,
+        "single_5_bonus": 0,
+        "per_die_bonus": 0,
+        "straight_mult": 0.0,
+        "pair_mult": 0.0,
+        "triple_bonus": 0,
+        "all_score_mult": 0.0,
+        "settle_low_threshold": 0,
+        "settle_low_bonus": 0,
+        "settle_high_threshold": 0,
+        "settle_high_mult": 0.0,
+        "hot_dice_bonus": 0,
+        "bust_keep_ratio": 0.0
+      }
+    },
+    {
+      "id": 80895036,
+      "name": "板状珊瑚",
+      "rarity": 4,
+      "category_id": 0,
+      "proper_vals": [
+        "1"
+      ],
+      "icon_file": "T_IconDiceBadge36",
+      "desc": "若携带「命运徽记」，则在挑战开始时额外获得1枚「苍白方块」。",
+      "effect_spec": {
+        "badge_id": 80895036,
+        "name": "板状珊瑚",
+        "single_1_bonus": 0,
+        "single_5_bonus": 0,
+        "per_die_bonus": 0,
+        "straight_mult": 0.0,
+        "pair_mult": 0.0,
+        "triple_bonus": 0,
+        "all_score_mult": 0.0,
+        "settle_low_threshold": 0,
+        "settle_low_bonus": 0,
+        "settle_high_threshold": 0,
+        "settle_high_mult": 0.0,
+        "hot_dice_bonus": 0,
+        "bust_keep_ratio": 0.0
+      }
+    }
+  ],
+  "suits": [
+    {
+      "id": 0,
+      "need_num": 0,
+      "name": "点数感应",
+      "proper_vals": []
+    },
+    {
+      "id": 1,
+      "need_num": 2,
+      "name": "点数感应",
+      "proper_vals": []
+    },
+    {
+      "id": 2,
+      "need_num": 2,
+      "name": "连续点数",
+      "proper_vals": []
+    },
+    {
+      "id": 3,
+      "need_num": 2,
+      "name": "悖论相斥",
+      "proper_vals": []
+    },
+    {
+      "id": 4,
+      "need_num": 2,
+      "name": "幸运之数",
+      "proper_vals": []
+    }
+  ],
+  "score_list": [
+    {
+      "id": 1,
+      "points": [
+        1
+      ],
+      "score": 100
+    },
+    {
+      "id": 2,
+      "points": [
+        5
+      ],
+      "score": 50
+    },
+    {
+      "id": 3,
+      "points": [
+        1,
+        2,
+        3,
+        4,
+        5
+      ],
+      "score": 500
+    },
+    {
+      "id": 4,
+      "points": [
+        2,
+        3,
+        4,
+        5,
+        6
+      ],
+      "score": 750
+    },
+    {
+      "id": 5,
+      "points": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6
+      ],
+      "score": 1500
+    },
+    {
+      "id": 6,
+      "points": [
+        1,
+        1,
+        2,
+        2,
+        3,
+        3
+      ],
+      "score": 1000
+    },
+    {
+      "id": 7,
+      "points": [
+        1,
+        1,
+        2,
+        2,
+        4,
+        4
+      ],
+      "score": 1000
+    },
+    {
+      "id": 8,
+      "points": [
+        1,
+        1,
+        2,
+        2,
+        5,
+        5
+      ],
+      "score": 1000
+    },
+    {
+      "id": 9,
+      "points": [
+        1,
+        1,
+        2,
+        2,
+        6,
+        6
+      ],
+      "score": 1000
+    },
+    {
+      "id": 10,
+      "points": [
+        1,
+        1,
+        3,
+        3,
+        4,
+        4
+      ],
+      "score": 1000
+    },
+    {
+      "id": 11,
+      "points": [
+        1,
+        1,
+        3,
+        3,
+        5,
+        5
+      ],
+      "score": 1000
+    },
+    {
+      "id": 12,
+      "points": [
+        1,
+        1,
+        3,
+        3,
+        6,
+        6
+      ],
+      "score": 1000
+    },
+    {
+      "id": 13,
+      "points": [
+        1,
+        1,
+        4,
+        4,
+        5,
+        5
+      ],
+      "score": 1000
+    },
+    {
+      "id": 14,
+      "points": [
+        1,
+        1,
+        4,
+        4,
+        6,
+        6
+      ],
+      "score": 1000
+    },
+    {
+      "id": 15,
+      "points": [
+        1,
+        1,
+        5,
+        5,
+        6,
+        6
+      ],
+      "score": 1000
+    },
+    {
+      "id": 16,
+      "points": [
+        2,
+        2,
+        3,
+        3,
+        4,
+        4
+      ],
+      "score": 1000
+    },
+    {
+      "id": 17,
+      "points": [
+        2,
+        2,
+        3,
+        3,
+        5,
+        5
+      ],
+      "score": 1000
+    },
+    {
+      "id": 18,
+      "points": [
+        2,
+        2,
+        3,
+        3,
+        6,
+        6
+      ],
+      "score": 1000
+    },
+    {
+      "id": 19,
+      "points": [
+        2,
+        2,
+        4,
+        4,
+        5,
+        5
+      ],
+      "score": 1000
+    },
+    {
+      "id": 20,
+      "points": [
+        2,
+        2,
+        4,
+        4,
+        6,
+        6
+      ],
+      "score": 1000
+    },
+    {
+      "id": 21,
+      "points": [
+        2,
+        2,
+        5,
+        5,
+        6,
+        6
+      ],
+      "score": 1000
+    },
+    {
+      "id": 22,
+      "points": [
+        3,
+        3,
+        4,
+        4,
+        5,
+        5
+      ],
+      "score": 1000
+    },
+    {
+      "id": 23,
+      "points": [
+        3,
+        3,
+        4,
+        4,
+        6,
+        6
+      ],
+      "score": 1000
+    },
+    {
+      "id": 24,
+      "points": [
+        3,
+        3,
+        5,
+        5,
+        6,
+        6
+      ],
+      "score": 1000
+    },
+    {
+      "id": 25,
+      "points": [
+        4,
+        4,
+        5,
+        5,
+        6,
+        6
+      ],
+      "score": 1000
+    },
+    {
+      "id": 26,
+      "points": [
+        1,
+        1,
+        1
+      ],
+      "score": 1000
+    },
+    {
+      "id": 27,
+      "points": [
+        2,
+        2,
+        2
+      ],
+      "score": 200
+    },
+    {
+      "id": 28,
+      "points": [
+        3,
+        3,
+        3
+      ],
+      "score": 300
+    },
+    {
+      "id": 29,
+      "points": [
+        4,
+        4,
+        4
+      ],
+      "score": 400
+    },
+    {
+      "id": 30,
+      "points": [
+        5,
+        5,
+        5
+      ],
+      "score": 500
+    },
+    {
+      "id": 31,
+      "points": [
+        6,
+        6,
+        6
+      ],
+      "score": 600
+    },
+    {
+      "id": 32,
+      "points": [
+        1,
+        1,
+        1,
+        1
+      ],
+      "score": 2000
+    },
+    {
+      "id": 33,
+      "points": [
+        2,
+        2,
+        2,
+        2
+      ],
+      "score": 400
+    },
+    {
+      "id": 34,
+      "points": [
+        3,
+        3,
+        3,
+        3
+      ],
+      "score": 600
+    },
+    {
+      "id": 35,
+      "points": [
+        4,
+        4,
+        4,
+        4
+      ],
+      "score": 800
+    },
+    {
+      "id": 36,
+      "points": [
+        5,
+        5,
+        5,
+        5
+      ],
+      "score": 1000
+    },
+    {
+      "id": 37,
+      "points": [
+        6,
+        6,
+        6,
+        6
+      ],
+      "score": 1200
+    },
+    {
+      "id": 38,
+      "points": [
+        1,
+        1,
+        1,
+        1,
+        1
+      ],
+      "score": 4000
+    },
+    {
+      "id": 39,
+      "points": [
+        2,
+        2,
+        2,
+        2,
+        2
+      ],
+      "score": 800
+    },
+    {
+      "id": 40,
+      "points": [
+        3,
+        3,
+        3,
+        3,
+        3
+      ],
+      "score": 1200
+    },
+    {
+      "id": 41,
+      "points": [
+        4,
+        4,
+        4,
+        4,
+        4
+      ],
+      "score": 1600
+    },
+    {
+      "id": 42,
+      "points": [
+        5,
+        5,
+        5,
+        5,
+        5
+      ],
+      "score": 2000
+    },
+    {
+      "id": 43,
+      "points": [
+        6,
+        6,
+        6,
+        6,
+        6
+      ],
+      "score": 2400
+    },
+    {
+      "id": 44,
+      "points": [
+        1,
+        1,
+        1,
+        1,
+        1,
+        1
+      ],
+      "score": 8000
+    },
+    {
+      "id": 45,
+      "points": [
+        2,
+        2,
+        2,
+        2,
+        2,
+        2
+      ],
+      "score": 1600
+    },
+    {
+      "id": 46,
+      "points": [
+        3,
+        3,
+        3,
+        3,
+        3,
+        3
+      ],
+      "score": 2400
+    },
+    {
+      "id": 47,
+      "points": [
+        4,
+        4,
+        4,
+        4,
+        4,
+        4
+      ],
+      "score": 3200
+    },
+    {
+      "id": 48,
+      "points": [
+        5,
+        5,
+        5,
+        5,
+        5,
+        5
+      ],
+      "score": 4000
+    },
+    {
+      "id": 49,
+      "points": [
+        6,
+        6,
+        6,
+        6,
+        6,
+        6
+      ],
+      "score": 4800
+    }
+  ],
+  "point_group_types": [
+    {
+      "id": 1,
+      "points": [
+        1
+      ],
+      "points_type": 1,
+      "core_badges": [
+        80894001,
+        80894002,
+        80894003,
+        80894004,
+        80894005,
+        80894006,
+        80894007
+      ],
+      "category_name": "单方块"
+    },
+    {
+      "id": 2,
+      "points": [
+        5
+      ],
+      "points_type": 1,
+      "core_badges": [
+        80894001,
+        80894002,
+        80894003,
+        80894004,
+        80894005,
+        80894006,
+        80894007
+      ],
+      "category_name": "单方块"
+    },
+    {
+      "id": 3,
+      "points": [
+        1,
+        2,
+        3,
+        4,
+        5
+      ],
+      "points_type": 2,
+      "core_badges": [
+        80894001,
+        80894002,
+        80894003,
+        80894004,
+        80894006,
+        80894007
+      ],
+      "category_name": "顺子"
+    },
+    {
+      "id": 4,
+      "points": [
+        2,
+        3,
+        4,
+        5,
+        6
+      ],
+      "points_type": 2,
+      "core_badges": [
+        80894001,
+        80894002,
+        80894003,
+        80894004,
+        80894006,
+        80894007
+      ],
+      "category_name": "顺子"
+    },
+    {
+      "id": 5,
+      "points": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6
+      ],
+      "points_type": 2,
+      "core_badges": [
+        80894001,
+        80894002,
+        80894003,
+        80894004,
+        80894006,
+        80894007
+      ],
+      "category_name": "顺子"
+    },
+    {
+      "id": 6,
+      "points": [
+        1,
+        2,
+        3
+      ],
+      "points_type": 8,
+      "core_badges": [
+        80894005
+      ],
+      "category_name": "顺子"
+    },
+    {
+      "id": 7,
+      "points": [
+        2,
+        3,
+        4
+      ],
+      "points_type": 8,
+      "core_badges": [
+        80894005
+      ],
+      "category_name": "顺子"
+    },
+    {
+      "id": 8,
+      "points": [
+        3,
+        4,
+        5
+      ],
+      "points_type": 8,
+      "core_badges": [
+        80894005
+      ],
+      "category_name": "顺子"
+    },
+    {
+      "id": 9,
+      "points": [
+        4,
+        5,
+        6
+      ],
+      "points_type": 8,
+      "core_badges": [
+        80894005
+      ],
+      "category_name": "顺子"
+    },
+    {
+      "id": 10,
+      "points": [
+        1,
+        2,
+        3,
+        4
+      ],
+      "points_type": 8,
+      "core_badges": [
+        80894005
+      ],
+      "category_name": "顺子"
+    },
+    {
+      "id": 11,
+      "points": [
+        2,
+        3,
+        4,
+        5
+      ],
+      "points_type": 8,
+      "core_badges": [
+        80894005
+      ],
+      "category_name": "顺子"
+    },
+    {
+      "id": 12,
+      "points": [
+        3,
+        4,
+        5,
+        6
+      ],
+      "points_type": 8,
+      "core_badges": [
+        80894005
+      ],
+      "category_name": "顺子"
+    },
+    {
+      "id": 13,
+      "points": [
+        1,
+        2,
+        3,
+        4,
+        5
+      ],
+      "points_type": 8,
+      "core_badges": [
+        80894005
+      ],
+      "category_name": "顺子"
+    },
+    {
+      "id": 14,
+      "points": [
+        2,
+        3,
+        4,
+        5,
+        6
+      ],
+      "points_type": 8,
+      "core_badges": [
+        80894005
+      ],
+      "category_name": "顺子"
+    },
+    {
+      "id": 15,
+      "points": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6
+      ],
+      "points_type": 8,
+      "core_badges": [
+        80894005
+      ],
+      "category_name": "顺子"
+    },
+    {
+      "id": 16,
+      "points": [
+        1,
+        1
+      ],
+      "points_type": 7,
+      "core_badges": [
+        80894004
+      ],
+      "category_name": "对子"
+    },
+    {
+      "id": 17,
+      "points": [
+        2,
+        2
+      ],
+      "points_type": 7,
+      "core_badges": [
+        80894004
+      ],
+      "category_name": "对子"
+    },
+    {
+      "id": 18,
+      "points": [
+        3,
+        3
+      ],
+      "points_type": 7,
+      "core_badges": [
+        80894004
+      ],
+      "category_name": "对子"
+    },
+    {
+      "id": 19,
+      "points": [
+        4,
+        4
+      ],
+      "points_type": 7,
+      "core_badges": [
+        80894004
+      ],
+      "category_name": "对子"
+    },
+    {
+      "id": 20,
+      "points": [
+        5,
+        5
+      ],
+      "points_type": 7,
+      "core_badges": [
+        80894004
+      ],
+      "category_name": "对子"
+    },
+    {
+      "id": 21,
+      "points": [
+        6,
+        6
+      ],
+      "points_type": 7,
+      "core_badges": [
+        80894004
+      ],
+      "category_name": "对子"
+    },
+    {
+      "id": 22,
+      "points": [
+        1,
+        1,
+        2,
+        2,
+        3,
+        3
+      ],
+      "points_type": 3,
+      "core_badges": [
+        80894001,
+        80894002,
+        80894003,
+        80894004,
+        80894006,
+        80894007
+      ],
+      "category_name": "三对"
+    },
+    {
+      "id": 23,
+      "points": [
+        1,
+        1,
+        2,
+        2,
+        4,
+        4
+      ],
+      "points_type": 3,
+      "core_badges": [
+        80894001,
+        80894002,
+        80894003,
+        80894004,
+        80894006,
+        80894007
+      ],
+      "category_name": "三对"
+    },
+    {
+      "id": 24,
+      "points": [
+        1,
+        1,
+        2,
+        2,
+        5,
+        5
+      ],
+      "points_type": 3,
+      "core_badges": [
+        80894001,
+        80894002,
+        80894003,
+        80894004,
+        80894006,
+        80894007
+      ],
+      "category_name": "三对"
+    },
+    {
+      "id": 25,
+      "points": [
+        1,
+        1,
+        2,
+        2,
+        6,
+        6
+      ],
+      "points_type": 3,
+      "core_badges": [
+        80894001,
+        80894002,
+        80894003,
+        80894004,
+        80894006,
+        80894007
+      ],
+      "category_name": "三对"
+    },
+    {
+      "id": 26,
+      "points": [
+        1,
+        1,
+        3,
+        3,
+        4,
+        4
+      ],
+      "points_type": 3,
+      "core_badges": [
+        80894001,
+        80894002,
+        80894003,
+        80894004,
+        80894006,
+        80894007
+      ],
+      "category_name": "三对"
+    },
+    {
+      "id": 27,
+      "points": [
+        1,
+        1,
+        3,
+        3,
+        5,
+        5
+      ],
+      "points_type": 3,
+      "core_badges": [
+        80894001,
+        80894002,
+        80894003,
+        80894004,
+        80894006,
+        80894007
+      ],
+      "category_name": "三对"
+    },
+    {
+      "id": 28,
+      "points": [
+        1,
+        1,
+        3,
+        3,
+        6,
+        6
+      ],
+      "points_type": 3,
+      "core_badges": [
+        80894001,
+        80894002,
+        80894003,
+        80894004,
+        80894006,
+        80894007
+      ],
+      "category_name": "三对"
+    },
+    {
+      "id": 29,
+      "points": [
+        1,
+        1,
+        4,
+        4,
+        5,
+        5
+      ],
+      "points_type": 3,
+      "core_badges": [
+        80894001,
+        80894002,
+        80894003,
+        80894004,
+        80894006,
+        80894007
+      ],
+      "category_name": "三对"
+    },
+    {
+      "id": 30,
+      "points": [
+        1,
+        1,
+        4,
+        4,
+        6,
+        6
+      ],
+      "points_type": 3,
+      "core_badges": [
+        80894001,
+        80894002,
+        80894003,
+        80894004,
+        80894006,
+        80894007
+      ],
+      "category_name": "三对"
+    },
+    {
+      "id": 31,
+      "points": [
+        1,
+        1,
+        5,
+        5,
+        6,
+        6
+      ],
+      "points_type": 3,
+      "core_badges": [
+        80894001,
+        80894002,
+        80894003,
+        80894004,
+        80894006,
+        80894007
+      ],
+      "category_name": "三对"
+    },
+    {
+      "id": 32,
+      "points": [
+        2,
+        2,
+        3,
+        3,
+        4,
+        4
+      ],
+      "points_type": 3,
+      "core_badges": [
+        80894001,
+        80894002,
+        80894003,
+        80894004,
+        80894006,
+        80894007
+      ],
+      "category_name": "三对"
+    },
+    {
+      "id": 33,
+      "points": [
+        2,
+        2,
+        3,
+        3,
+        5,
+        5
+      ],
+      "points_type": 3,
+      "core_badges": [
+        80894001,
+        80894002,
+        80894003,
+        80894004,
+        80894006,
+        80894007
+      ],
+      "category_name": "三对"
+    },
+    {
+      "id": 34,
+      "points": [
+        2,
+        2,
+        3,
+        3,
+        6,
+        6
+      ],
+      "points_type": 3,
+      "core_badges": [
+        80894001,
+        80894002,
+        80894003,
+        80894004,
+        80894006,
+        80894007
+      ],
+      "category_name": "三对"
+    },
+    {
+      "id": 35,
+      "points": [
+        2,
+        2,
+        4,
+        4,
+        5,
+        5
+      ],
+      "points_type": 3,
+      "core_badges": [
+        80894001,
+        80894002,
+        80894003,
+        80894004,
+        80894006,
+        80894007
+      ],
+      "category_name": "三对"
+    },
+    {
+      "id": 36,
+      "points": [
+        2,
+        2,
+        4,
+        4,
+        6,
+        6
+      ],
+      "points_type": 3,
+      "core_badges": [
+        80894001,
+        80894002,
+        80894003,
+        80894004,
+        80894006,
+        80894007
+      ],
+      "category_name": "三对"
+    },
+    {
+      "id": 37,
+      "points": [
+        2,
+        2,
+        5,
+        5,
+        6,
+        6
+      ],
+      "points_type": 3,
+      "core_badges": [
+        80894001,
+        80894002,
+        80894003,
+        80894004,
+        80894006,
+        80894007
+      ],
+      "category_name": "三对"
+    },
+    {
+      "id": 38,
+      "points": [
+        3,
+        3,
+        4,
+        4,
+        5,
+        5
+      ],
+      "points_type": 3,
+      "core_badges": [
+        80894001,
+        80894002,
+        80894003,
+        80894004,
+        80894006,
+        80894007
+      ],
+      "category_name": "三对"
+    },
+    {
+      "id": 39,
+      "points": [
+        3,
+        3,
+        4,
+        4,
+        6,
+        6
+      ],
+      "points_type": 3,
+      "core_badges": [
+        80894001,
+        80894002,
+        80894003,
+        80894004,
+        80894006,
+        80894007
+      ],
+      "category_name": "三对"
+    },
+    {
+      "id": 40,
+      "points": [
+        3,
+        3,
+        5,
+        5,
+        6,
+        6
+      ],
+      "points_type": 3,
+      "core_badges": [
+        80894001,
+        80894002,
+        80894003,
+        80894004,
+        80894006,
+        80894007
+      ],
+      "category_name": "三对"
+    },
+    {
+      "id": 41,
+      "points": [
+        4,
+        4,
+        5,
+        5,
+        6,
+        6
+      ],
+      "points_type": 3,
+      "core_badges": [
+        80894001,
+        80894002,
+        80894003,
+        80894004,
+        80894006,
+        80894007
+      ],
+      "category_name": "三对"
+    },
+    {
+      "id": 42,
+      "points": [
+        1,
+        1,
+        1
+      ],
+      "points_type": 4,
+      "core_badges": [
+        80894001,
+        80894002,
+        80894003,
+        80894006,
+        80894007
+      ],
+      "category_name": "三同点"
+    },
+    {
+      "id": 43,
+      "points": [
+        2,
+        2,
+        2
+      ],
+      "points_type": 4,
+      "core_badges": [
+        80894001,
+        80894002,
+        80894003,
+        80894006,
+        80894007
+      ],
+      "category_name": "三同点"
+    },
+    {
+      "id": 44,
+      "points": [
+        3,
+        3,
+        3
+      ],
+      "points_type": 4,
+      "core_badges": [
+        80894001,
+        80894002,
+        80894003,
+        80894006,
+        80894007
+      ],
+      "category_name": "三同点"
+    },
+    {
+      "id": 45,
+      "points": [
+        4,
+        4,
+        4
+      ],
+      "points_type": 4,
+      "core_badges": [
+        80894001,
+        80894002,
+        80894003,
+        80894006,
+        80894007
+      ],
+      "category_name": "三同点"
+    },
+    {
+      "id": 46,
+      "points": [
+        5,
+        5,
+        5
+      ],
+      "points_type": 4,
+      "core_badges": [
+        80894001,
+        80894002,
+        80894003,
+        80894006,
+        80894007
+      ],
+      "category_name": "三同点"
+    },
+    {
+      "id": 47,
+      "points": [
+        6,
+        6,
+        6
+      ],
+      "points_type": 4,
+      "core_badges": [
+        80894001,
+        80894002,
+        80894003,
+        80894006,
+        80894007
+      ],
+      "category_name": "三同点"
+    },
+    {
+      "id": 48,
+      "points": [
+        1,
+        1,
+        1,
+        1
+      ],
+      "points_type": 5,
+      "core_badges": [
+        80894001,
+        80894002,
+        80894003,
+        80894006,
+        80894007
+      ],
+      "category_name": "四同点"
+    },
+    {
+      "id": 49,
+      "points": [
+        2,
+        2,
+        2,
+        2
+      ],
+      "points_type": 5,
+      "core_badges": [
+        80894001,
+        80894002,
+        80894003,
+        80894006,
+        80894007
+      ],
+      "category_name": "四同点"
+    },
+    {
+      "id": 50,
+      "points": [
+        3,
+        3,
+        3,
+        3
+      ],
+      "points_type": 5,
+      "core_badges": [
+        80894001,
+        80894002,
+        80894003,
+        80894006,
+        80894007
+      ],
+      "category_name": "四同点"
+    },
+    {
+      "id": 51,
+      "points": [
+        4,
+        4,
+        4,
+        4
+      ],
+      "points_type": 5,
+      "core_badges": [
+        80894001,
+        80894002,
+        80894003,
+        80894006,
+        80894007
+      ],
+      "category_name": "四同点"
+    },
+    {
+      "id": 52,
+      "points": [
+        5,
+        5,
+        5,
+        5
+      ],
+      "points_type": 5,
+      "core_badges": [
+        80894001,
+        80894002,
+        80894003,
+        80894006,
+        80894007
+      ],
+      "category_name": "四同点"
+    },
+    {
+      "id": 53,
+      "points": [
+        6,
+        6,
+        6,
+        6
+      ],
+      "points_type": 5,
+      "core_badges": [
+        80894001,
+        80894002,
+        80894003,
+        80894006,
+        80894007
+      ],
+      "category_name": "四同点"
+    },
+    {
+      "id": 54,
+      "points": [
+        1,
+        1,
+        1,
+        1,
+        1
+      ],
+      "points_type": 6,
+      "core_badges": [
+        80894001,
+        80894002,
+        80894003,
+        80894006,
+        80894007
+      ],
+      "category_name": "五同点"
+    },
+    {
+      "id": 55,
+      "points": [
+        2,
+        2,
+        2,
+        2,
+        2
+      ],
+      "points_type": 6,
+      "core_badges": [
+        80894001,
+        80894002,
+        80894003,
+        80894006,
+        80894007
+      ],
+      "category_name": "五同点"
+    },
+    {
+      "id": 56,
+      "points": [
+        3,
+        3,
+        3,
+        3,
+        3
+      ],
+      "points_type": 6,
+      "core_badges": [
+        80894001,
+        80894002,
+        80894003,
+        80894006,
+        80894007
+      ],
+      "category_name": "五同点"
+    },
+    {
+      "id": 57,
+      "points": [
+        4,
+        4,
+        4,
+        4,
+        4
+      ],
+      "points_type": 6,
+      "core_badges": [
+        80894001,
+        80894002,
+        80894003,
+        80894006,
+        80894007
+      ],
+      "category_name": "五同点"
+    },
+    {
+      "id": 58,
+      "points": [
+        5,
+        5,
+        5,
+        5,
+        5
+      ],
+      "points_type": 6,
+      "core_badges": [
+        80894001,
+        80894002,
+        80894003,
+        80894006,
+        80894007
+      ],
+      "category_name": "五同点"
+    },
+    {
+      "id": 59,
+      "points": [
+        6,
+        6,
+        6,
+        6,
+        6
+      ],
+      "points_type": 6,
+      "core_badges": [
+        80894001,
+        80894002,
+        80894003,
+        80894006,
+        80894007
+      ],
+      "category_name": "五同点"
+    },
+    {
+      "id": 60,
+      "points": [
+        1,
+        1,
+        1,
+        1,
+        1,
+        1
+      ],
+      "points_type": 9,
+      "core_badges": [
+        80894001,
+        80894002,
+        80894003,
+        80894006,
+        80894007
+      ],
+      "category_name": "六同点"
+    },
+    {
+      "id": 61,
+      "points": [
+        2,
+        2,
+        2,
+        2,
+        2,
+        2
+      ],
+      "points_type": 9,
+      "core_badges": [
+        80894001,
+        80894002,
+        80894003,
+        80894006,
+        80894007
+      ],
+      "category_name": "六同点"
+    },
+    {
+      "id": 62,
+      "points": [
+        3,
+        3,
+        3,
+        3,
+        3,
+        3
+      ],
+      "points_type": 9,
+      "core_badges": [
+        80894001,
+        80894002,
+        80894003,
+        80894006,
+        80894007
+      ],
+      "category_name": "六同点"
+    },
+    {
+      "id": 63,
+      "points": [
+        4,
+        4,
+        4,
+        4,
+        4,
+        4
+      ],
+      "points_type": 9,
+      "core_badges": [
+        80894001,
+        80894002,
+        80894003,
+        80894006,
+        80894007
+      ],
+      "category_name": "六同点"
+    },
+    {
+      "id": 64,
+      "points": [
+        5,
+        5,
+        5,
+        5,
+        5,
+        5
+      ],
+      "points_type": 9,
+      "core_badges": [
+        80894001,
+        80894002,
+        80894003,
+        80894006,
+        80894007
+      ],
+      "category_name": "六同点"
+    },
+    {
+      "id": 65,
+      "points": [
+        6,
+        6,
+        6,
+        6,
+        6,
+        6
+      ],
+      "points_type": 9,
+      "core_badges": [
+        80894001,
+        80894002,
+        80894003,
+        80894006,
+        80894007
+      ],
+      "category_name": "六同点"
+    }
+  ]
+}

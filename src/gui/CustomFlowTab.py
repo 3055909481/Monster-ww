@@ -102,6 +102,7 @@ class _StepRow(QWidget):
 
 class CustomFlowTab(CustomTab):
     icon = 'layers'
+    nav_section = 'automation'
 
     def __init__(self):
         self._executor = None

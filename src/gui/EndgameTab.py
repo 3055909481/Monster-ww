@@ -1319,6 +1319,7 @@ class _KuroImportDialog(Dialog):
 
 
 class EndgameTab(CustomTab):
+    nav_section = 'combat'
     # 后台线程干完活, 把(回调, 结果, 异常)交回界面线程
     background_done = Signal(object, object, object)
 

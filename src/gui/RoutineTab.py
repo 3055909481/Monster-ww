@@ -114,6 +114,7 @@ class _StepRow(QWidget):
 
 class RoutineTab(CustomTab):
     icon = 'tasks'
+    nav_section = 'automation'
 
     def __init__(self):
         self._executor = None

@@ -762,19 +762,43 @@ class BaseCombatTask(CombatCheck):
         parent_task = getattr(executor, 'current_task', None) if executor is not None else None
         try:
             with delegate_sleep_check(parent_task, self):
-                combat_start = time.monotonic()
-                while self.in_combat():
-                    if combat_time_out and time.monotonic() - combat_start > combat_time_out:
-                        logger.warning(f'combat_once exceeded timeout {combat_time_out}s; aborting combat loop')
-                        self.raise_not_in_combat('combat_once timed out')
-                    logger.debug(f'combat_once loop {self.chars}')
+                if self.combat_axis_enabled():
                     try:
-                        self.get_current_char().perform()
-                    except StuckCharTurnException as e:
-                        logger.warning(f'combat_once aborting stuck char turn: {e}')
-                        current = self.get_current_char(raise_exception=False)
-                        if current is not None:
-                            current.switch_next_char()
+                        if self._combat_loop_axis():
+                            handled_by_axis = True
+                        else:
+                            handled_by_axis = False
+                    except (CharDeadException, NotInCombatException, TeamChangedException):
+                        raise
+                    except Exception as axis_err:
+                        logger.warning(f'combat axis error, falling back to character scripts: {axis_err}')
+                        handled_by_axis = False
+                else:
+                    handled_by_axis = False
+                if not handled_by_axis:
+                    combat_start = time.monotonic()
+                    while self.in_combat():
+                        if combat_time_out and time.monotonic() - combat_start > combat_time_out:
+                            logger.warning(f'combat_once exceeded timeout {combat_time_out}s; aborting combat loop')
+                            self.raise_not_in_combat('combat_once timed out')
+                        logger.debug(f'combat_once loop {self.chars}')
+                        try:
+                            current_char = self.get_current_char()
+                            was_macro = bool(
+                                current_char is not None
+                                and callable(getattr(current_char, 'skip_combat_check', None))
+                                and current_char.skip_combat_check()
+                            )
+                            current_char.perform()
+                            # Macro chars hand control back after a fixed sequence: clear cached
+                            # combat state so the next in_combat() check re-evaluates fresh frames.
+                            if was_macro and hasattr(self, 'scene') and hasattr(self.scene, 'set_not_in_combat'):
+                                self.scene.set_not_in_combat()
+                        except StuckCharTurnException as e:
+                            logger.warning(f'combat_once aborting stuck char turn: {e}')
+                            current = self.get_current_char(raise_exception=False)
+                            if current is not None:
+                                current.switch_next_char()
             revive_popup = 'revive_confirm_hcenter_vcenter'
             if self.find_one(revive_popup, threshold=0.8) and not self.in_team()[0]:
                 self.next_frame()
@@ -802,6 +826,68 @@ class BaseCombatTask(CombatCheck):
                 self._revive_on_combat_exit(NotInCombatException('switch_healer triggered revive popup'))
         self.wait_in_team_and_world(time_out=10, raise_if_not_found=False)
         return result
+
+    def combat_axis_enabled(self):
+        """Return True when Cloud Game -> Enable Combat Axis is turned on."""
+        try:
+            from src.combat.axis_settings import axis_enabled
+            return bool(axis_enabled())
+        except Exception as error:
+            logger.debug(f'combat axis switch read failed: {error}')
+            return False
+
+    def _combat_loop_axis(self):
+        """Run one fight using the fixed timeline combat axis; returns True if handled."""
+        from src.combat import axis_settings
+        from src.combat.axis_driver import (
+            AxisDriver, AXIS_ATTACK_CLICK_INTERVAL, AXIS_HEAVY_HOLD_MS,
+            AXIS_COMBAT_CHECK_INTERVAL,
+        )
+        from src.task import CombatAxis as axis
+
+        mode = axis_settings.mode_for_task(self)
+        store = axis_settings.load_axis_store()
+        modules = axis.active_modules(store, mode)
+        driver = AxisDriver(self)
+        clock = axis.RotationClock(
+            modules, driver.now(), AXIS_ATTACK_CLICK_INTERVAL,
+            axis.active_slot_times(store, mode), axis.active_slot_order(store, mode),
+            background_idle=True, start_slot=driver.current_slot(),
+        )
+        runner = axis.AxisRunner(
+            driver, clock, heavy_hold_ms=AXIS_HEAVY_HOLD_MS,
+            on_event=lambda name, *args: logger.debug(f'axis event {name} {args}'),
+        )
+        self.log_info(f'CombatAxis: running {mode} timeline ({len(modules)} modules)')
+        next_combat_check = 0.0
+        try:
+            while True:
+                now = driver.now()
+                if now >= next_combat_check:
+                    if not self.in_combat():
+                        break
+                    next_combat_check = now + AXIS_COMBAT_CHECK_INTERVAL
+                if not runner.step(now):
+                    break
+                self.sleep(axis.AxisRunner.TICK)
+        finally:
+            driver.release()
+        return True
+
+    def _axis_select_slot(self, slot):
+        """Switch to character slot (1-3) and verify the switch succeeded."""
+        index = slot - 1
+        try:
+            self.send_key(str(slot), 65, after_sleep=0.05)
+            self.next_frame()
+            try:
+                _, current, _ = self.in_team()
+            except Exception:
+                return True
+            return current is None or current == index
+        except Exception as error:
+            logger.warning(f'combat axis switch failed slot={slot}: {error}')
+            return False
 
     def run_in_circle_to_find_echo(self, circle_count=3):
         """通过绕圈移动来尝试拾取声骸。

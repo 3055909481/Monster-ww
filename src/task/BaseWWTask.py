@@ -10,7 +10,7 @@ from typing import List
 import numpy as np
 
 from Mon import BaseTask, Logger, TriggerTask, find_boxes_by_name, og, find_color_rectangles, mask_white, Box
-from Mon import CannotFindException
+from Mon import CannotFindException, TaskDisabledException
 from Mon.task.exceptions import WaitFailedException
 import cv2
 
@@ -19,6 +19,26 @@ from src.scene.WWScene import WWScene
 from src.task import BossBook
 
 logger = Logger.get_logger(__name__)
+
+
+def invert_for_ocr(image):
+    """OCR invert preprocessing: white text -> black text, bright bg -> dark bg."""
+    if image is None:
+        return image
+    return 255 - image
+
+
+COMBAT_END_NOTICE_RE = re.compile(
+    r'挑战成功|挑戰成功|挑战完成(?!条件)|挑戰完成(?!條件)|挑战结束|挑戰結束|'
+    r'战斗结束|戰鬥結束|战斗胜利|戰鬥勝利|挑战胜利|挑戰勝利|'
+    r'讨伐成功|討伐成功|讨伐完成|討伐完成|征讨完成|征討完成|清理完成|清除完成|任务完成|任務完成|'
+    r'Challenge\s*(?:Complete|Success|Clear)',
+    re.IGNORECASE,
+)
+COMBAT_END_CENTER_BOX = (0.20, 0.20, 0.80, 0.72)
+COMBAT_END_LEFT_BOX = (0.0, 0.06, 0.38, 0.60)
+COMBAT_END_NOTICE_TTL = 0.6
+PICKUP_PROMPT_BOX = (0.22, 0.28, 0.82, 0.80)
 number_re = re.compile(r'(\d+)')
 stamina_re = re.compile(r'(\d+)/(\d+)')
 _BACKUP_CRYSTAL_OK_RE = re.compile(r'单\s*质|單\s*質', re.IGNORECASE)
@@ -457,6 +477,125 @@ class BaseWWTask(BaseTask):
     def find_f_with_claim_text(self):
         return self.find_f_with_text(target_text=[re.compile('领取|領取|Claim', re.IGNORECASE)])
 
+    def ocr_match_with_invert(self, *args, match=None, name=None, **kwargs):
+        """Run OCR normally; fall back to inverted colors only when nothing matched."""
+        boxes = self.ocr(*args, match=match, name=name, **kwargs) or []
+        if boxes:
+            return boxes
+        if kwargs.get('frame_processor') is not None or not match:
+            return boxes
+        try:
+            inverted = self.ocr(*args, match=match, name=name,
+                                frame_processor=invert_for_ocr, **kwargs) or []
+        except TaskDisabledException:
+            raise
+        except Exception as e:
+            self.log_debug(f'OCR invert fallback failed {name or match}: {e}')
+            return boxes
+        if inverted:
+            self.log_debug(f'OCR invert fallback hit {name or match}: {len(inverted)}')
+        return inverted
+
+    def wait_screen_stable(self, max_wait=0.35, threshold=6.0):
+        """Wait until consecutive fresh frames settle before OCR (reduces motion blur misses)."""
+        def grab_small():
+            try:
+                frame = self.next_frame()
+                if frame is None:
+                    frame = getattr(self, 'frame', None)
+                if frame is None:
+                    return None
+                return cv2.resize(cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY), (64, 36))
+            except TaskDisabledException:
+                raise
+            except Exception:
+                return None
+
+        prev = grab_small()
+        if prev is None:
+            return
+        deadline = time.monotonic() + max(0.0, float(max_wait or 0))
+        while time.monotonic() < deadline:
+            self.sleep(0.08)
+            cur = grab_small()
+            if cur is None:
+                return
+            if float(cv2.absdiff(prev, cur).mean()) < threshold:
+                return
+            prev = cur
+
+    def check_combat_end_notice(self):
+        """Check center & left banners for explicit combat completion text (TTL-cached)."""
+        if not self._can_probe_attr('ocr'):
+            return False
+        now = time.monotonic()
+        last_at = getattr(self, '_combat_end_notice_at', -999.0)
+        if now - last_at < COMBAT_END_NOTICE_TTL:
+            return bool(getattr(self, '_combat_end_notice_hit', False))
+        self._combat_end_notice_at = now
+        hit = False
+        for key, box in (('center', COMBAT_END_CENTER_BOX), ('left', COMBAT_END_LEFT_BOX)):
+            try:
+                found = self.ocr_match_with_invert(
+                    box=self.box_of_screen(*box, name=f'combat_end_{key}'),
+                    match=COMBAT_END_NOTICE_RE,
+                    name=f'combat_end_{key}',
+                )
+            except TaskDisabledException:
+                raise
+            except Exception as error:
+                self.log_debug(f'combat end notice OCR failed ({key}): {error}')
+                found = []
+            if found:
+                self.log_info(f'Detected combat end notice ({key}): {getattr(found[0], "name", found[0])}')
+                hit = True
+                break
+        self._combat_end_notice_hit = hit
+        return hit
+
+    def pickup_prompt_white_lines_present(self):
+        """Detect two thin horizontal white border lines around the pickup prompt without OCR."""
+        frame = getattr(self, 'frame', None)
+        if frame is None or getattr(frame, 'size', 0) == 0 or getattr(frame, 'ndim', 0) != 3:
+            return False
+        h, w = frame.shape[:2]
+        x1, y1, x2, y2 = (int(v) for v in (
+            PICKUP_PROMPT_BOX[0] * w, PICKUP_PROMPT_BOX[1] * h,
+            PICKUP_PROMPT_BOX[2] * w, PICKUP_PROMPT_BOX[3] * h,
+        ))
+        crop = frame[max(0, y1):min(h, y2), max(0, x1):min(w, x2)]
+        if crop.size == 0 or crop.shape[0] < 10 or crop.shape[1] < 40:
+            return False
+        pixels = crop.astype(np.int16)
+        max_c = pixels.max(axis=2)
+        min_c = pixels.min(axis=2)
+        white = ((max_c >= 200) & ((max_c - min_c) <= 45)).astype(np.uint8) * 255
+        kernel_w = max(18, crop.shape[1] // 35)
+        horizontal = cv2.morphologyEx(
+            white, cv2.MORPH_OPEN, cv2.getStructuringElement(cv2.MORPH_RECT, (kernel_w, 1)))
+        contours, _ = cv2.findContours(horizontal, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+        lines = []
+        for contour in contours:
+            bx, by, bw, bh = cv2.boundingRect(contour)
+            if bw < crop.shape[1] * 0.18:
+                continue
+            if bh > max(4, crop.shape[0] * 0.015):
+                continue
+            if bw / max(1, bh) < 10:
+                continue
+            lines.append((by, bx, bw))
+        if len(lines) < 2:
+            return False
+        lines.sort()
+        for i in range(len(lines)):
+            for j in range(i + 1, len(lines)):
+                dy = lines[j][0] - lines[i][0]
+                if crop.shape[0] * 0.04 <= dy <= crop.shape[0] * 0.35:
+                    overlap = min(lines[i][1] + lines[i][2], lines[j][1] + lines[j][2]) - max(lines[i][1], lines[j][1])
+                    if overlap >= min(lines[i][2], lines[j][2]) * 0.5:
+                        return True
+        return False
+
     def find_f_with_text(self, target_text=None):
         f = self.find_one(Labels.pick_up_f_hcenter_vcenter, box=self.f_search_box, threshold=0.8)
         if not f:
@@ -478,7 +617,7 @@ class BaseWWTask(BaseTask):
         if target_text:
             search_text_box = f.copy(x_offset=f.width * 5.2, width_offset=f.width * 6, height_offset=4.5 * f.height,
                                      y_offset=-0.8 * f.height, name='search_text_box')
-            text = self.ocr(box=search_text_box, match=target_text)
+            text = self.ocr_match_with_invert(box=search_text_box, match=target_text)
             logger.debug(f'found f with text {text}, target_text {target_text}')
             if text:
                 if text[0].y > search_text_box.y + f.height * 1:
