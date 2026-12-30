@@ -1,12 +1,12 @@
 {
   "schema": 1,
-  "generated_at": "2026-12-30T14:47:00+00:00",
-  "run_id": "52769498111",
-  "commit": "6bdb47fe1c3cacd9a301d6c5524ffe032daab302",
-  "build_tag": "v1.1.165",
-  "app_slug": "spruce-delta",
-  "app_title": "Spruce-Delta",
-  "log_basename": "Spruce-Delta-runtime",
-  "notifier_app_user_model_id": "Spruce-Delta.Shell",
-  "mutex_marker_prefix": "spruce-delta-script-"
+  "generated_at": "2026-12-30T15:20:24+00:00",
+  "run_id": "52776164395",
+  "commit": "f136230089315857810892e585f65bc5bff0de59",
+  "build_tag": "v1.1.166",
+  "app_slug": "beryl-kestrel",
+  "app_title": "Beryl-Kestrel",
+  "log_basename": "Beryl-Kestrel-runtime",
+  "notifier_app_user_model_id": "Beryl-Kestrel.Shell",
+  "mutex_marker_prefix": "beryl-kestrel-script-"
 }
