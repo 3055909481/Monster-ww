@@ -224,6 +224,71 @@ class TestCloudPointerLockAndOcr(unittest.TestCase):
         self.assertTrue(cloud_restart.restart_browser(t))
         self.assertEqual(browser_cfg['user_data_dir'], 'C:/profiles/acct1')
 
+    def test_mcp_list_and_read_screenshots(self):
+        import os
+        import tempfile
+        from PIL import Image as PILImage
+        from Mon.core.mcp_runner import McpTaskRunner
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td) / 'screenshots'
+            (root / 'sub').mkdir(parents=True)
+            old_img = root / 'walk_to_treasure_timeout_old.png'
+            new_img = root / 'sub' / 'tacet_claim_fail_1.png'
+            txt_file = root / 'notes.txt'
+            PILImage.new('RGB', (1920, 1080), (20, 40, 60)).save(old_img)
+            PILImage.new('RGB', (1920, 1080), (100, 120, 140)).save(new_img)
+            txt_file.write_text('not an image', encoding='utf-8')
+            os.utime(old_img, (1000, 1000))
+            os.utime(new_img, (2000, 2000))
+
+            runner = McpTaskRunner.__new__(McpTaskRunner)
+            runner.screenshot_service = Mock(screenshot_folder=str(root))
+
+            listing = runner.list_screenshots(limit=10)
+            self.assertEqual(listing['total_matched'], 2)
+            self.assertEqual(listing['files'][0]['file'], 'sub/tacet_claim_fail_1.png')
+            self.assertEqual(listing['files'][1]['file'], 'walk_to_treasure_timeout_old.png')
+
+            filtered = runner.list_screenshots(contains='tacet_claim')
+            self.assertEqual(filtered['returned'], 1)
+            self.assertEqual(filtered['files'][0]['file'], 'sub/tacet_claim_fail_1.png')
+
+            with self.assertRaises(ValueError):
+                runner.list_screenshots(subdir='../outside')
+
+            data_jpg, fmt_jpg = runner.read_screenshot('sub/tacet_claim_fail_1.png', max_width=640, format='jpeg')
+            self.assertEqual(fmt_jpg, 'jpeg')
+            self.assertTrue(data_jpg.startswith(b'\xff\xd8'))
+            import io
+            with PILImage.open(io.BytesIO(data_jpg)) as decoded:
+                self.assertEqual(decoded.width, 640)
+                self.assertEqual(decoded.height, 360)
+
+            data_png, fmt_png = runner.read_screenshot('walk_to_treasure_timeout_old.png', max_width=0, format='png')
+            self.assertEqual(fmt_png, 'png')
+            self.assertTrue(data_png.startswith(b'\x89PNG'))
+
+            with self.assertRaises(ValueError):
+                runner.read_screenshot('../outside.png')
+            with self.assertRaises(ValueError):
+                runner.read_screenshot('notes.txt')
+
+    def test_browser_cdp_page_on_load_and_reload(self):
+        from Mon.device.browser_cdp import Page
+
+        page = Page.__new__(Page)
+        page._event_handlers = {}
+        page._loaded = set()
+        page._main_frame = Mock(id='main')
+        page._notify = Mock()
+        seen = []
+        page.on('load', lambda p: seen.append(p))
+        page._on_lifecycle({'name': 'load', 'frameId': 'main', 'loaderId': 'L1'})
+        self.assertEqual(seen, [page])
+        self.assertIn('L1', page._loaded)
+        self.assertTrue(hasattr(Page, 'reload'))
+
 
 if __name__ == '__main__':
     unittest.main()

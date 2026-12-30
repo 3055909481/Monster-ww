@@ -300,6 +300,8 @@ class DomainTask(WWOneTimeTask, BaseCombatTask):
                 return False, must_use
             except ClaimRewardException as claim_error:
                 self._last_recovery_reason = 'claim'
+                if hasattr(self, '_save_error_screenshot'):
+                    self._save_error_screenshot('domain_claim_fail')
                 self.log_warning(self.tr('farm_in_domain: claim reward failed ({error}), exiting domain to retry').format(error=claim_error))
                 self.make_sure_in_world()
                 self._domain_runs_done = runs

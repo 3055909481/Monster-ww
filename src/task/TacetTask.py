@@ -239,6 +239,8 @@ class TacetTask(WWOneTimeTask, BaseCombatTask):
                     # 领奖识别失败：计入重试上限，退本回主页后从 F2 重新进本，
                     # 而不是冒泡到框架直接停任务。
                     recovery_retries += 1
+                    if hasattr(self, '_save_error_screenshot'):
+                        self._save_error_screenshot(f'tacet_claim_fail_{recovery_retries}')
                     if recovery_retries >= max_recovery_retries:
                         self.log_info(self.tr('farm_tacet: exceeded recovery retries ({max_recovery_retries}), stop farming').format(max_recovery_retries=max_recovery_retries),
                                       notify=True)
@@ -254,6 +256,8 @@ class TacetTask(WWOneTimeTask, BaseCombatTask):
                     # 领奖标记未出现也计一次恢复。连续失败时退本重进，避免
                     # 原逻辑 esc_cancel()+continue 在同一状态无限循环。
                     recovery_retries += 1
+                    if hasattr(self, '_save_error_screenshot'):
+                        self._save_error_screenshot(f'tacet_no_claim_stamina_{recovery_retries}')
                     if recovery_retries >= max_recovery_retries:
                         self.log_info(self.tr('farm_tacet: exceeded recovery retries ({max_recovery_retries}), stop farming').format(max_recovery_retries=max_recovery_retries),
                                       notify=True)

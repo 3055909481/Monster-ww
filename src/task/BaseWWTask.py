@@ -43,6 +43,20 @@ COMBAT_END_CENTER_BOX = (0.20, 0.20, 0.80, 0.72)
 COMBAT_END_LEFT_BOX = (0.0, 0.06, 0.38, 0.60)
 COMBAT_END_NOTICE_TTL = 0.6
 PICKUP_PROMPT_BOX = (0.22, 0.28, 0.82, 0.80)
+_BOSS_BOOK_CATEGORY_PATTERNS = {
+    'moni': re.compile(r'模拟领域|模擬領域|Simulation\s*Challenge|シミュレーション領域|시뮬레이션\s*영역', re.IGNORECASE),
+    'ningsu': re.compile(r'凝素领域|凝素領域|Forgery\s*Challenge|凝素領域|응소\s*영역', re.IGNORECASE),
+    'qiangdi': re.compile(r'讨伐强敌|討伐強敵|Boss\s*Challenge|強敵討伐|강적\s*토벌', re.IGNORECASE),
+    'zhange': re.compile(r'战歌重奏|戰歌重奏|Weekly\s*Challenge|戦歌の重奏|전가\s*중주', re.IGNORECASE),
+    'wuyin': re.compile(r'无音清剿|無音清剿|Tacet\s*Suppression|無音掃討|무음\s*소탕', re.IGNORECASE),
+    'canxiang': re.compile(r'梦魇残象|夢魘殘象|Nightmare\s*(?:Echo|Nest)|夢魘残像|악몽\s*잔상', re.IGNORECASE),
+    'mengyan': re.compile(r'梦魇讨伐|夢魘討伐|Special\s*Nightmare|夢魘討伐|악몽\s*토벌', re.IGNORECASE),
+}
+_SIMULATION_ROW_RE = re.compile(
+    r'武器与技能素材|武器與技能素材|共鸣者经验|共鳴者經驗|武器经验|武器經驗|贝币|貝幣|'
+    r'Resonator\s*EXP|Weapon\s*EXP|Shell\s*Credit',
+    re.IGNORECASE,
+)
 number_re = re.compile(r'(\d+)')
 stamina_re = re.compile(r'(\d+)/(\d+)')
 _BACKUP_CRYSTAL_OK_RE = re.compile(r'单\s*质|單\s*質', re.IGNORECASE)
@@ -845,12 +859,26 @@ class BaseWWTask(BaseTask):
         return "w" if delta_y > 0 else "s"
 
     def find_treasure_icon(self):
-        threshold = 0.72 if _cloud_mode(self) else 0.8
-        box = self.box_of_screen(0.03, 0.1, 0.97, 0.88, hcenter=True, vcenter=True)
+        is_cloud = _cloud_mode(self)
+        threshold = 0.72 if is_cloud else 0.8
+        box = self.box_of_screen(0.01, 0.06, 0.99, 0.92, hcenter=True, vcenter=True)
         # Downscaling blurs the thin icon when it starts on odd pixels (0.79 instead of 0.99 at 1440p).
         # Check at full size before reporting it missing.
-        return (self.find_one('treasure_icon', box=box, threshold=threshold, target_height=720)
-                or self.find_one('treasure_icon', box=box, threshold=threshold))
+        hit = (self.find_one('treasure_icon', box=box, threshold=threshold, target_height=720)
+               or self.find_one('treasure_icon', box=box, threshold=threshold))
+        if hit or not is_cloud:
+            return hit
+        # Cloud streaming compression/scaling can push valid icons slightly below 0.72;
+        # retry at 0.64 on native resolution while ignoring top-left minimap hits.
+        fallback = self.find_one('treasure_icon', box=box, threshold=0.64)
+        if fallback:
+            w = max(1, int(getattr(self, 'width', 0) or 1920))
+            h = max(1, int(getattr(self, 'height', 0) or 1080))
+            cx, cy = fallback.center()
+            if cx < 0.16 * w and cy < 0.24 * h:
+                return None
+            return fallback
+        return None
 
     # 前台输入(SendInput)下脚本自己按的 F 会改按键状态, 让 "按 F 开战" 把
     # 开箱/领奖的 F 误判成玩家开战。发键前通知 watcher, 这段上升沿会被忽略。
@@ -1761,6 +1789,15 @@ class BaseWWTask(BaseTask):
                 self.click(confirm, after_sleep=2)
         return True
 
+    def _save_error_screenshot(self, name):
+        shot = getattr(self, 'screenshot', None)
+        if not callable(shot):
+            return
+        try:
+            shot(name)
+        except Exception as err:
+            logger.debug(f'error screenshot {name} failed: {err}')
+
     def walk_to_treasure(self, send_f=True, raise_if_not_found=True):
         self.log_info(self.tr('start walk_to_treasure'))
         if self.find_challenge_failed_exit():
@@ -1778,6 +1815,64 @@ class BaseWWTask(BaseTask):
             last_check[0] = now
             return bool(self.find_challenge_failed_exit())
 
+        def _raise_abort():
+            if check_combat and self.in_combat():
+                raise RuntimeError('combat resumed while waiting for treasure')
+            if self.find_challenge_failed_exit():
+                raise RuntimeError('challenge failed screen detected')
+
+        def _ensure_treasure_visible(end_cond):
+            if self.find_treasure_icon() or end_cond():
+                return True
+            can_send = (
+                'send_key' in getattr(self, '__dict__', {})
+                or getattr(getattr(self, '_executor', None), 'interaction', None) is not None
+            )
+            if not can_send or not callable(getattr(self, 'send_key', None)):
+                return False
+            aborted = False
+
+            def _visible_or_aborted():
+                nonlocal aborted
+                if _aborted():
+                    aborted = True
+                    return True
+                return bool(end_cond() or self.find_treasure_icon())
+
+            if callable(getattr(self, 'wait_until', None)) and (
+                'wait_until' in getattr(self, '__dict__', {})
+                or getattr(getattr(self, '_executor', None), 'wait_condition', None) is not None
+            ):
+                self.wait_until(_visible_or_aborted, time_out=3.0, raise_if_not_found=False)
+                if aborted:
+                    _raise_abort()
+                if end_cond() or self.find_treasure_icon():
+                    return True
+
+            for key, down_time in (('s', 0.45), ('a', 0.45), ('d', 0.55), ('w', 0.55)):
+                self.send_key(key, down_time=down_time, after_sleep=0.35)
+                if callable(getattr(self, 'next_frame', None)):
+                    self.next_frame()
+                if _aborted():
+                    _raise_abort()
+                if end_cond() or self.find_treasure_icon():
+                    return True
+            return False
+
+        def _log_treasure_timeout_probe():
+            self._save_error_screenshot('walk_to_treasure_timeout')
+            try:
+                wide_box = self.box_of_screen(0.01, 0.06, 0.99, 0.92, hcenter=True, vcenter=True)
+                probe = self.find_one('treasure_icon', box=wide_box, threshold=0.40)
+                if probe:
+                    cx, cy = probe.center()
+                    conf = float(getattr(probe, 'confidence', 0.0))
+                    self.log_warning(f'treasure_icon timeout probe: best={conf:.3f} at ({int(cx)}, {int(cy)})')
+                else:
+                    self.log_warning('treasure_icon timeout probe: none >= 0.40')
+            except Exception as probe_err:
+                logger.debug(f'treasure_icon timeout probe failed: {probe_err}')
+
         def _walk_with_reason(end_cond, timeout):
             try:
                 return self.walk_to_box(self.find_treasure_icon, time_out=timeout,
@@ -1787,10 +1882,13 @@ class BaseWWTask(BaseTask):
                     raise RuntimeError('combat resumed while waiting for treasure') from e
                 if self.find_challenge_failed_exit():
                     raise RuntimeError('challenge failed screen detected') from e
+                _log_treasure_timeout_probe()
                 raise RuntimeError('walk to treasure timed out waiting for treasure icon') from e
 
+        _ensure_treasure_visible(self.find_f_with_claim_text)
         if not _walk_with_reason(self.find_f_with_claim_text, 15):
             if not _walk_with_reason(self.find_f_with_text, 15):
+                self._save_error_screenshot('walk_to_treasure_failed')
                 raise Exception(self.tr('can not walk to treasure!'))
         if send_f:
             self.walk_until_f(time_out=2, backward_time=0, raise_if_not_found=raise_if_not_found)
@@ -3336,26 +3434,46 @@ class BaseWWTask(BaseTask):
 
     def open_boss_book(self, name, after_sleep=2):
         self.log_info(self.tr('open_boss_book {name}').format(name=name))
+        fallback_y = {
+            'ningsu': 0.4,
+            'moni': 0.3,
+            'qiangdi': 0.49,
+            'wuyin': 0.73,
+            'zhange': 0.61,
+            'canxiang': 0.83,
+            'mengyan': 0.86,
+        }
+        if name not in fallback_y:
+            raise Exception(self.tr('unknown_lang {name}').format(name=name))
         x = 0.24
         self.sleep(0.4)
-        if name == 'ningsu':
-            y = 0.4
-        elif name == 'moni':
-            y = 0.3
-        elif name == 'qiangdi':
-            y = 0.49
-        elif name == 'wuyin':
-            y = 0.73
-        elif name == 'zhange':
-            y = 0.61
-        elif name == 'canxiang':
-            y = 0.83
-        elif name == 'mengyan':
+        pattern = _BOSS_BOOK_CATEGORY_PATTERNS.get(name)
+        if pattern is not None and self._can_probe_attr('ocr'):
+            def _find_category():
+                try:
+                    found = self.ocr(0.11, 0.22, 0.36, 0.92, match=pattern, name=f'boss_book_{name}') or []
+                except TaskDisabledException:
+                    raise
+                except Exception as err:
+                    self.log_debug(f'open_boss_book OCR failed for {name}: {err}')
+                    return None
+                return found[0] if found else None
+
+            hit = _find_category()
+            if hit is None and name in ('wuyin', 'canxiang', 'mengyan'):
+                if name == 'mengyan':
+                    self.click_relative(0.356, 0.882, after_sleep=0.6)
+                elif callable(getattr(self, 'scroll_relative', None)):
+                    self.scroll_relative(0.24, 0.55, -3)
+                    self.sleep(0.5)
+                hit = _find_category()
+            if hit is not None:
+                self.log_info(f'open_boss_book {name} matched via OCR: {getattr(hit, "name", hit)}')
+                self.click(hit, after_sleep=after_sleep)
+                return
+        if name == 'mengyan':
             self.click_relative(0.356, 0.882, after_sleep=after_sleep)
-            y = 0.86
-        else:
-            raise Exception(self.tr('unknown_lang {name}').format(name=name))
-        self.click_relative(x, y, after_sleep=after_sleep, name=name)
+        self.click_relative(x, fallback_y[name], after_sleep=after_sleep, name=name)
 
     def openF2Book(self, feature="gray_book_all_monsters", *, select_tab=True):
         if hasattr(self, 'reset_to_false'):
@@ -3853,10 +3971,30 @@ class BaseWWTask(BaseTask):
         self.sleep(0.5)
         excluded = set(excluded_names or ())
         clicked_headers = set()
+        category_retried = False
         last_sig = None
         for page in range(max_pages):
             self.next_frame()
             rows, btns, action_boxes = self._scan_book_rows_with_actions(region_names=region_names)
+            wrong_category_row = None
+            if category == 'wuyin':
+                for row in rows:
+                    if not row['region'] and not row['nest'] and _SIMULATION_ROW_RE.search(str(row.get('name', ''))):
+                        wrong_category_row = row
+                        break
+            if wrong_category_row is not None:
+                if not category_retried:
+                    category_retried = True
+                    self.log_warning(
+                        f'boss book: expected wuyin but saw {wrong_category_row["name"]}; reopening category'
+                    )
+                    self.open_boss_book('wuyin')
+                    last_sig = None
+                    continue
+                self._save_error_screenshot('boss_book_wrong_category_wuyin')
+                raise DomainNotFoundException(
+                    f'Boss book remained on non-wuyin category (saw {wrong_category_row["name"]})'
+                )
             for row in rows:
                 if row['region'] or row['nest']:
                     continue
