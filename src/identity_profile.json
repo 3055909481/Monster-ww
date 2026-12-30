@@ -1,12 +1,12 @@
 {
   "schema": 1,
-  "generated_at": "2026-12-30T09:31:04+00:00",
-  "run_id": "52719082537",
-  "commit": "14d4e88938c18d0b901a1937b88720f698b36186",
-  "build_tag": "v1.1.162",
-  "app_slug": "harbor-mica",
-  "app_title": "Harbor-Mica",
-  "log_basename": "Harbor-Mica-runtime",
-  "notifier_app_user_model_id": "Harbor-Mica.Shell",
-  "mutex_marker_prefix": "harbor-mica-script-"
+  "generated_at": "2026-12-30T12:24:30+00:00",
+  "run_id": "52747142906",
+  "commit": "54736750f7987588c2541404a8611abdabdcbaff",
+  "build_tag": "v1.1.163",
+  "app_slug": "juniper-fable",
+  "app_title": "Juniper-Fable",
+  "log_basename": "Juniper-Fable-runtime",
+  "notifier_app_user_model_id": "Juniper-Fable.Shell",
+  "mutex_marker_prefix": "juniper-fable-script-"
 }

@@ -3721,3 +3721,57 @@ msgstr "数据备份"
 
 msgid "🎲 命运博弈"
 msgstr "🎲 命运博弈"
+
+msgid "Export / Import User Data"
+msgstr "导出 / 导入用户数据"
+
+msgid ""
+"Include cloud login state (cookies / per-account profiles, off by default)"
+msgstr "包含云鸣潮登录态（Cookie / 独立账号配置，默认不导出）"
+
+msgid "Export Config"
+msgstr "导出配置"
+
+msgid "Import Config"
+msgstr "导入配置"
+
+msgid "Scanning data directories..."
+msgstr "正在扫描数据目录..."
+
+msgid "{name}: {count} files"
+msgstr "{name}: {count} 个文件"
+
+msgid "(No user data found)"
+msgstr "（暂无用户数据）"
+
+msgid "Exportable data directories:"
+msgstr "当前可导出的数据目录："
+
+msgid ""
+"Current data is backed up automatically before import; restart the app after"
+" importing."
+msgstr "导入前会自动备份当前数据；跨盘导入已支持安全替换，完成后建议重启应用。"
+
+msgid "Export User Data"
+msgstr "导出用户数据"
+
+msgid "Import User Data"
+msgstr "导入用户数据"
+
+msgid "Exported {count} files ({skipped} skipped) to {name}"
+msgstr "已导出 {count} 个文件（跳过 {skipped} 个被占用文件）到 {name}"
+
+msgid "Exported {count} files to {name}"
+msgstr "已导出 {count} 个文件到 {name}"
+
+msgid "Export failed: {error}"
+msgstr "导出失败：{error}"
+
+msgid "Imported {count} files ({skipped} skipped; backup: {backup})"
+msgstr "已导入 {count} 个文件（跳过 {skipped} 个；备份目录：{backup}）"
+
+msgid "Imported {count} files. Please restart the app."
+msgstr "已导入 {count} 个文件，建议重启应用"
+
+msgid "Import failed: {error}"
+msgstr "导入失败：{error}"
