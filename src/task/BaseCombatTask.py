@@ -1321,6 +1321,10 @@ class BaseCombatTask(CombatCheck):
         current_char = self.get_current_char(raise_exception=False)
         if current_char:
             current_char.on_combat_end(self.chars)
+            post_char = self.get_current_char(raise_exception=False)
+            if (post_char is not None and post_char is not current_char
+                    and getattr(post_char, 'avoid_post_combat_stand', False)):
+                post_char.on_combat_end(self.chars)
         for char in self.chars:
             if char:
                 char.reset_state()
@@ -1589,7 +1593,7 @@ class BaseCombatTask(CombatCheck):
                             c.name, c.name
                         )
                         # 单元测试时 self._app 为 None，此时不进行翻译，直接回传原名
-                        translated_name = self.tr(official_name) if self._app is not None else official_name
+                        translated_name = self.tr(official_name) if getattr(self, '_app', None) is not None else official_name
                         translated_names.append(translated_name)
                 self.info_set('Chars', ', '.join(translated_names))
                 for c in self.chars:

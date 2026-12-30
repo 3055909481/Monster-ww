@@ -10,6 +10,7 @@ from src.task.BaseCombatTask import BaseCombatTask
 class TestAbyssRestart(unittest.TestCase):
     def make_task(self):
         task = BaseCombatTask.__new__(BaseCombatTask)
+        task._app = SimpleNamespace(tr=lambda msg: msg)
         task.scene = WWScene()
         task.skip_combat_check = False
         task._in_combat = False

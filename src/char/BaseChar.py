@@ -73,6 +73,7 @@ class BaseChar:
     """
 
     HEALER_FULL_CON_SWITCH_LOCKOUT = 16.0
+    avoid_post_combat_stand = False
 
     def __init__(self, task, index, char_name=None, confidence=1, ring_index=-1, char_type=CharType.MAIN_DPS,
                  buff_time=None):
@@ -1070,10 +1071,19 @@ class BaseChar:
         target_index = None
         for char in self.task.chars:
             if (char and char.is_healer and char.index != self.index
+                    and not getattr(char, 'avoid_post_combat_stand', False)
                     and char.get_switch_priority(current_char=self, has_intro=False)
                     > SwitchPriority.NO):
                 target_index = char.index
                 break
+        if target_index is None:
+            for offset in range(1, char_count):
+                char = self.task.chars[(self.index + offset) % char_count]
+                if (char and not getattr(char, 'avoid_post_combat_stand', False)
+                        and char.get_switch_priority(current_char=self, has_intro=False)
+                        > SwitchPriority.NO):
+                    target_index = char.index
+                    break
         if target_index is None:
             for offset in range(1, char_count):
                 char = self.task.chars[(self.index + offset) % char_count]

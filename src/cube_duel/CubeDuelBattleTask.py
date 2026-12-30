@@ -97,6 +97,7 @@ class CubeDuelBattleTask(TriggerTask):
         self._scoring = None
         self._recognizer = None
         self._assets_failed = False
+        self._assets_failed_at = 0.0
         self._last_challenge_start_text = ""
         self._actuator = UiActuator(plugin_id="cube_duel", debug_dump=True)
         self._in_battle = False
@@ -242,16 +243,19 @@ class CubeDuelBattleTask(TriggerTask):
         """Lazy-load CubeDuel rules, scoring and recognizer so app startup stays fast and safe."""
         if self._recognizer is not None and self._scoring is not None and self._rules is not None:
             return True
-        if self._assets_failed:
+        if self._assets_failed and time.monotonic() - getattr(self, '_assets_failed_at', 0.0) < 60.0:
             return False
         try:
             self._rules = RulesRepository()
             self._scoring = ScoringEngine(self._rules)
             self._recognizer = BattleRecognizer()
+            self._assets_failed = False
+            self._assets_failed_at = 0.0
             return True
         except Exception as error:  # noqa: BLE001
             self._assets_failed = True
-            self.log_error(f"命运博弈资源加载失败，任务已安全停用: {error}")
+            self._assets_failed_at = time.monotonic()
+            self.log_error(f"命运博弈资源加载失败，60秒后重试: {error}")
             return False
 
     def _try_passive_challenge_scan(self, start_text: str | None = None) -> None:

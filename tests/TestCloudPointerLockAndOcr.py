@@ -289,6 +289,42 @@ class TestCloudPointerLockAndOcr(unittest.TestCase):
         self.assertIn('L1', page._loaded)
         self.assertTrue(hasattr(Page, 'reload'))
 
+    def test_open_boss_book_no_double_click_mengyan_and_scrolls_back_wuyin(self):
+        from src.task.BaseWWTask import BaseWWTask
+
+        # mengyan: OCR miss twice must only click entry (0.356, 0.882) once.
+        task_m = BaseWWTask.__new__(BaseWWTask)
+        task_m.log_info = Mock()
+        task_m.log_debug = Mock()
+        task_m.tr = lambda s, **kw: s
+        task_m.sleep = Mock()
+        task_m._can_probe_attr = lambda name: name == 'ocr'
+        task_m.ocr = Mock(return_value=[])
+        task_m.click_relative = Mock()
+        task_m.click = Mock()
+        task_m.open_boss_book('mengyan', after_sleep=0)
+        entry_clicks = [c for c in task_m.click_relative.call_args_list if c.args[:2] == (0.356, 0.882)]
+        self.assertEqual(len(entry_clicks), 1)
+        self.assertEqual(task_m.click_relative.call_args_list[-1].args[:2], (0.24, 0.86))
+
+        # wuyin: scroll down on first miss; if still missed, scroll back up before fixed fallback.
+        task_w = BaseWWTask.__new__(BaseWWTask)
+        task_w.log_info = Mock()
+        task_w.log_debug = Mock()
+        task_w.tr = lambda s, **kw: s
+        task_w.sleep = Mock()
+        task_w._can_probe_attr = lambda name: name == 'ocr'
+        task_w.ocr = Mock(return_value=[])
+        task_w.scroll_relative = Mock()
+        task_w.click_relative = Mock()
+        task_w.click = Mock()
+        task_w.open_boss_book('wuyin', after_sleep=0)
+        self.assertEqual(
+            [c.args for c in task_w.scroll_relative.call_args_list],
+            [(0.24, 0.55, -3), (0.24, 0.55, 3)],
+        )
+        task_w.click_relative.assert_called_once_with(0.24, 0.73, after_sleep=0, name='wuyin')
+
 
 if __name__ == '__main__':
     unittest.main()

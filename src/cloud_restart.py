@@ -250,8 +250,10 @@ def wait_cloud_ready(task, time_out: int = 600) -> bool:
         if getattr(task, '_claim_rewards', True) is not False:
             from src.reward_dungeon_recovery import in_reward_dungeon, resume_reward_dungeon
             if is_cloud_game(task) and in_reward_dungeon(task):
-                if resume_reward_dungeon(task) and (_call_bool := getattr(task, 'in_realm', None)) and _call_bool() is not True:
-                    return True
+                if resume_reward_dungeon(task):
+                    in_realm = getattr(task, 'in_realm', None)
+                    if not callable(in_realm) or in_realm() is not True:
+                        return True
     except _NEVER_RETRY:
         raise
     except Exception as error:

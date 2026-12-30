@@ -869,13 +869,14 @@ class BaseWWTask(BaseTask):
         if hit or not is_cloud:
             return hit
         # Cloud streaming compression/scaling can push valid icons slightly below 0.72;
-        # retry at 0.64 on native resolution while ignoring top-left minimap hits.
-        fallback = self.find_one('treasure_icon', box=box, threshold=0.64)
+        # retry at 0.64 (preferring 720p normalized height) while ignoring top-left minimap hits.
+        fallback = (self.find_one('treasure_icon', box=box, threshold=0.64, target_height=720)
+                    or self.find_one('treasure_icon', box=box, threshold=0.64))
         if fallback:
             w = max(1, int(getattr(self, 'width', 0) or 1920))
             h = max(1, int(getattr(self, 'height', 0) or 1080))
             cx, cy = fallback.center()
-            if cx < 0.16 * w and cy < 0.24 * h:
+            if cx < 0.18 * w and cy < 0.32 * h:
                 return None
             return fallback
         return None
@@ -994,12 +995,13 @@ class BaseWWTask(BaseTask):
             return -1, -1, -1
         current = -1
         stamina_box = None
+        backup_480_boxes = []
         digit_boxes = []
         for box in boxes:
             text = str(getattr(box, 'name', '') or '').strip()
             if match := stamina_re.search(text):
                 if int(match.group(2)) == 480:
-                    digit_boxes.append((box, int(match.group(1))))
+                    backup_480_boxes.append((box, int(match.group(1))))
                 else:
                     current = int(match.group(1))
                     stamina_box = box
@@ -1012,25 +1014,28 @@ class BaseWWTask(BaseTask):
             # 绝不能退回 current=0 误判体力耗尽或触发 90 分钟空等。
             self._screenshot_stamina_error_throttled()
             return -1, -1, -1
-        back_up = 0
-        if digit_boxes:
-            sx = getattr(stamina_box, 'x', None)
+        sx = getattr(stamina_box, 'x', None)
+        width = getattr(self, 'width', 0) or 0
+        max_dx = width * 0.22 if width > 0 else None
+
+        def _pick_left(candidates):
+            if not candidates:
+                return 0
             if sx is not None:
-                width = getattr(self, 'width', 0) or 0
-                max_dx = width * 0.32 if width > 0 else None
                 left_boxes = [
-                    (b, val) for b, val in digit_boxes
+                    (b, val) for b, val in candidates
                     if getattr(b, 'x', None) is not None
                     and b.x < sx
                     and 0 <= val <= 480
                     and (max_dx is None or (sx - b.x) <= max_dx)
                 ]
                 if left_boxes:
-                    _, back_up = max(left_boxes, key=lambda item: item[0].x)
-            else:
-                valid = [val for _, val in digit_boxes if 0 <= val <= 480]
-                if valid:
-                    back_up = valid[0]
+                    return max(left_boxes, key=lambda item: item[0].x)[1]
+                return 0
+            valid = [val for _, val in candidates if 0 <= val <= 480]
+            return valid[0] if valid else 0
+
+        back_up = _pick_left(backup_480_boxes) or _pick_left(digit_boxes)
         if back_up == 0:
             raw_desc = [(str(getattr(b, 'name', '') or '').strip(), getattr(b, 'x', None)) for b in boxes]
             sig = tuple(raw_desc)
@@ -3451,6 +3456,8 @@ class BaseWWTask(BaseTask):
         x = 0.24
         self.sleep(0.4)
         pattern = _BOSS_BOOK_CATEGORY_PATTERNS.get(name)
+        mengyan_entered = False
+        scrolled = False
         if pattern is not None and self._can_probe_attr('ocr'):
             def _find_category():
                 try:
@@ -3466,15 +3473,21 @@ class BaseWWTask(BaseTask):
             if hit is None and name in ('wuyin', 'canxiang', 'mengyan'):
                 if name == 'mengyan':
                     self.click_relative(0.356, 0.882, after_sleep=0.6)
+                    mengyan_entered = True
                 elif callable(getattr(self, 'scroll_relative', None)):
                     self.scroll_relative(0.24, 0.55, -3)
+                    scrolled = True
                     self.sleep(0.5)
                 hit = _find_category()
             if hit is not None:
                 self.log_info(f'open_boss_book {name} matched via OCR: {getattr(hit, "name", hit)}')
                 self.click(hit, after_sleep=after_sleep)
                 return
-        if name == 'mengyan':
+        if scrolled and callable(getattr(self, 'scroll_relative', None)):
+            # Scroll back before falling back to pre-scroll coordinates.
+            self.scroll_relative(0.24, 0.55, 3)
+            self.sleep(0.4)
+        if name == 'mengyan' and not mengyan_entered:
             self.click_relative(0.356, 0.882, after_sleep=after_sleep)
         self.click_relative(x, fallback_y[name], after_sleep=after_sleep, name=name)
 

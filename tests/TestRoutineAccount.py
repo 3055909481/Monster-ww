@@ -52,6 +52,7 @@ class TestRoutineTaskAccountSwitch(unittest.TestCase):
     def _task(self, plan_name=DEFAULT_PLAN_NAME):
         from src.task.RoutineTask import RoutineTask
         task = RoutineTask.__new__(RoutineTask)
+        task._app = Mock(tr=lambda msg: msg)
         task.config = {PLAN_SELECTOR: plan_name}
         task.results = []
         task._executor = Mock()

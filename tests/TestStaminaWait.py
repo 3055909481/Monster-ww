@@ -580,6 +580,23 @@ class TestGetStaminaBackupFiltering(unittest.TestCase):
         ])
         self.assertEqual(task_space.get_stamina(), (59, 159, 218))
 
+    def test_prefers_slash_480_box_and_keeps_cloud_spacing(self):
+        task = self._task_with_boxes([
+            SimpleNamespace(name='180/480', x=1020),
+            SimpleNamespace(name='60', x=1180),
+            SimpleNamespace(name='86/240', x=1247),
+        ])
+        with patch.object(BaseWWTask, 'width', new_callable=PropertyMock, return_value=1799):
+            self.assertEqual(task.get_stamina(), (86, 180, 266))
+
+        # 1247 - 1020 = 227 (~0.126 * 1799) must stay inside the 0.22*width window.
+        task_cloud = self._task_with_boxes([
+            SimpleNamespace(name='260', x=1020),
+            SimpleNamespace(name='86/240', x=1247),
+        ])
+        with patch.object(BaseWWTask, 'width', new_callable=PropertyMock, return_value=1799):
+            self.assertEqual(task_cloud.get_stamina(), (86, 260, 346))
+
 
 class TestBackupFlickerAndPostWaitContinuation(unittest.TestCase):
     """备用结晶单帧抖动不会误早退，且 wait_for_stamina_enough 返回 True 后外层不再重读翻车。"""

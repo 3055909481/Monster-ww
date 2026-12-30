@@ -215,6 +215,25 @@ class TestWatcherStateMachine(unittest.TestCase):
         self.assertEqual(restored, [])
         self.assertGreaterEqual(len(left), 1)
 
+    def test_task_ending_mid_window_stops_closing_and_skips_restore(self):
+        watcher = self._watcher()
+        calls = []
+        active_states = iter([True, False, False, False])
+        with patch.object(hb, 'read_settings', return_value=(True, 5, 5)), \
+                patch.object(hb, '_has_active_work', side_effect=lambda: next(active_states)), \
+                patch.object(hb, 'close_clients', side_effect=lambda: calls.append('close') or 1), \
+                patch.object(hb, 'restore_client', side_effect=lambda: calls.append('restore')), \
+                patch.object(hb, '_stop_running_task', side_effect=lambda: calls.append('stop') or []), \
+                patch.object(watcher, '_enter_auto_exit_suppress',
+                             side_effect=lambda: calls.append('suppress_on')), \
+                patch.object(watcher, '_leave_auto_exit_suppress',
+                             side_effect=lambda: calls.append('suppress_off')):
+            watcher.tick(datetime(2026, 12, 20, 7, 55, 0))
+            watcher.tick(datetime(2026, 12, 20, 7, 56, 0))
+            watcher.tick(datetime(2026, 12, 20, 7, 57, 0))
+            watcher.tick(datetime(2026, 12, 20, 8, 5, 0))
+        self.assertEqual(calls, ['suppress_on', 'stop', 'close', 'suppress_off'])
+
     def test_restore_exception_still_releases_suppress(self):
         watcher = self._watcher()
         left = []

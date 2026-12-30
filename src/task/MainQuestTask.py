@@ -231,8 +231,26 @@ class MainQuestTask(SoloFormCombat, WWOneTimeTask, SkipBaseTask, BaseCombatTask)
         self.info_set('Distance', '')
 
         try:
+            step_errors = 0
             while True:
-                if not self.step_once():
+                try:
+                    cont = self.step_once()
+                    step_errors = 0
+                except (KeyboardInterrupt, SystemExit):
+                    raise
+                except Exception as err:
+                    if type(err).__name__ in (
+                        'TaskDisabledException', 'FinishedException',
+                        'CannotFindException', 'WaitFailedException',
+                    ):
+                        raise
+                    step_errors += 1
+                    logger.exception(f'MainQuestTask step_once error ({step_errors}/3): {err}')
+                    if step_errors >= 3:
+                        raise
+                    self.sleep(1.0)
+                    continue
+                if not cont:
                     break
         finally:
             self._manual_wait = None

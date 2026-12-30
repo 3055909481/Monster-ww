@@ -616,10 +616,12 @@ class HourlyBackoff:
         enabled, before, after = read_settings()
         scope = read_server_scope()
         in_window = enabled and in_backoff_window(now, before, after)
-        if in_window and not self._in_window and not _has_active_work():
-            # Idle app must never close/relaunch the client: hourly relogging with
-            # no task running is both a server-side script signature and a forced
-            # game termination under a player. Treat idle as outside the window.
+        if in_window and not _has_active_work() and not self._suspended_tasks:
+            # Idle app with no suspended tasks must never close/relaunch the client:
+            # hourly relogging with no task running is both a server-side script
+            # signature and a forced game termination under a player.
+            if self._in_window:
+                self._closed_any = False
             in_window = False
         if in_window:
             if scope == SERVER_SCOPE_ALL:

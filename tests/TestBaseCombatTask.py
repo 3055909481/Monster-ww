@@ -485,5 +485,59 @@ class TestRefreshCdDimFallback(unittest.TestCase):
         self.assertFalse(getattr(task, '_cd_dim_text', False))
 
 
+class TestAvoidPostCombatStand(unittest.TestCase):
+    def test_switch_other_char_skips_mornye_for_aemeath(self):
+        from src.char.BaseChar import BaseChar, CharType, SwitchPriority
+        from src.char.Linnai import Linnai
+        from src.char.Mornye import Mornye
+
+        task = BaseCombatTask.__new__(BaseCombatTask)
+        sent = []
+        task.send_key = lambda k: sent.append(k)
+        task.in_team = Mock(side_effect=[(True, 1, 3), (True, 0, 3)])
+
+        aemeath = BaseChar(task, 0, char_name='char_aemeath')
+        linnai = Linnai(task, 1, char_name='char_linnai')
+        mornye = Mornye(task, 2, char_name='char_moning', char_type=CharType.HEALER)
+        aemeath.get_switch_priority = Mock(return_value=SwitchPriority.NORMAL)
+        mornye.get_switch_priority = Mock(return_value=SwitchPriority.NORMAL)
+        linnai.is_current_char = True
+        linnai.sleep = Mock()
+        task.chars = [aemeath, linnai, mornye]
+
+        linnai.switch_other_char()
+
+        self.assertEqual(sent, ['1'])
+        self.assertTrue(aemeath.is_current_char)
+        self.assertFalse(linnai.is_current_char)
+        self.assertFalse(mornye.is_current_char)
+
+    def test_combat_end_switches_off_mornye_if_landed_on_her(self):
+        from src.char.BaseChar import BaseChar
+        from src.char.Mornye import Mornye
+
+        task = BaseCombatTask.__new__(BaseCombatTask)
+        aemeath = BaseChar(task, 0, char_name='char_aemeath')
+        linnai = BaseChar(task, 1, char_name='char_linnai')
+        mornye = Mornye(task, 2, char_name='char_moning')
+        linnai.is_current_char = True
+        task.chars = [aemeath, linnai, mornye]
+
+        def fake_linnai_end(chars):
+            linnai.is_current_char = False
+            mornye.is_current_char = True
+
+        linnai.on_combat_end = Mock(side_effect=fake_linnai_end)
+        mornye.on_combat_end = Mock()
+        aemeath.reset_state = Mock()
+        linnai.reset_state = Mock()
+        mornye.reset_state = Mock()
+
+        task.combat_end()
+
+        linnai.on_combat_end.assert_called_once_with(task.chars)
+        mornye.on_combat_end.assert_called_once_with(task.chars)
+
+
 if __name__ == "__main__":
     unittest.main()
