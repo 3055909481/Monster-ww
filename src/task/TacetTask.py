@@ -193,10 +193,7 @@ class TacetTask(WWOneTimeTask, BaseCombatTask):
                         self.teleport_to_tacet(catalog.tacet_serial(selection) - 1)
                 else:
                     number = config.get(guide.TACET, 1)
-                    if (getattr(self, '_executor', None) is not None
-                            and self.game_lang == 'zh_CN'
-                            and abs(self.width / max(1, self.height) - 16 / 9) <= .02
-                            and 'teleport_to_tacet' not in getattr(self, '__dict__', {})):
+                    if self._can_use_guide_tacet():
                         if not self._enter_guide_target(number):
                             return stamina_spent
                     else:
@@ -397,6 +394,18 @@ class TacetTask(WWOneTimeTask, BaseCombatTask):
         self.log_info(self.tr('used all stamina'))
         if back:
             self.back(after_sleep=1)
+
+    def _can_use_guide_tacet(self):
+        if 'teleport_to_tacet' in getattr(self, '__dict__', {}):
+            return False
+        executor = getattr(self, '_executor', None)
+        if executor is None or getattr(executor, 'device_manager', None) is None:
+            return False
+        try:
+            return (self.game_lang == 'zh_CN'
+                    and abs(self.width / max(1, self.height) - 16 / 9) <= .02)
+        except Exception:
+            return False
 
     def _enter_guide_target(self, number):
         if type(number) is not int or not 1 <= number <= self.total_number:

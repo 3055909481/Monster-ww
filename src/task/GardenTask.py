@@ -189,10 +189,11 @@ class GardenTask(WWOneTimeTask, BaseWWTask):
         return self.is_garden_done(current, guide=True)
 
     def is_garden_done(self, texts, *, guide=False):
-        done = self._garden_status(texts, guide=guide)
+        done = GardenTask._garden_status(texts, guide=guide)
         if done is None:
-            raise RuntimeError(self.tr('Failed to read {label}. Stopped. Check the game screen and retry.').format(
-                label=self.tr('Check Weekly Garden')))
+            tr = getattr(self, 'tr', lambda s: s)
+            raise RuntimeError(tr('Failed to read {label}. Stopped. Check the game screen and retry.').format(
+                label=tr('Check Weekly Garden')))
         return done
 
     @staticmethod
@@ -244,16 +245,7 @@ class GardenTask(WWOneTimeTask, BaseWWTask):
         return int(score[1]) == cls.GARDEN_TARGET_POINTS
 
     def is_weekly_garden_progress_done(self, texts):
-        if self.is_garden_done(texts):
-            return True
-        text = " ".join(str(getattr(box, "name", box)) for box in texts)
-        # 入口页左下角仅显示当前游历值（如 [0, 游历值]、[2800, 游历值]、[6000, 游历值]），
-        # 不带 "/6000" 分母；仅当文本不含分数斜杠时，才将独立的 >=6000 视为已满，
-        # 避免把 "未知/6000" 中的分母误判为已完成。
-        if re.search(r'[/／]', text):
-            return False
-        nums = re.findall(r'(?<!\d)(\d+)(?!\d)', text)
-        return any(int(n) >= 6000 for n in nums)
+        return bool(GardenTask._garden_status(texts, guide=True))
 
     def _sample_frame_thumb(self):
         """采样当前帧为小尺寸缩略图，用于检测画面是否长时间静止。"""
