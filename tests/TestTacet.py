@@ -178,7 +178,10 @@ class TestBossBookCategoryOcrAndGuard(unittest.TestCase):
         task.click.reset_mock()
         task.ocr = Mock(return_value=[])
         task.open_boss_book('wuyin', after_sleep=1.0)
-        task.scroll_relative.assert_called_once_with(0.24, 0.55, -3)
+        self.assertEqual(
+            [c.args for c in task.scroll_relative.call_args_list],
+            [(0.24, 0.55, -3), (0.24, 0.55, 3)],
+        )
         task.click.assert_not_called()
         task.click_relative.assert_called_once_with(0.24, 0.73, after_sleep=1.0, name='wuyin')
 
