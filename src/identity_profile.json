@@ -1,12 +1,12 @@
 {
   "schema": 1,
-  "generated_at": "2026-12-30T12:24:30+00:00",
-  "run_id": "52747142906",
-  "commit": "54736750f7987588c2541404a8611abdabdcbaff",
-  "build_tag": "v1.1.163",
-  "app_slug": "juniper-fable",
-  "app_title": "Juniper-Fable",
-  "log_basename": "Juniper-Fable-runtime",
-  "notifier_app_user_model_id": "Juniper-Fable.Shell",
-  "mutex_marker_prefix": "juniper-fable-script-"
+  "generated_at": "2026-12-30T14:47:00+00:00",
+  "run_id": "52769498111",
+  "commit": "6bdb47fe1c3cacd9a301d6c5524ffe032daab302",
+  "build_tag": "v1.1.165",
+  "app_slug": "spruce-delta",
+  "app_title": "Spruce-Delta",
+  "log_basename": "Spruce-Delta-runtime",
+  "notifier_app_user_model_id": "Spruce-Delta.Shell",
+  "mutex_marker_prefix": "spruce-delta-script-"
 }
