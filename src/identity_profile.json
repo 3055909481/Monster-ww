@@ -1,12 +1,12 @@
 {
   "schema": 1,
-  "generated_at": "2026-12-30T07:25:56+00:00",
-  "run_id": "52700322969",
-  "commit": "80632be8078019a9fbaa2a4a528b1a1c838b7601",
-  "build_tag": "v1.1.161",
-  "app_slug": "kestrel-maple",
-  "app_title": "Kestrel-Maple",
-  "log_basename": "Kestrel-Maple-runtime",
-  "notifier_app_user_model_id": "Kestrel-Maple.Shell",
-  "mutex_marker_prefix": "kestrel-maple-script-"
+  "generated_at": "2026-12-30T09:31:04+00:00",
+  "run_id": "52719082537",
+  "commit": "14d4e88938c18d0b901a1937b88720f698b36186",
+  "build_tag": "v1.1.162",
+  "app_slug": "harbor-mica",
+  "app_title": "Harbor-Mica",
+  "log_basename": "Harbor-Mica-runtime",
+  "notifier_app_user_model_id": "Harbor-Mica.Shell",
+  "mutex_marker_prefix": "harbor-mica-script-"
 }

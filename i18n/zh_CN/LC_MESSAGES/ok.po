@@ -3693,3 +3693,31 @@ msgstr "在云游戏画面上隐藏系统指针，直到切换设备或关闭此
 
 msgid "Keep the pointer in place when centering the camera in cloud games."
 msgstr "云游戏中使用中键居中视角时保持指针位置不变。"
+
+msgid "Automation"
+msgstr "自动化编排"
+
+msgid "Combat"
+msgstr "战斗与挑战"
+
+msgid "Enable Combat Axis"
+msgstr "启用固定时间轴战斗（CombatAxis）"
+
+msgid ""
+"Use fixed timeline combat rotation from configs/combat_axis.json (default "
+"off; automatically falls back to character scripts on error)."
+msgstr "按 configs/combat_axis.json 的固定时间轴轮转技能与切人（默认关闭；运行异常时自动回退到角色脚本）。"
+
+msgid "Skip Echo Absorb"
+msgstr "跳过声骸吸收"
+
+msgid ""
+"Skip automatic Echo absorption after defeating the boss (useful when farming"
+" materials or testing rotations)."
+msgstr "击败首领后跳过自动吸收声骸（适合测试排轴或仅刷材料时开启）。"
+
+msgid "数据备份"
+msgstr "数据备份"
+
+msgid "🎲 命运博弈"
+msgstr "🎲 命运博弈"
