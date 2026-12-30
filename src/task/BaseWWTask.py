@@ -1018,16 +1018,19 @@ class BaseWWTask(BaseTask):
             if sx is not None:
                 width = getattr(self, 'width', 0) or 0
                 max_dx = width * 0.32 if width > 0 else None
-                right_boxes = [
+                left_boxes = [
                     (b, val) for b, val in digit_boxes
                     if getattr(b, 'x', None) is not None
-                    and b.x > sx
-                    and (max_dx is None or (b.x - sx) <= max_dx)
+                    and b.x < sx
+                    and 0 <= val <= 480
+                    and (max_dx is None or (sx - b.x) <= max_dx)
                 ]
-                if right_boxes:
-                    _, back_up = min(right_boxes, key=lambda item: item[0].x)
+                if left_boxes:
+                    _, back_up = max(left_boxes, key=lambda item: item[0].x)
             else:
-                back_up = digit_boxes[0][1]
+                valid = [val for _, val in digit_boxes if 0 <= val <= 480]
+                if valid:
+                    back_up = valid[0]
         if back_up == 0:
             raw_desc = [(str(getattr(b, 'name', '') or '').strip(), getattr(b, 'x', None)) for b in boxes]
             sig = tuple(raw_desc)

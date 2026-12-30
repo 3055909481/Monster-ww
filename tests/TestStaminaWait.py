@@ -498,7 +498,7 @@ class TestBackupCrystalStamina(unittest.TestCase):
 
 
 class TestGetStaminaBackupFiltering(unittest.TestCase):
-    """get_stamina 仅读取 current/240 右侧最邻近的纯数字框作为备用结晶，不被左侧/非纯数字/远端噪点覆盖。"""
+    """get_stamina 仅读取 current/240 左侧最邻近的合法纯数字框（0~480）作为备用结晶，不被右侧/非纯数字/远端/超限噪点覆盖。"""
 
     def _task_with_boxes(self, boxes):
         task = BaseWWTask.__new__(BaseWWTask)
@@ -508,73 +508,75 @@ class TestGetStaminaBackupFiltering(unittest.TestCase):
         task._record_profile_stamina = Mock()
         return task
 
-    def test_left_side_stray_digit_does_not_overwrite_backup(self):
+    def test_right_side_stray_digit_does_not_overwrite_backup(self):
         task = self._task_with_boxes([
-            SimpleNamespace(name='2', x=600),
-            SimpleNamespace(name='59/240', x=720),
-            SimpleNamespace(name='159', x=960),
+            SimpleNamespace(name='159', x=726),
+            SimpleNamespace(name='59/240', x=887),
+            SimpleNamespace(name='2', x=1050),
         ])
         self.assertEqual(task.get_stamina(), (59, 159, 218))
 
-    def test_non_pure_digit_right_box_is_ignored(self):
+    def test_non_pure_digit_left_box_is_ignored(self):
         task = self._task_with_boxes([
-            SimpleNamespace(name='59/240', x=720),
-            SimpleNamespace(name='x2', x=840),
-            SimpleNamespace(name='159', x=960),
+            SimpleNamespace(name='159', x=726),
+            SimpleNamespace(name='x2', x=810),
+            SimpleNamespace(name='59/240', x=887),
         ])
         self.assertEqual(task.get_stamina(), (59, 159, 218))
 
-    def test_multiple_right_digits_picks_closest_to_stamina(self):
+    def test_multiple_left_digits_picks_closest_valid_to_stamina(self):
         task = self._task_with_boxes([
-            SimpleNamespace(name='59/240', x=720),
-            SimpleNamespace(name='159', x=960),
-            SimpleNamespace(name='12345', x=1120),
+            SimpleNamespace(name='426', x=600),
+            SimpleNamespace(name='159', x=726),
+            SimpleNamespace(name='12345', x=810),
+            SimpleNamespace(name='59/240', x=887),
         ])
         self.assertEqual(task.get_stamina(), (59, 159, 218))
 
-    def test_only_left_side_stray_digit_returns_zero_backup(self):
+    def test_only_right_side_stray_digit_returns_zero_backup(self):
         task = self._task_with_boxes([
-            SimpleNamespace(name='2', x=600),
-            SimpleNamespace(name='59/240', x=720),
+            SimpleNamespace(name='59/240', x=887),
+            SimpleNamespace(name='2', x=1050),
         ])
         self.assertEqual(task.get_stamina(), (59, 0, 59))
 
-    def test_far_right_stray_digit_filtered_by_width(self):
+    def test_far_left_stray_digit_filtered_by_width(self):
         task = self._task_with_boxes([
+            SimpleNamespace(name='99', x=350),
             SimpleNamespace(name='59/240', x=1050),
-            SimpleNamespace(name='99', x=1750),
         ])
         task_near = self._task_with_boxes([
+            SimpleNamespace(name='159', x=700),
             SimpleNamespace(name='59/240', x=1050),
-            SimpleNamespace(name='159', x=1400),
         ])
         with patch.object(BaseWWTask, 'width', new_callable=PropertyMock, return_value=1920):
             self.assertEqual(task.get_stamina(), (59, 0, 59))
             self.assertEqual(task_near.get_stamina(), (59, 159, 218))
 
-    def test_boxes_without_x_attribute_remain_compatible(self):
+    def test_boxes_without_x_attribute_remain_compatible_and_filter_over_480(self):
         task = self._task_with_boxes([
+            SimpleNamespace(name='12345'),
             SimpleNamespace(name='156'),
             SimpleNamespace(name='56/240'),
         ])
         self.assertEqual(task.get_stamina(), (56, 156, 212))
 
-    def test_supports_x_slash_480_and_comma_or_space_digits(self):
+    def test_supports_x_slash_480_and_space_digits_and_filters_over_480(self):
         task_480 = self._task_with_boxes([
-            SimpleNamespace(name='59/240', x=720),
-            SimpleNamespace(name='159/480', x=960),
+            SimpleNamespace(name='159/480', x=726),
+            SimpleNamespace(name='59/240', x=887),
         ])
         self.assertEqual(task_480.get_stamina(), (59, 159, 218))
 
         task_comma = self._task_with_boxes([
-            SimpleNamespace(name='59/240', x=720),
-            SimpleNamespace(name='1,234', x=960),
+            SimpleNamespace(name='1,234', x=726),
+            SimpleNamespace(name='59/240', x=887),
         ])
-        self.assertEqual(task_comma.get_stamina(), (59, 1234, 1293))
+        self.assertEqual(task_comma.get_stamina(), (59, 0, 59))
 
         task_space = self._task_with_boxes([
-            SimpleNamespace(name='59/240', x=720),
-            SimpleNamespace(name='1 59', x=960),
+            SimpleNamespace(name='1 59', x=726),
+            SimpleNamespace(name='59/240', x=887),
         ])
         self.assertEqual(task_space.get_stamina(), (59, 159, 218))
 
