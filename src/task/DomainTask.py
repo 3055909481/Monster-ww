@@ -2,7 +2,7 @@ import re
 
 
 from Mon import FinishedException, Logger, TaskDisabledException
-from Mon.task.exceptions import CannotFindException
+from Mon.task.exceptions import CannotFindException, WaitFailedException
 from src.task.BaseCombatTask import (
     BaseCombatTask, NotInCombatException, CharDeadException, CharRevivedException,
     ClaimRewardException,
@@ -267,6 +267,18 @@ class DomainTask(WWOneTimeTask, BaseCombatTask):
                 try:
                     self.walk_to_treasure()
                     self.pick_f(handle_claim=False)
+                except WaitFailedException as claim_error:
+                    # 宝箱未到达：可能是战后延时死亡弹出复活框，先处理复活再退本重进 (#1668)
+                    died = bool(self.find_one('revive_confirm_hcenter_vcenter', threshold=0.8))
+                    if died:
+                        self.realm_entry_at_heal_point = False
+                        self.revive_action()
+                        self.make_sure_in_world()
+                        self.realm_entry_at_heal_point = True
+                        self._last_recovery_reason = 'death'
+                        self._domain_runs_done = runs
+                        return False, must_use
+                    raise ClaimRewardException(str(claim_error)) from claim_error
                 except Exception as claim_error:
                     if isinstance(claim_error, (TaskDisabledException, FinishedException, NotInCombatException, CharDeadException)):
                         raise
@@ -313,7 +325,6 @@ class DomainTask(WWOneTimeTask, BaseCombatTask):
                 break
             # 重新挑战: OCR 找按钮, 找不到回落到旧坐标(0.68, 0.84)。
             # 重新挑战漏点导致 wait_in_team_and_world 超时时退本走 F2 重进，不中断整个刷本流程。
-            from Mon.task.exceptions import WaitFailedException
             try:
                 self.rechallenge(fallback=(0.68, 0.84), time_out=3)
                 if confirm := self.wait_feature(

@@ -1,6 +1,8 @@
 import re
 
 from Mon import FinishedException, Logger, TaskDisabledException
+from Mon.task.exceptions import WaitFailedException
+from src.task import guide_targets as guide
 from src.task.BaseWWTask import _EXIT_DOMAIN_BTN_RE
 from src.task.BaseCombatTask import (
     BaseCombatTask, CharDeadException, CharRevivedException, ClaimRewardException,
@@ -73,13 +75,18 @@ class TacetTask(WWOneTimeTask, BaseCombatTask):
             6: [],
             7: [],
             8: [],
-            9: [["a", 0.3]],
-            10: [["d", 0.6]],
-            11: [["a", 1.5], ["w", 3], ["a", 2.5]],
+            9: [],
+            10: [["a", 0.3]],
+            11: [["d", 0.6]],
+            12: [["a", 1.5], ["w", 3], ["a", 2.5]],
         }
         # 无音清剿单次固定 60 体力（双倍领取由 use_stamina 按 once*2 自动处理）。
         # 凝素领域/模拟领域固定 40，由各自的 ForgeryTask/SimulationTask 定义，不在此配置。
         self.stamina_once = 60
+
+    def post_init(self):
+        super().post_init()
+        guide.install_target_editor(self)
 
     def run(self):
         super().run()
@@ -185,8 +192,15 @@ class TacetTask(WWOneTimeTask, BaseCombatTask):
                     else:
                         self.teleport_to_tacet(catalog.tacet_serial(selection) - 1)
                 else:
-                    index = config.get('Which Tacet Suppression to Farm', 1) - 1
-                    self.teleport_to_tacet(index)
+                    number = config.get(guide.TACET, 1)
+                    if (getattr(self, '_executor', None) is not None
+                            and self.game_lang == 'zh_CN'
+                            and abs(self.width / max(1, self.height) - 16 / 9) <= .02
+                            and 'teleport_to_tacet' not in getattr(self, '__dict__', {})):
+                        if not self._enter_guide_target(number):
+                            return stamina_spent
+                    else:
+                        self.teleport_to_tacet(number - 1)
             else:
                 enter_tacet()
             self.click_team_challenge()
@@ -384,9 +398,36 @@ class TacetTask(WWOneTimeTask, BaseCombatTask):
         if back:
             self.back(after_sleep=1)
 
+    def _enter_guide_target(self, number):
+        if type(number) is not int or not 1 <= number <= self.total_number:
+            self.log_warning(f'无音区序号无效（{number}），跳过本次无音区')
+            self.back(after_sleep=1)
+            return False
+        self.info_set('Teleport to Tacet Suppression', number)
+        for attempt in range(2):
+            if attempt:
+                self.openF2Book('gray_book_boss')
+                self.open_boss_book('wuyin')
+            try:
+                guide.GuideRows.select(self, number)
+            except guide.TargetNotFound:
+                state = 'not_found'
+            except WaitFailedException:
+                # A locked map may have no travel feature, inspect its message.
+                state = guide.tacet_destination(self)
+            else:
+                state = guide.tacet_destination(self)
+            if state == 'team':
+                return True
+            self.screenshot(f'Tacet_{number}_{state}')
+            guide.return_to_world(self, f'无音区 {number} 未能确认编队')
+            if state == 'locked':
+                break
+        return False
+
     def teleport_to_tacet(self, index):
         self.info_set('Teleport to Tacet Suppression', index)
-        if index >= self.total_number:
+        if not 0 <= index < self.total_number:
             raise IndexError(self.tr('Index out of range, max is {total_number}').format(total_number=self.total_number))
         is_team = self.click_on_book_target(index + 1, self.total_number, self.structure)
         if not is_team:

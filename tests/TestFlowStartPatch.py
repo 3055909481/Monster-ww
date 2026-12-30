@@ -7,6 +7,7 @@ from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 import src.flow_start_patch as fsp
+import src.task.routine.FlowSteps  # noqa: F401 - preload numpy/cv2 before sys.modules patching
 
 
 class TestFlowStepDetection(unittest.TestCase):

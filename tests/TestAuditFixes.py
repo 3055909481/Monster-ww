@@ -145,6 +145,8 @@ class TestAuditFixes(unittest.TestCase):
         task.info_set = Mock()
         task.back = Mock()
         task.click = Mock()
+        task.box_of_screen = Mock(return_value=Mock())
+        task.calculate_color_percentage = Mock(return_value=0.0)
         task.ensure_main = Mock()
         task.report_reward = Mock()
         task.claim_mail()

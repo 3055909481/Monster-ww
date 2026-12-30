@@ -38,6 +38,14 @@ class TestTacetDeathReentry(unittest.TestCase):
 
     def make_task(self, deaths):
         task = TacetTask.__new__(TacetTask)
+        # Exercise the numeric F2 route on a non-Chinese client after revival.
+        task._executor = Mock()
+        task._executor.device_manager.hwnd_window.hwnd_title = 'Wuthering Waves'
+        task.is_browser = Mock(return_value=False)
+        task.find_challenge_failed_exit = lambda: None
+        task.in_team_and_world = lambda: False
+        task.dismiss_companion_milestone_popup = lambda: False
+        task.ocr = Mock(return_value=[])
         task.tr = lambda message, **kwargs: message
         task.stamina_once = 60
         task.teleports = []
@@ -321,6 +329,14 @@ class TestExitRealmOnDeathOption(unittest.TestCase):
 
     def make_task(self, enabled, heal_point=True, in_realm=True):
         task = TacetTask.__new__(TacetTask)
+        # Exercise the numeric F2 route on a non-Chinese client after revival.
+        task._executor = Mock()
+        task._executor.device_manager.hwnd_window.hwnd_title = 'Wuthering Waves'
+        task.is_browser = Mock(return_value=False)
+        task.find_challenge_failed_exit = lambda: None
+        task.in_team_and_world = lambda: False
+        task.dismiss_companion_milestone_popup = lambda: False
+        task.ocr = Mock(return_value=[])
         task.tr = lambda message, **kwargs: message
         task.realm_entry_at_heal_point = heal_point
         task.exits = []

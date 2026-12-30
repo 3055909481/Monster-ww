@@ -12,12 +12,11 @@ from src.task.DailyTask import DailyTask
 from src.task.BaseWWTask import delegate_sleep_check
 from src.task.WWOneTimeTask import WWOneTimeTask
 from src.task.BaseCombatTask import BaseCombatTask
-from src.task.BaseWWTask import LOGIN_TEXTS, AccountBannedException
+from src.task.BaseWWTask import CONTINUE_PROMPT_PATTERN, LOGIN_TEXTS, AccountBannedException
 from src.task.MouseResetTask import MouseResetTask
 from src.task.task_icons import task_icon
 
 account_pattern = re.compile(r'\*\*\*\*')
-CONTINUE_PROMPT_PATTERN = re.compile(r'点击继续|點擊繼續|Click to Continue', re.IGNORECASE)
 PER_ACCOUNT_CONFIGURATION = 'Per-account Configuration'
 ACCOUNT_CONFIGURATION = 'Account Configuration'
 

@@ -1635,6 +1635,12 @@ class BaseCombatTask(CombatCheck):
         if image is None or image.size == 0 or ring_index < 0:
             return 0
         h, w = image.shape[:2]
+        if h < CON_REFERENCE_HEIGHT:
+            # Below 1080p the band is too thin to put enough pixels in every bin,
+            # so a full ring would never read as full.
+            scale = CON_REFERENCE_HEIGHT / h
+            image = cv2.resize(image, None, fx=scale, fy=scale, interpolation=cv2.INTER_LINEAR)
+            h, w = image.shape[:2]
         band, angle_bins = self._con_polar_grid(h, w)
         hsv = cv2.cvtColor(image, cv2.COLOR_BGR2HSV)
         hue_diff = np.abs(hsv[..., 0].astype(np.int16) - con_hues[ring_index])
@@ -1728,6 +1734,7 @@ CON_HUE_TOLERANCE = 8
 CON_MIN_SATURATION = 100  # filled arc ~130-160; the empty grey track is ~40-65
 CON_MIN_VALUE = 170  # filled arc ~215-235; the empty track is ~120-170
 CON_MIN_PIXELS_PER_BIN = 3
+CON_REFERENCE_HEIGHT = 63  # con box height at 1080p, where the values above were calibrated
 
 con_templates = [  # 协奏值能量环的模板名称列表 (对应 `con_colors`)。
     'con_spectro',

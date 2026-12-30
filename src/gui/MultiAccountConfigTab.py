@@ -18,6 +18,7 @@ from Mon.ui.qt.kit.inputs import ComboBox
 from Mon.ui.qt.kit.labels import Label
 from Mon.ui.qt.kit.switch import Switch
 from Mon.ui.qt.tasks.config_form import ConfigForm
+from src.gui.TargetEditor import account_types
 from Mon.ui.qt.shell.run_bar import format_elapsed
 from Mon.ui.qt.widget.CustomTab import CustomTab
 from Mon.ui.qt.widget.UpdateConfigWidgetItem import value_to_string
@@ -185,7 +186,7 @@ class AccountConfigContent(ConfigForm):
     def __init__(self, task, config, owner):
         self.owner = owner
         super().__init__(task, config, task.default_config,
-                         task.config_description, task.config_type, owner)
+                         task.config_description, account_types(task.config_type, config), owner)
 
     def _adjust_config_content_size(self):
         super()._adjust_config_content_size()

@@ -301,6 +301,34 @@ class TestCultivationTask(unittest.TestCase):
 
         self.assertEqual([('突破甲', 43), ('技能乙', 0)], [(g.name, g.missing) for g in goals])
 
+    def test_material_name_ignores_traditional_glyphs_from_ocr(self):
+        def detail(title, owned):
+            return [Box(800, 300, 200, 30, name=title), Box(800, 350, 100, 30, name='技能升级材料'),
+                    Box(800, 500, 100, 30, name=f'拥有{owned}')]
+
+        with patch.object(CultivationTask, 'height', new_callable=PropertyMock, return_value=1080), \
+                patch.object(CultivationTask, 'width', new_callable=PropertyMock, return_value=1920):
+            names = []
+            for title in ('不熄的裁決', '不熄的裁决'):
+                self.task.ocr = Mock(return_value=detail(title, 21))
+                names.append(self.task.read_item_detail('技能升级材料'))
+        self.assertEqual([('不熄的裁决', 21)] * 2, names)
+
+    def test_clipped_eighth_reward_requires_seven_aligned_quantities(self):
+        # #1985: the eighth card fades out before its quantity at 2560x1440.
+        boxes = [Box(x, 810, w, 30, name=f'x{count}') for x, w, count in (
+            (534, 84, 450), (759, 84, 180), (940, 129, 54000), (1232, 65, 10),
+            (1478, 41, 3), (1703, 34, 1), (1905, 63, 10))]
+        with patch.object(CultivationTask, 'width', new_callable=PropertyMock, return_value=2560):
+            self.task.ocr.return_value = boxes
+            x, amount = self.task.read_reward_slot()
+            self.assertAlmostEqual(1435 / 2560, x, places=3)
+            self.assertEqual(3, amount)
+            self.task.ocr.return_value = boxes[:3] + boxes[4:]
+            self.assertIsNone(self.task.read_reward_slot())
+            self.task.ocr.return_value = boxes[:-1] + [Box(2090, 810, 60, 30, name='x10')]
+            self.assertIsNone(self.task.read_reward_slot())
+
     def test_read_reward_inventory_rejects_other_material(self):
         self.task.goals = [MaterialGoal('甲', 0, 5, '共鸣者突破材料')]
         self.task.ocr = Mock(return_value=[
@@ -347,6 +375,57 @@ class TestCultivationTask(unittest.TestCase):
         self.assertAlmostEqual(0.522, rows['nightmare'].button.y / 1080, places=2)
         self.assertEqual((0, 36), (rows['nightmare'].defeated, rows['nightmare'].total))
         self.assertFalse(rows['nightmare'].done)
+
+    def test_parse_echo_rows_merges_wrapped_two_line_tacet_name(self):
+        self.screen_1080p()
+        box = lambda text, x, y, w, h: Box(round(x * 1920), round(y * 1080),
+                                           round(w * 1920), round(h * 1080), name=text)
+        boxes = [
+            box('共鸣回响·达妮娅', 0.459, 0.510, 0.140, 0.032),
+            box('加拉尔冠阶无音', 0.459, 0.625, 0.115, 0.030),
+            box('区', 0.459, 0.665, 0.020, 0.030),
+            box('直接挑战', 0.872, 0.648, 0.055, 0.031),
+            box('盲望之塌残象聚落', 0.459, 0.770, 0.130, 0.030),
+            box('已击败残象：0/48', 0.459, 0.815, 0.116, 0.030),
+            box('直接挑战', 0.872, 0.790, 0.055, 0.031),
+        ]
+
+        rows = {row.kind: row for row in self.task.parse_echo_rows(boxes)}
+
+        self.assertEqual({'tacet', 'nightmare'}, set(rows))
+        self.assertEqual('加拉尔冠阶无音区', rows['tacet'].name)
+        self.assertAlmostEqual(0.648, rows['tacet'].button.y / 1080, places=2)
+        self.assertEqual('盲望之塌残象聚落', rows['nightmare'].name)
+        self.assertEqual((0, 48), (rows['nightmare'].defeated, rows['nightmare'].total))
+
+    def test_parse_echo_rows_merges_wrapped_two_line_nightmare_without_duplicate(self):
+        self.screen_1080p()
+        box = lambda text, x, y, w, h: Box(round(x * 1920), round(y * 1080),
+                                           round(w * 1920), round(h * 1080), name=text)
+        boxes = [
+            box('盲望之塌残象', 0.459, 0.720, 0.115, 0.030),
+            box('聚落', 0.459, 0.760, 0.040, 0.030),
+            box('已击败残象：12/48', 0.459, 0.805, 0.120, 0.030),
+            box('直接挑战', 0.872, 0.745, 0.055, 0.031),
+        ]
+
+        rows = self.task.parse_echo_rows(boxes)
+
+        self.assertEqual(1, len(rows))
+        self.assertEqual('nightmare', rows[0].kind)
+        self.assertEqual('盲望之塌残象聚落', rows[0].name)
+        self.assertEqual((12, 48), (rows[0].defeated, rows[0].total))
+
+    def test_find_echo_row_scrolls_past_long_material_list(self):
+        self.screen_1080p()
+        self.task.scroll_relative = Mock()
+        self.task.ocr = Mock(side_effect=[[], [], [], [], [], self.echo_page_boxes()])
+
+        row = self.task.find_echo_row('nightmare')
+
+        self.assertIsNotNone(row)
+        self.assertEqual('nightmare', row.kind)
+        self.assertEqual(5, self.task.scroll_relative.call_count)
 
     def test_completed_target_counts_as_cultivation_page(self):
         self.task.ocr = Mock(return_value=[SimpleNamespace(name='培养目标'),
@@ -408,6 +487,9 @@ class TestDailyCultivationTarget(unittest.TestCase):
     def make_daily(self, nightmare_enabled=True, used=0, ready=False):
         from src.task.DailyTask import CULTIVATION_TARGET, DailyTask
         daily = DailyTask.__new__(DailyTask)
+        daily._executor = Mock()
+        daily._executor.device_manager.hwnd_window.hwnd_title = '鸣潮'
+        daily.is_browser = Mock(return_value=False)
         daily.config = {'Which to Farm': CULTIVATION_TARGET, 'Farm Nightmare Nest for Daily Echo': True,
                         'Additional Tasks to Run After Daily Task': []}
         daily.tr = str
