@@ -144,11 +144,17 @@ class MainQuestTask(SoloFormCombat, WWOneTimeTask, SkipBaseTask, BaseCombatTask)
         self._no_marker_since = 0.0
 
     def _stop_all_movement(self):
+        interaction = getattr(getattr(self, 'executor', None), 'interaction', None)
         if self._running_sprint or self._current_direction:
             try:
                 self.mouse_up(key='right')
             except Exception as exc:
                 self.log_warning(f'Could not release sprint: {exc}')
+                if interaction is not None and callable(getattr(interaction, 'mouse_up', None)):
+                    try:
+                        interaction.mouse_up(key='right')
+                    except Exception:
+                        pass
         self._running_sprint = False
         for key in (self._current_adjust, self._current_direction):
             if key:
@@ -156,6 +162,11 @@ class MainQuestTask(SoloFormCombat, WWOneTimeTask, SkipBaseTask, BaseCombatTask)
                     self.send_key_up(key)
                 except Exception as exc:
                     self.log_warning(f'Could not release {key}: {exc}')
+                    if interaction is not None and callable(getattr(interaction, 'send_key_up', None)):
+                        try:
+                            interaction.send_key_up(key)
+                        except Exception:
+                            pass
         self._current_adjust = self._current_direction = None
 
     _corridor_entry = None

@@ -149,6 +149,102 @@ class AxisLoopTest(unittest.TestCase):
         store = axis.default_store()
         self.assertIn('云·4C 默认轴', [preset['name'] for preset in store['presets']])
 
+    def test_axis_select_slot_uses_seconds_not_milliseconds(self):
+        from src.combat.axis_driver import AXIS_TAP_SECONDS
+        task = BaseCombatTask.__new__(BaseCombatTask)
+        captured = []
+        task.send_key = lambda key, down_time=0.02, after_sleep=0, **kw: captured.append((key, down_time))
+        task.next_frame = lambda: None
+        task.in_team = lambda: (True, 1, None)
+        self.assertTrue(task._axis_select_slot(2))
+        self.assertEqual(captured, [('2', AXIS_TAP_SECONDS)])
+        self.assertLess(captured[0][1], 1.0)
+
+    def test_axis_driver_release_falls_back_to_interaction(self):
+        from Mon import TaskDisabledException
+        from src.combat.axis_driver import AxisDriver
+        from unittest.mock import Mock
+        task = Mock()
+        task.mouse_up.side_effect = TaskDisabledException('stopped')
+        driver = AxisDriver(task)
+        driver.held = True
+        driver.release()
+        task.executor.interaction.mouse_up.assert_called_once()
+        self.assertFalse(driver.held)
+
+    def test_axis_settings_validates_bad_schema_and_falls_back(self):
+        import json, tempfile
+        with tempfile.TemporaryDirectory() as td:
+            p = Path(td) / 'combat_axis.json'
+            p.write_text(json.dumps({'version': 999, 'presets': 'broken'}), encoding='utf-8')
+            loaded = self._orig[1](str(p))
+            self.assertIn('presets', loaded)
+            self.assertIsInstance(loaded['presets'], list)
+
+    def test_failed_explicit_switch_advances_slot(self):
+        from unittest.mock import PropertyMock, patch
+        store = axis.default_store()
+        driver_calls = []
+
+        class FakeDriver:
+            now_v = 0.0
+            def now(self): return self.now_v
+            def in_combat(self): return True
+            def select_slot(self, slot):
+                driver_calls.append(slot)
+                return False
+            def left_click(self): pass
+            def skill(self): pass
+            def ultimate(self): pass
+            def echo(self): pass
+            def jump(self): pass
+            def dodge(self): pass
+            def execute(self): pass
+            def hold_left(self, ms): pass
+            def approach(self, s): pass
+            def sleep(self, s): self.now_v += s
+
+        drv = FakeDriver()
+        clock = axis.RotationClock(axis.active_modules(store, 'combat_4c'), 0.0, 0.2,
+                                   axis.active_slot_times(store, 'combat_4c'),
+                                   axis.active_slot_order(store, 'combat_4c'),
+                                   background_idle=True, start_slot=2)
+        clock.next_action = lambda now: {'kind': 'switch_1', 'module': {'action': 'switch_1'}}
+        before_slot = clock.slot
+        runner = axis.AxisRunner(drv, clock)
+        with patch.object(type(clock), 'action_deadline', new_callable=PropertyMock, return_value=0.0):
+            runner.step(1.0)
+        self.assertEqual(driver_calls, [1])
+        self.assertNotEqual(clock.slot, before_slot)
+
+    def test_heavy_seconds_action_dispatches_hold_left(self):
+        from unittest.mock import PropertyMock, patch
+        store = axis.default_store()
+        holds = []
+
+        class FakeDriver:
+            def now(self): return 0.0
+            def hold_left(self, ms): holds.append(ms)
+
+        clock = axis.RotationClock(axis.active_modules(store, 'combat_4c'), 0.0, 0.2,
+                                   axis.active_slot_times(store, 'combat_4c'),
+                                   axis.active_slot_order(store, 'combat_4c'),
+                                   background_idle=True, start_slot=1)
+        clock.next_action = lambda now: {'kind': 'heavy_seconds', 'module': {'action': 'heavy_seconds', 'value': 0.5}}
+        clock.finish_module_action = lambda item, now: None
+        runner = axis.AxisRunner(FakeDriver(), clock)
+        with patch.object(type(clock), 'action_deadline', new_callable=PropertyMock, return_value=2.0):
+            runner.step(0.0)
+        self.assertEqual(holds, [500])
+
+    def test_wwscene_clear_in_combat_sets_none(self):
+        from src.scene.WWScene import WWScene
+        scene = WWScene()
+        scene.set_in_combat()
+        self.assertTrue(scene.in_combat())
+        scene.clear_in_combat()
+        self.assertIsNone(scene.in_combat())
+
 
 if __name__ == '__main__':
     unittest.main()

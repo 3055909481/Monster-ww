@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import time
 
-from Mon import Logger
+from Mon import Logger, TaskDisabledException
 
 logger = Logger.get_logger(__name__)
 
@@ -74,6 +74,12 @@ class AxisDriver:
                 self.task.mouse_up()
             except Exception as error:
                 logger.debug(f'axis release mouse failed: {error}')
+                interaction = getattr(getattr(self.task, 'executor', None), 'interaction', None)
+                if interaction is not None and callable(getattr(interaction, 'mouse_up', None)):
+                    try:
+                        interaction.mouse_up()
+                    except Exception as inner:
+                        logger.debug(f'axis interaction mouse_up fallback failed: {inner}')
             self.held = False
 
     def skill(self):
@@ -113,6 +119,8 @@ class AxisDriver:
         seconds = max(0.05, min(3.0, float(seconds)))
         try:
             self.task.send_key('w', down_time=seconds)
+        except TaskDisabledException:
+            raise
         except Exception as error:
             logger.debug(f'axis approach failed: {error}')
 

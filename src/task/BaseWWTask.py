@@ -25,6 +25,10 @@ def invert_for_ocr(image):
     """OCR invert preprocessing: white text -> black text, bright bg -> dark bg."""
     if image is None:
         return image
+    if getattr(image, 'ndim', 0) == 3 and image.shape[2] == 4:
+        out = image.copy()
+        out[..., :3] = 255 - out[..., :3]
+        return out
     return 255 - image
 
 
@@ -566,7 +570,7 @@ class BaseWWTask(BaseTask):
         crop = frame[max(0, y1):min(h, y2), max(0, x1):min(w, x2)]
         if crop.size == 0 or crop.shape[0] < 10 or crop.shape[1] < 40:
             return False
-        pixels = crop.astype(np.int16)
+        pixels = crop[..., :3].astype(np.int16)
         max_c = pixels.max(axis=2)
         min_c = pixels.min(axis=2)
         white = ((max_c >= 200) & ((max_c - min_c) <= 45)).astype(np.uint8) * 255
@@ -3460,9 +3464,9 @@ class BaseWWTask(BaseTask):
             raise_if_not_found=False,
         )
 
-    # 「重新挑战 / 再次挑战」按钮的 OCR 文本(中繁英), Domain/Tacet 共用。
+    # 「重新挑战 / 再次挑战」按钮的 OCR 文本(中繁英日韩), Domain/Tacet 共用。
     RECHALLENGE_TEXT = re.compile(
-        r'^\s*(?:重新挑战|重新挑戰|再次挑战|再次挑戰|Rechallenge)\s*$', re.IGNORECASE)
+        r'^\s*(?:重新挑战|重新挑戰|再次挑战|再次挑戰|Rechallenge|再挑戦|재도전)\s*$', re.IGNORECASE)
 
     def rechallenge(self, ocr_box=(0.54, 0.81, 0.72, 0.90),
                     fallback=(0.640, 0.851), time_out=3):

@@ -37,6 +37,9 @@ class WWScene(BaseScene):
         self._in_combat = False
         return False
 
+    def clear_in_combat(self):
+        self._in_combat = None
+
     def in_team(self, fun):
         if self._in_team is _UNSET:
             self._in_team = fun()

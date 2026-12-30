@@ -28,7 +28,12 @@ def _is_frame_changed(prev_thumb, curr_thumb, pixel_threshold=12, ratio_threshol
 class GardenTask(WWOneTimeTask, BaseWWTask):
     GARDEN_TARGET_POINTS = 6000
     GARDEN_LABEL = re.compile(r'(?:本[周週])?[游遊][历歷]值|Weekly\s*(?:Points|Progress)', re.I)
-    GARDEN_CAP = re.compile(r'已[达達]到?上限|Limit\s*Reached', re.I)
+    GARDEN_CAP = re.compile(
+        r'已\s*[达達]\s*到?\s*上\s*限|[达達]\s*到\s*上\s*限'
+        r'|Limit\s*Reached|Reached\s*(?:the\s*)?(?:weekly\s*)?limit|max\s*limit'
+        r'|上限に達|上限到達|상한\s*도달|최대\s*도달',
+        re.I,
+    )
     OVERALL_TIMEOUT_SECONDS = 4500
     NO_UI_TIMEOUT_SECONDS = 90
     SCREEN_STAGNANT_TIMEOUT_SECONDS = 90

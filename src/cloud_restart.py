@@ -80,9 +80,15 @@ def is_cloud_game(task) -> bool:
 def _is_stopped(task) -> bool:
     executor = getattr(task, 'executor', None)
     event = getattr(executor, 'exit_event', None)
-    return (getattr(task, 'enabled', True) is False
-            or getattr(executor, 'current_task', task) is not task
-            or bool(event is not None and event.is_set()))
+    if event is not None and event.is_set():
+        return True
+    owner = getattr(executor, 'current_task', None)
+    if owner is not None and owner is not task:
+        # Allow inline calls from an actively enabled parent task
+        # (DailyTask / RoutineTask / CustomFlowTask), while rejecting stale
+        # tasks or non-task placeholders.
+        return getattr(owner, 'enabled', None) is not True
+    return getattr(task, 'enabled', True) is False
 
 
 def _device_manager(task):
@@ -202,13 +208,17 @@ def restart_browser(task) -> bool:
         return False
     try:
         # Preserve per-account cloud browser profile across restarts.
-        preserved_dir = getattr(capture, 'user_data_dir', None)
-        browser_cfg = None
-        manager_cfg = getattr(manager, 'config', None)
-        if isinstance(manager_cfg, dict) and isinstance(manager_cfg.get('browser'), dict):
-            browser_cfg = manager_cfg['browser']
-            if not preserved_dir:
-                preserved_dir = browser_cfg.get('user_data_dir')
+        capture_cfg = getattr(capture, 'config', None)
+        preserved_dir = capture_cfg.get('user_data_dir') if isinstance(capture_cfg, dict) else None
+        if not preserved_dir:
+            preserved_dir = getattr(capture, 'user_data_dir', None)
+        browser_cfg = getattr(manager, 'browser_config', None)
+        if not isinstance(browser_cfg, dict):
+            manager_cfg = getattr(manager, 'config', None)
+            if isinstance(manager_cfg, dict) and isinstance(manager_cfg.get('browser'), dict):
+                browser_cfg = manager_cfg['browser']
+        if not preserved_dir and isinstance(browser_cfg, dict):
+            preserved_dir = browser_cfg.get('user_data_dir')
         capture.close()
         if manager.capture_method is not capture:
             return False
@@ -237,10 +247,11 @@ def wait_cloud_ready(task, time_out: int = 600) -> bool:
     """
     task.logged_in = False
     try:
-        from src.reward_dungeon_recovery import in_reward_dungeon, resume_reward_dungeon
-        if is_cloud_game(task) and in_reward_dungeon(task):
-            if resume_reward_dungeon(task):
-                return True
+        if getattr(task, '_claim_rewards', True) is not False:
+            from src.reward_dungeon_recovery import in_reward_dungeon, resume_reward_dungeon
+            if is_cloud_game(task) and in_reward_dungeon(task):
+                if resume_reward_dungeon(task) and (_call_bool := getattr(task, 'in_realm', None)) and _call_bool() is not True:
+                    return True
     except _NEVER_RETRY:
         raise
     except Exception as error:

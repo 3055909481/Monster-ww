@@ -11,7 +11,7 @@ import numpy as np
 
 from .models import CoreBadgeArchetype, RolledDie, TurnTrackers, WeatherModifiers
 
-DEFAULT_DP_TABLES_PATH = Path(__file__).resolve().parents[1] / "data" / "dp_tables.npz"
+DEFAULT_DP_TABLES_PATH = Path(__file__).resolve().parents[3] / "assets" / "cube_duel" / "data" / "dp_tables.npz"
 
 _CACHED_BANKS: Dict[str, "DpTableBank"] = {}
 

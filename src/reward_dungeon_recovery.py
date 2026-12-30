@@ -31,13 +31,27 @@ DEFAULT_COMBAT_TIMEOUT = 120
 DEFAULT_REWARD_TIMEOUT = 20
 
 
+from Mon import FinishedException, TaskDisabledException
+
+try:
+    from src.task.BaseWWTask import CloudAuthRequiredException, CloudTimeExhaustedException
+    _PASSTHROUGH_ERRORS = (
+        TaskDisabledException, FinishedException,
+        CloudAuthRequiredException, CloudTimeExhaustedException,
+    )
+except Exception:  # pragma: no cover - standalone import fallback
+    _PASSTHROUGH_ERRORS = (TaskDisabledException, FinishedException)
+
+
 def _call(task, name, *args, **kwargs):
-    """调用任务上的可选方法；不存在或抛异常都返回 None，不打断恢复。"""
+    """调用任务上的可选方法；不存在或一般异常返回 None，控制流与云鉴权异常原样抛出。"""
     method = getattr(task, name, None)
     if not callable(method):
         return None
     try:
         return method(*args, **kwargs)
+    except _PASSTHROUGH_ERRORS:
+        raise
     except Exception as error:  # noqa: BLE001 - 恢复路径宁可保守失败
         logger.debug('%s failed during reward dungeon recovery: %s', name, error)
         return None
@@ -58,7 +72,7 @@ def is_browser(task) -> bool:
     """只给云鸣潮浏览器设备做副本续打；PC / 安卓保持原行为。"""
     method = getattr(task, 'is_browser', None)
     if not callable(method):
-        return True
+        return False
     return bool(_call(task, 'is_browser'))
 
 
@@ -138,12 +152,14 @@ def leave_dungeon(task, timeout: float = 120) -> bool:
     """从副本菜单正常退出，交回大世界；不走 ensure_main 的自动 Esc 分支。"""
     if not _call(task, 'in_realm'):
         return True
+    if _call(task, 'has_claim_stamina') is True:
+        _call(task, 'send_key', 'esc', after_sleep=0.8)
     _call(task, 'send_key', 'esc', after_sleep=1)
     _call(task, 'wait_click_feature', 'gray_confirm_exit_button', relative_x=-1,
           raise_if_not_found=False, time_out=3, click_after_delay=0.5,
           threshold=0.7, after_sleep=1)
     _call(task, 'wait_in_team_and_world', time_out=timeout, raise_if_not_found=False)
-    left = not _call(task, 'in_realm')
+    left = _call(task, 'in_realm') is not True
     if not left:
         _log(task, 'log_warning', '云鸣潮副本中断：未能确认退出副本，请检查画面。')
     return left
@@ -160,8 +176,8 @@ def resume_reward_dungeon(
     """出错重启后优先续打当前副本并领奖。
 
     Returns:
-        True  = 确实在副本里接管过现场（调用方不应再"重进副本"）；
-        False = 不在副本/未等到副本画面，走原来的恢复流程。
+        True  = 确实在副本里接管过现场（且退出副本成功或无需退出）；
+        False = 不在副本/未等到副本画面/退出未确认，走原来的恢复流程。
     """
     if not wait_for_dungeon(task, timeout=settle_timeout):
         return False
@@ -171,12 +187,12 @@ def resume_reward_dungeon(
     fought = resume_combat(task, timeout=combat_timeout)
     ended = wait_combat_end(task, timeout=reward_timeout) if fought else True
     claimed = claim_reward(task)
-    if leave:
-        leave_dungeon(task)
+    left = leave_dungeon(task) if leave else True
 
     _log(task, 'log_info',
-         '云鸣潮副本现场恢复完成：{fought} / 战斗结束 {ended} / 已按 F 领奖 {claimed}'
+         '云鸣潮副本现场恢复完成：{fought} / 战斗结束 {ended} / 已按 F 领奖 {claimed} / 已退本 {left}'
          .format(fought='续打' if fought else '无需续打',
                  ended='是' if ended else '未确认',
-                 claimed='是' if claimed else '否'), notify=True)
-    return True
+                 claimed='是' if claimed else '否',
+                 left='是' if left else '否'), notify=True)
+    return bool(left)

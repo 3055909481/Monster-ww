@@ -15,6 +15,7 @@ try:
     from .engine.models import (
         ARCHETYPE_BY_NAME,
         ActionType,
+        BattleDecision,
         BattlePhase,
         CORE_BADGE_CN,
         CoreBadgeArchetype,
@@ -31,6 +32,7 @@ except ImportError:
     from engine.models import (
         ARCHETYPE_BY_NAME,
         ActionType,
+        BattleDecision,
         BattlePhase,
         CORE_BADGE_CN,
         CoreBadgeArchetype,
@@ -91,9 +93,11 @@ class CubeDuelBattleTask(TriggerTask):
         self.config_type["策略风格"] = {"type": "drop_down", "options": ["保守", "均衡", "激进"]}
         self.trigger_interval = 0.5
 
-        self._rules = RulesRepository()
-        self._scoring = ScoringEngine(self._rules)
-        self._recognizer = BattleRecognizer()
+        self._rules = None
+        self._scoring = None
+        self._recognizer = None
+        self._assets_failed = False
+        self._last_challenge_start_text = ""
         self._actuator = UiActuator(plugin_id="cube_duel", debug_dump=True)
         self._in_battle = False
         self._out_of_battle_since = 0.0
@@ -234,12 +238,28 @@ class CubeDuelBattleTask(TriggerTask):
         self._actuator.reset_watchdog()
         return True
 
-    def _try_passive_challenge_scan(self) -> None:
+    def _ensure_ready(self) -> bool:
+        """Lazy-load CubeDuel rules, scoring and recognizer so app startup stays fast and safe."""
+        if self._recognizer is not None and self._scoring is not None and self._rules is not None:
+            return True
+        if self._assets_failed:
+            return False
+        try:
+            self._rules = RulesRepository()
+            self._scoring = ScoringEngine(self._rules)
+            self._recognizer = BattleRecognizer()
+            return True
+        except Exception as error:  # noqa: BLE001
+            self._assets_failed = True
+            self.log_error(f"命运博弈资源加载失败，任务已安全停用: {error}")
+            return False
+
+    def _try_passive_challenge_scan(self, start_text: str | None = None) -> None:
         """When sitting on 挑战详情 (开始挑战 visible), passively read & cache the player's 6 dice."""
         frame = getattr(self, "frame", None)
-        if frame is None:
+        if frame is None or not self._ensure_ready():
             return
-        start_txt = _ocr_text(self, BattleRegions.CHALLENGE_START_BTN)
+        start_txt = start_text if start_text is not None else _ocr_text(self, BattleRegions.CHALLENGE_START_BTN)
         if "开始挑战" not in start_txt:
             return
         pool = self._recognizer._icon_matcher.scan_challenge_detail_dice(
@@ -341,6 +361,8 @@ class CubeDuelBattleTask(TriggerTask):
         return bool(self.config.get("结算自动继续", self.config.get("结算自动点确定", True)))
 
     def run(self):
+        if not self._ensure_ready():
+            return False
         self._actuator.debug_dump = bool(self.config.get("超时保存现场", self.config.get("调试保存现场", True)))
         phase = self._recognizer.detect_phase(self)
 
@@ -350,7 +372,9 @@ class CubeDuelBattleTask(TriggerTask):
                 if self._pending_auto_retry:
                     self._try_auto_retry_start_challenge()
                 # Passively scan player's 6 crisp 2D dice on 挑战详情 (zero clicks!) and persist for battle
-                self._try_passive_challenge_scan()
+                cached_start = getattr(self, "_last_challenge_start_text", "")
+                if cached_start:
+                    self._try_passive_challenge_scan(start_text=cached_start)
                 return False
             if self._in_battle:
                 now = time.monotonic()
@@ -1279,9 +1303,8 @@ class CubeDuelBattleTask(TriggerTask):
                         sig_choice = ch
                         break
                 if sig_choice is not None and set(sig_choice.die_indices) != cur_selected:
-                    from engine.models import BattleDecision
                     alt_dec = BattleDecision(
-                        action=ActionType.REROLL if sig_choice.remaining_dice > 0 else ActionType.REROLL,
+                        action=ActionType.REROLL,
                         select_indices=sig_choice.die_indices,
                         expected_turn_score=state.turn_score + sig_choice.gain_score,
                         reason=f"试探[{ '+'.join(sig_choice.combo_labels) }](+{sig_choice.gain_score})",

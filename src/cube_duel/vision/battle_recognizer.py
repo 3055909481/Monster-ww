@@ -496,15 +496,23 @@ class BattleRecognizer:
                     self._pip_templates.setdefault(pip_val, []).append(_to_gray(arr))
 
     def detect_phase(self, task) -> BattlePhase:
-        """Fast frequency-ordered phase classifier using targeted ROI OCR (3-5 OCR calls during active turns)."""
-        # 0. Modal overlays first (can appear on top of battle board)
-        continue_hint = _ocr_text(task, BattleRegions.POPUP_CONTINUE_HINT)
-        if "点击任意空白" in continue_hint or "点击空白" in continue_hint or "任意位置继续" in continue_hint:
-            return BattlePhase.POPUP_CLICK_CONTINUE
+        """Fast frequency-ordered phase classifier using targeted ROI OCR.
 
-        tut_text = _ocr_text(task, BattleRegions.TUTORIAL_LEFT_PANEL)
-        if any(k in tut_text for k in ("玩法说明", "基本操作", "连击与空掷", "规则说明")):
-            return BattlePhase.POPUP_TUTORIAL
+        When ``_in_battle`` is False, only strong Cube-Duel-specific signals are
+        checked so generic game popups/HUD never trigger clicks or wasted OCR.
+        """
+        in_battle = bool(getattr(task, "_in_battle", False))
+        task._last_challenge_start_text = ""
+
+        # 0. Modal overlays (only while already inside a Cube Duel match)
+        if in_battle:
+            continue_hint = _ocr_text(task, BattleRegions.POPUP_CONTINUE_HINT)
+            if "点击任意空白" in continue_hint or "点击空白" in continue_hint or "任意位置继续" in continue_hint:
+                return BattlePhase.POPUP_CLICK_CONTINUE
+
+            tut_text = _ocr_text(task, BattleRegions.TUTORIAL_LEFT_PANEL)
+            if any(k in tut_text for k in ("玩法说明", "基本操作", "连击与空掷", "规则说明")):
+                return BattlePhase.POPUP_TUTORIAL
 
         # 1. High-frequency active combat phases (PLAYER_SELECT / PLAYER_ROLL / ENEMY_TURN)
         select_prompt = _ocr_text(task, BattleRegions.SELECT_PROMPT)
@@ -523,37 +531,37 @@ class BattleRecognizer:
         if "本回合得分" in enemy_banner:
             return BattlePhase.ENEMY_TURN
 
-        # 2. Settlement screens (Victory Step 1 -> 下一步, Victory Step 2 / Defeat -> 确定)
-        next_btn_text = _ocr_text(task, BattleRegions.VICTORY_NEXT_BTN)
-        if "下一步" in next_btn_text:
-            stats_text = _ocr_text(task, BattleRegions.VICTORY_STATS_HEADER)
-            if any(k in stats_text for k in ("数据回顾", "战斗回合", "得分统计", "装备物品", "剩余生命")):
-                return BattlePhase.VICTORY_NEXT
+        # 2. Settlement screens (only while inside a Cube Duel match — avoids false triggers & idle OCR)
+        if in_battle:
+            next_btn_text = _ocr_text(task, BattleRegions.VICTORY_NEXT_BTN)
+            if "下一步" in next_btn_text:
+                stats_text = _ocr_text(task, BattleRegions.VICTORY_STATS_HEADER)
+                if any(k in stats_text for k in ("数据回顾", "战斗回合", "得分统计", "装备物品", "剩余生命")):
+                    return BattlePhase.VICTORY_NEXT
 
-        victory_text = _ocr_text(task, BattleRegions.VICTORY_BANNER)
-        confirm_text = _ocr_text(task, BattleRegions.RESULT_CONFIRM_BTN)
-        if "获胜奖励" in victory_text or "获胜" in victory_text or ("胜利" in victory_text and "确定" in confirm_text):
-            return BattlePhase.VICTORY
-        title_text = _ocr_text(task, BattleRegions.RESULT_TITLE)
-        if "挑战失败" in title_text or "对局失败" in title_text or ("失败" in title_text and "确定" in confirm_text):
-            return BattlePhase.DEFEAT
-        # 定制版增量（失败自动重开）：标题/确定读丢了也能凭结算页的「再次挑战」认出失败页。
-        # 必须已经在方块对局里：终焉矩阵等界面的底栏也有「重新挑战/开始挑战」，
-        # 不能把别的玩法误认成命运博弈的结算页（否则会跑来乱点）。
-        retry_text = _ocr_text(task, BattleRegions.RESULT_RETRY_SEARCH)
-        if getattr(task, "_in_battle", False) and ("再次挑战" in retry_text or "重新挑战" in retry_text):
-            return BattlePhase.DEFEAT
-        if "确定" in confirm_text and ("奖励" in victory_text or "对手" in _ocr_text(task, BattleRegions.RESULT_NEXT_BTN)):
-            return BattlePhase.VICTORY
+            victory_text = _ocr_text(task, BattleRegions.VICTORY_BANNER)
+            confirm_text = _ocr_text(task, BattleRegions.RESULT_CONFIRM_BTN)
+            if "获胜奖励" in victory_text or "获胜" in victory_text or ("胜利" in victory_text and "确定" in confirm_text):
+                return BattlePhase.VICTORY
+            title_text = _ocr_text(task, BattleRegions.RESULT_TITLE)
+            if "挑战失败" in title_text or "对局失败" in title_text or ("失败" in title_text and "确定" in confirm_text):
+                return BattlePhase.DEFEAT
+            # 定制版增量（失败自动重开）：标题/确定读丢了也能凭结算页的「再次挑战」认出失败页。
+            retry_text = _ocr_text(task, BattleRegions.RESULT_RETRY_SEARCH)
+            if "再次挑战" in retry_text or "重新挑战" in retry_text:
+                return BattlePhase.DEFEAT
+            if "确定" in confirm_text and ("奖励" in victory_text or "对手" in _ocr_text(task, BattleRegions.RESULT_NEXT_BTN)):
+                return BattlePhase.VICTORY
 
-        # 3. Pre-battle challenge screen -> explicitly out of battle
+        # 3. Pre-battle challenge screen -> explicitly out of battle (cached for passive 6-dice scan)
         start_text = _ocr_text(task, BattleRegions.CHALLENGE_START_BTN)
+        task._last_challenge_start_text = start_text
         if "开始挑战" in start_text:
             return BattlePhase.OUT_OF_BATTLE
 
-        # 4. In-battle animation fallback (2.0X speed control visible at top-right)
+        # 4. In-battle animation fallback (strict 1.0X / 2.0X speed control — never bare "X")
         speed_text = _ocr_text(task, BattleRegions.SPEED_BTN)
-        if "1.0" in speed_text or "2.0" in speed_text or "X" in speed_text.upper():
+        if re.search(r"\b[12]\.0\s*X\b", speed_text, re.IGNORECASE):
             return BattlePhase.ANIMATION_WAIT
 
         return BattlePhase.OUT_OF_BATTLE
@@ -572,17 +580,19 @@ class BattleRecognizer:
         band_rect = BattleRegions.PIP_BAND
         band = _crop_norm(frame, band_rect)
         band_gray = _to_gray(band)
-        scale = w / 1920.0
+        scale_x = w / 1920.0
+        scale_y = h / 1080.0
+        scale = scale_x
 
         # Collect candidate detections: (score, pip_val, cx_px, cy_px, tw, th)
         candidates: List[Tuple[float, int, float, float, int, int]] = []
         for pip_val, tmpls in self._pip_templates.items():
             for tmpl in tmpls:
                 t_img = tmpl
-                if abs(scale - 1.0) > 0.02:
+                if abs(scale_x - 1.0) > 0.02 or abs(scale_y - 1.0) > 0.02:
                     from PIL import Image
-                    new_w = max(8, int(round(tmpl.shape[1] * scale)))
-                    new_h = max(8, int(round(tmpl.shape[0] * scale)))
+                    new_w = max(8, int(round(tmpl.shape[1] * scale_x)))
+                    new_h = max(8, int(round(tmpl.shape[0] * scale_y)))
                     t_img = np.asarray(
                         Image.fromarray(tmpl.astype(np.uint8)).resize((new_w, new_h), Image.BILINEAR),
                         dtype=np.float32,

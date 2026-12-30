@@ -823,7 +823,10 @@ jobs:
             'src\humanize_patch.py', 'src\daily_report.py', 'src\runtime_hardening.py',
             'src\identity_profile.json',
             'src\gui\DailyReportTab.cp312-win_amd64.pyd',
-            'src\task\BaseWWTask.cp312-win_amd64.pyd', 'char_sources\BaseChar.py',
+            'src\task\BaseWWTask.cp312-win_amd64.pyd',
+            'src\cube_duel\CubeDuelBattleTask.cp312-win_amd64.pyd',
+            'assets\cube_duel\data\fatedice_rules.json',
+            'char_sources\BaseChar.py',
             'workshop_bundle\teams.json'
           )
           # Obfuscation check: no readable application module may ship under

@@ -764,7 +764,7 @@ class CustomFlowDialog(Dialog):
         if window is None:
             super()._fit()
             return
-        self.panel.setFixedWidth(min(1140, max(760, window.width() - 96)))
+        self._width = min(1140, max(760, window.width() - 96))
         self.panel.setMinimumHeight(min(780, max(520, window.height() - 96)))
         super()._fit()
 

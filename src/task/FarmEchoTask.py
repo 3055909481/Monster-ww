@@ -338,7 +338,7 @@ class FarmEchoTask(WWOneTimeTask, BaseCombatTask):
                 self.combat_once(wait_combat_time=5, raise_if_not_found=False)
 
                 dropped = self._pickup_boss_echo(default_method='Yolo')
-                if self.should_esc_rechallenge_after_pickup():
+                if count < self.config.get("Repeat Farm Count", 0) and self.should_esc_rechallenge_after_pickup():
                     self.esc_rechallenge_after_pickup()
                 if not self.bypass_end_wait:
                     if dropped and not self._has_treasure:
@@ -456,7 +456,7 @@ class FarmEchoTask(WWOneTimeTask, BaseCombatTask):
         return False
 
     def should_esc_rechallenge_after_pickup(self):
-        """4C realm runs use ESC -> Rechallenge after pickup; Special Nightmare and claim runs do not."""
+        """4C realm runs use ESC -> Rechallenge after pickup; Special Nightmare, Lady of the Sea and claim runs do not."""
         if getattr(self, '_claim_rewards', False):
             return False
         if not getattr(self, '_in_realm', False):
@@ -466,6 +466,8 @@ class FarmEchoTask(WWOneTimeTask, BaseCombatTask):
         if getattr(self, '_executor', None) is None and 'wait_until' not in getattr(self, '__dict__', {}):
             return False
         if self._teleport_mode() == 'Special Nightmare':
+            return False
+        if hasattr(self, '_boss_profile') and self._boss_profile() == 'Lady of the Sea':
             return False
         return True
 
@@ -502,20 +504,26 @@ class FarmEchoTask(WWOneTimeTask, BaseCombatTask):
         if self.in_combat():
             self.log_warning('esc rechallenge skipped: still in combat')
             return False
+        sent_esc = False
         box = self._find_rechallenge_text()
         if box is None:
             self.log_info('after pickup: send ESC for rechallenge')
             self.send_key('esc', after_sleep=0.6)
+            sent_esc = True
             box = self.wait_until(self._find_rechallenge_text, raise_if_not_found=False, time_out=4)
         if not box:
             self.sleep(0.4)
             box = self._find_rechallenge_text()
         if not box:
             self.log_warning('after pickup: ESC menu did not show Rechallenge button')
+            if sent_esc:
+                self.send_key('esc', after_sleep=0.5)
             return False
         if callable(getattr(self, 'click_rechallenge_and_wait', None)):
             if not self.click_rechallenge_and_wait(box):
                 self.log_warning(self.tr('rechallenge click did not take effect, continue farming'))
+                if sent_esc:
+                    self.send_key('esc', after_sleep=0.5)
                 return False
         else:
             self.click(box, after_sleep=0.8)

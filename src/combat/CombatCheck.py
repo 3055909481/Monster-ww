@@ -122,6 +122,8 @@ class CombatCheck(BaseWWTask):
         self._unlocked_health_since = 0.0
         self._last_unlocked_retarget = 0.0
         self._f_grace_since = -1.0
+        self._combat_end_notice_at = -999.0
+        self._combat_end_notice_hit = False
         self.scene.set_not_in_combat()
         return False
 
@@ -246,10 +248,6 @@ class CombatCheck(BaseWWTask):
             if not self.on_combat_check():
                 self.log_info(self.tr('on_combat_check failed'))
                 return self.reset_to_false(reason='on_combat_check failed')
-            if (self.is_browser_safe()
-                    and hasattr(self, 'check_combat_end_notice')
-                    and self.check_combat_end_notice()):
-                return self.reset_to_false(reason='combat end notice')
             if self.has_target():
                 self.last_in_realm_not_combat = 0
                 self._unlocked_health_since = 0.0
@@ -261,6 +259,10 @@ class CombatCheck(BaseWWTask):
                 # 且要先于结束条件判断, 避免技能特效/血条闪烁让声骸识别误判战斗结束
                 self.last_in_realm_not_combat = 0
                 return self.scene.set_in_combat()
+            if (self.is_browser_safe()
+                    and hasattr(self, 'check_combat_end_notice')
+                    and self.check_combat_end_notice()):
+                return self.reset_to_false(reason='combat end notice')
             if self.combat_end_condition is not None and self.combat_end_condition():
                 return self.reset_to_false(reason='end condition reached')
             retarget_timeout = 30 if has_health else self.target_enemy_time_out

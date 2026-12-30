@@ -84,7 +84,7 @@ def load_axis_store(path: str | None = None) -> dict:
             with open(target, 'r', encoding='utf-8') as stream:
                 data = json.load(stream)
             if isinstance(data, dict):
-                return axis.normalize_store(data) if hasattr(axis, 'normalize_store') else data
+                return axis.validate_store(data) if hasattr(axis, 'validate_store') else data
         except Exception as error:
             logger.warning(f'combat_axis.json load failed, falling back to default preset: {error}')
     default_store = axis.default_store() if hasattr(axis, 'default_store') else {

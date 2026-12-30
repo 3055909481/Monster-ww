@@ -129,6 +129,101 @@ class TestCloudPointerLockAndOcr(unittest.TestCase):
             self.assertTrue(cloud_input.set_automation_active(True))
         capture.set_automation_active.assert_called_once_with(True)
 
+    def test_pointer_lock_bridge_js_restores_html_prototype(self):
+        from Mon.device.capture_methods.browser import POINTER_LOCK_BRIDGE_JS
+        self.assertIn('hasHtmlOwn', POINTER_LOCK_BRIDGE_JS)
+        self.assertIn('delete HTMLElement.prototype.requestPointerLock', POINTER_LOCK_BRIDGE_JS)
+
+    def test_invert_and_white_lines_preserve_bgra_alpha(self):
+        bgra = np.array([[[10, 20, 30, 255]]], dtype=np.uint8)
+        out = invert_for_ocr(bgra)
+        np.testing.assert_array_equal(out, np.array([[[245, 235, 225, 255]]], dtype=np.uint8))
+
+    def test_reward_dungeon_recovery_reraises_stop_and_fails_closed(self):
+        from Mon import TaskDisabledException
+        task = Mock()
+        task.sleep.side_effect = TaskDisabledException('stopped')
+        with self.assertRaises(TaskDisabledException):
+            reward_dungeon_recovery._call(task, 'sleep', 1)
+        # Task without is_browser() must fail closed (False).
+        self.assertFalse(reward_dungeon_recovery.is_browser(object()))
+
+    def test_esc_rechallenge_skips_lady_of_sea_and_closes_menu_on_miss(self):
+        task = FarmEchoTask.__new__(FarmEchoTask)
+        task._executor = Mock()
+        task._in_realm = True
+        task._claim_rewards = False
+        task.treat_as_not_in_realm = False
+        task._boss_profile = Mock(return_value='Lady of the Sea')
+        task._teleport_mode = Mock(return_value='Boss Challenge')
+        self.assertFalse(task.should_esc_rechallenge_after_pickup())
+
+        task._boss_profile = Mock(return_value='Other')
+        task.in_combat = Mock(return_value=False)
+        task._find_rechallenge_text = Mock(return_value=None)
+        task.wait_until = Mock(return_value=None)
+        task.send_key = Mock()
+        task.sleep = Mock()
+        task.log_info = Mock()
+        task.log_warning = Mock()
+        self.assertFalse(task.esc_rechallenge_after_pickup())
+        # First ESC opens menu, second ESC closes menu on miss.
+        self.assertEqual(task.send_key.call_count, 2)
+        self.assertEqual(task.send_key.call_args_list[0].args[0], 'esc')
+        self.assertEqual(task.send_key.call_args_list[1].args[0], 'esc')
+
+    def test_combat_check_resets_notice_cache_and_checks_after_target(self):
+        from src.combat.CombatCheck import CombatCheck
+        task = CombatCheck.__new__(CombatCheck)
+        task.scene = Mock()
+        task._combat_end_notice_at = 123.0
+        task._combat_end_notice_hit = True
+        task.do_reset_to_false()
+        self.assertEqual(task._combat_end_notice_at, -999.0)
+        self.assertFalse(task._combat_end_notice_hit)
+
+        task._in_combat = True
+        task.in_liberation = False
+        task._is_game_window_disconnected = Mock(return_value=False)
+        task.should_start_combat_by_key = Mock(return_value=False)
+        task.scene.in_combat.return_value = None
+        task.check_f_break = Mock()
+        task.get_current_char = Mock(return_value=None)
+        task.on_combat_check = Mock(return_value=True)
+        task.has_target = Mock(return_value=True)
+        task.is_browser_safe = Mock(return_value=True)
+        task.check_combat_end_notice = Mock(return_value=True)
+        task.scene.set_in_combat.return_value = True
+        self.assertTrue(task.do_check_in_combat(target=True))
+        task.check_combat_end_notice.assert_not_called()
+
+    def test_cloud_restart_allows_inline_and_preserves_capture_config(self):
+        from src import cloud_restart
+        parent = Mock(enabled=True)
+        sub = Mock(enabled=False)
+        sub.executor = Mock(current_task=parent, exit_event=Mock(is_set=Mock(return_value=False)))
+        self.assertFalse(cloud_restart._is_stopped(sub))
+        parent.enabled = False
+        self.assertTrue(cloud_restart._is_stopped(sub))
+
+        # Check restart_browser reads capture.config['user_data_dir'] & manager.browser_config
+        capture = Mock()
+        type(capture).__name__ = 'BrowserCaptureMethod'
+        capture.config = {'user_data_dir': 'C:/profiles/acct1'}
+        capture.user_data_dir = None
+        capture.connected.return_value = True
+        browser_cfg = {}
+        manager = Mock(capture_method=capture, browser_config=browser_cfg, config={})
+        t = Mock()
+        t.enabled = True
+        t.is_browser.return_value = True
+        t.executor = Mock(current_task=t, exit_event=Mock(is_set=Mock(return_value=False)), device_manager=manager)
+        def _fake_start(notify=False):
+            manager.capture_method = capture
+        manager.do_start.side_effect = _fake_start
+        self.assertTrue(cloud_restart.restart_browser(t))
+        self.assertEqual(browser_cfg['user_data_dir'], 'C:/profiles/acct1')
+
 
 if __name__ == '__main__':
     unittest.main()

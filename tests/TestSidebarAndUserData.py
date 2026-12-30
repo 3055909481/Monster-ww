@@ -70,6 +70,30 @@ class TestSidebarAndUserData(unittest.TestCase):
     def test_resolve_working_dir(self):
         fake = Path('D:/app/working/src/gui/UserDataTab.py')
         self.assertEqual(resolve_working_dir(fake), Path('D:/app/working'))
+        fake_pyd = Path('D:/app/working/src/gui/UserDataTab.cp312-win_amd64.pyd')
+        self.assertEqual(resolve_working_dir(fake_pyd), Path('D:/app/working'))
+
+    def test_allowed_rejects_exact_dir_as_file_member(self):
+        self.assertFalse(udt._allowed('configs', ('configs',), allow_exact=False))
+        self.assertTrue(udt._allowed('configs/app.json', ('configs',), allow_exact=False))
+        self.assertTrue(udt._allowed('configs', ('configs',), allow_exact=True))
+
+    def test_dir_map_and_transient_cache_skip(self):
+        with tempfile.TemporaryDirectory() as td:
+            working = Path(td) / 'working'
+            working.mkdir()
+            real_cfg = Path(td) / 'appdata' / 'configs'
+            real_cfg.mkdir(parents=True)
+            (real_cfg / 'a.json').write_text('{}', encoding='utf-8')
+            real_prof = Path(td) / 'appdata' / 'cloud_profiles' / 'u1'
+            (real_prof / 'Cache').mkdir(parents=True)
+            (real_prof / 'Cache' / 'junk.bin').write_bytes(b'x')
+            (real_prof / 'Cookies').write_bytes(b'cookie')
+            zip_out = Path(td) / 'out.zip'
+            dir_map = {'configs': real_cfg, 'cloud_profiles': real_prof.parent}
+            stats = udt.export_config(working, zip_out, include_login=True, dir_map=dir_map)
+            self.assertEqual(stats['files'], 2)
+            self.assertEqual(stats['skipped'], [])
 
 
 if __name__ == '__main__':

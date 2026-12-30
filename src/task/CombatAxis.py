@@ -603,12 +603,20 @@ class AxisRunner:
             self._call('hold_left', min(self.heavy_hold_ms, remaining_ms))
             self.clock.finish_module_action(item, now)
             return True
+        if kind == 'heavy_seconds':
+            remaining_ms = max(1, round((self.clock.action_deadline - now) * 1000))
+            hold_ms = round(max(0.05, float(item.get('value') or 0.65)) * 1000)
+            self._call('hold_left', min(hold_ms, remaining_ms))
+            self.clock.finish_module_action(item, now)
+            return True
         if kind in SWITCH_ACTIONS:
             target = SWITCH_ACTIONS[kind]
             switched = self._call('select_slot', target)
             after = self.clock_now()
             if not switched:
                 self.clock.skip_visit(after)
+                self.clock._next_slot(after)
+                self.on_event('switch-module-failed', target)
                 return True
             if not self.clock.switch_to(target, after):
                 self.clock.start_visit(after, after_switch=True)

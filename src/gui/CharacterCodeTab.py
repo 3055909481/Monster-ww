@@ -1940,7 +1940,7 @@ class CharacterCodeTab(CustomTab):
         # Size the panel for all three translated action labels.
         text_width = max(box.title_label.sizeHint().width(), box.message_label.sizeHint().width()) + 48
         button_width = max(button.sizeHint().width() for button in buttons) * len(buttons) + 96
-        box.panel.setFixedWidth(max(text_width, button_width))
+        box.set_width(max(text_width, button_width))
         try:
             if box.exec():
                 return "save"

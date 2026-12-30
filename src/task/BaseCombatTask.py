@@ -764,11 +764,11 @@ class BaseCombatTask(CombatCheck):
             with delegate_sleep_check(parent_task, self):
                 if self.combat_axis_enabled():
                     try:
-                        if self._combat_loop_axis():
+                        if self._combat_loop_axis(combat_time_out=combat_time_out):
                             handled_by_axis = True
                         else:
                             handled_by_axis = False
-                    except (CharDeadException, NotInCombatException, TeamChangedException):
+                    except (TaskDisabledException, CharDeadException, NotInCombatException, TeamChangedException):
                         raise
                     except Exception as axis_err:
                         logger.warning(f'combat axis error, falling back to character scripts: {axis_err}')
@@ -787,13 +787,14 @@ class BaseCombatTask(CombatCheck):
                             was_macro = bool(
                                 current_char is not None
                                 and callable(getattr(current_char, 'skip_combat_check', None))
-                                and current_char.skip_combat_check()
+                                and current_char.skip_combat_check() is True
                             )
                             current_char.perform()
-                            # Macro chars hand control back after a fixed sequence: clear cached
-                            # combat state so the next in_combat() check re-evaluates fresh frames.
-                            if was_macro and hasattr(self, 'scene') and hasattr(self.scene, 'set_not_in_combat'):
-                                self.scene.set_not_in_combat()
+                            # Clear cached combat state (never force False!) so the next
+                            # in_combat() check re-evaluates fresh frames without aborting
+                            # active fights for ShoreKeeper/Lily/Ciaccona/Phrolova/Hsin.
+                            if was_macro and hasattr(self, 'scene') and hasattr(self.scene, 'clear_in_combat'):
+                                self.scene.clear_in_combat()
                         except StuckCharTurnException as e:
                             logger.warning(f'combat_once aborting stuck char turn: {e}')
                             current = self.get_current_char(raise_exception=False)
@@ -836,7 +837,7 @@ class BaseCombatTask(CombatCheck):
             logger.debug(f'combat axis switch read failed: {error}')
             return False
 
-    def _combat_loop_axis(self):
+    def _combat_loop_axis(self, combat_time_out=None):
         """Run one fight using the fixed timeline combat axis; returns True if handled."""
         from src.combat import axis_settings
         from src.combat.axis_driver import (
@@ -854,8 +855,9 @@ class BaseCombatTask(CombatCheck):
             axis.active_slot_times(store, mode), axis.active_slot_order(store, mode),
             background_idle=True, start_slot=driver.current_slot(),
         )
+        deadline = (driver.now() + combat_time_out) if combat_time_out else None
         runner = axis.AxisRunner(
-            driver, clock, heavy_hold_ms=AXIS_HEAVY_HOLD_MS,
+            driver, clock, deadline=deadline, heavy_hold_ms=AXIS_HEAVY_HOLD_MS,
             on_event=lambda name, *args: logger.debug(f'axis event {name} {args}'),
         )
         self.log_info(f'CombatAxis: running {mode} timeline ({len(modules)} modules)')
@@ -876,15 +878,36 @@ class BaseCombatTask(CombatCheck):
 
     def _axis_select_slot(self, slot):
         """Switch to character slot (1-3) and verify the switch succeeded."""
+        from src.combat.axis_driver import AXIS_TAP_SECONDS
         index = slot - 1
         try:
-            self.send_key(str(slot), 65, after_sleep=0.05)
+            self.send_key(str(slot), AXIS_TAP_SECONDS, after_sleep=0.05)
+
+            def _at_slot():
+                _, current, _ = self.in_team()
+                return current == index
+
+            if callable(getattr(self, 'wait_until', None)):
+                is_cloud = False
+                if callable(getattr(self, 'is_browser_safe', None)):
+                    is_cloud = bool(self.is_browser_safe())
+                elif callable(getattr(self, 'is_browser', None)):
+                    is_cloud = bool(self.is_browser())
+                wait_s = 1.0 if is_cloud else 0.35
+                try:
+                    return bool(self.wait_until(_at_slot, time_out=wait_s, raise_if_not_found=False))
+                except TaskDisabledException:
+                    raise
+                except Exception:
+                    return True
             self.next_frame()
             try:
                 _, current, _ = self.in_team()
             except Exception:
                 return True
-            return current is None or current == index
+            return current == index
+        except TaskDisabledException:
+            raise
         except Exception as error:
             logger.warning(f'combat axis switch failed slot={slot}: {error}')
             return False

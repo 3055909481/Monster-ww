@@ -29,7 +29,34 @@ from pathlib import Path
 
 CONFIG_DIRS = ('configs',)
 LOGIN_DIRS = ('cache/playwright', 'data/cloud_profiles', 'cloud_profiles')
+TRANSIENT_LOGIN_DIR_NAMES = frozenset({
+    'Cache', 'Code Cache', 'GPUCache', 'GrShaderCache', 'DawnCache',
+    'DawnGraphiteCache', 'DawnWebGPUCache', 'ShaderCache', 'Crashpad',
+})
 MANIFEST_NAME = 'userdata-manifest.json'
+
+
+def _is_transient_login_path(rel_under_dir: Path) -> bool:
+    return any(part in TRANSIENT_LOGIN_DIR_NAMES for part in rel_under_dir.parts[:-1])
+
+
+def _resolve_dir_target(working: Path, rel: str, dir_map: dict[str, Path] | None = None) -> Path:
+    if dir_map and rel in dir_map:
+        return Path(dir_map[rel])
+    return working / rel
+
+
+def _resolve_member_target(working: Path, rel: Path, dir_map: dict[str, Path] | None = None) -> tuple[Path, Path]:
+    """Return ``(root_dir, full_target_path)`` for a validated archive member."""
+    if dir_map:
+        posix = rel.as_posix()
+        for key in sorted(dir_map.keys(), key=len, reverse=True):
+            prefix = key.rstrip('/') + '/'
+            if posix.startswith(prefix):
+                root = Path(dir_map[key])
+                sub = Path(posix[len(prefix):])
+                return root, root / sub
+    return working, working / rel
 
 
 def _safe_replace(src: Path, dst: Path) -> None:
@@ -77,7 +104,7 @@ def _check_local_path(working: Path, rel: Path):
             raise ValueError(f'linked user data path: {rel}')
 
 
-def _allowed(rel: str, dirs) -> bool:
+def _allowed(rel: str, dirs, *, allow_exact: bool = False) -> bool:
     """True only for paths inside one of the allowlisted directories."""
     path = Path(rel)
     if path.anchor or any(part.endswith((' ', '.')) or ':' in part for part in path.parts):
@@ -85,7 +112,8 @@ def _allowed(rel: str, dirs) -> bool:
     parts = path.parts
     for d in dirs:
         base = Path(d).parts
-        if len(parts) >= len(base) and parts[:len(base)] == base:
+        min_len = len(base) if allow_exact else len(base) + 1
+        if len(parts) >= min_len and parts[:len(base)] == base:
             return True
     return False
 
@@ -95,7 +123,7 @@ def _validate_dirs(dirs, login_allowed):
         raise ValueError('export manifest has no directory list')
     allowed = CONFIG_DIRS + (LOGIN_DIRS if login_allowed else ())
     for rel in dirs:
-        if not isinstance(rel, str) or not _allowed(rel, allowed):
+        if not isinstance(rel, str) or not _allowed(rel, allowed, allow_exact=True):
             raise ValueError(f'export manifest contains a disallowed path: {rel!r}')
 
 
@@ -109,33 +137,49 @@ def _is_login_dir(rel: str) -> bool:
 
 
 def export_config(working: Path, archive_path: Path, *, include_login=False,
-                  progress=None) -> dict:
-    """Export user data under ``working`` into a zip. Returns stats."""
+                  progress=None, dir_map: dict[str, Path] | None = None) -> dict:
+    """Export user data under ``working`` (or mapped ``dir_map``) into a zip. Returns stats."""
     working = Path(working)
     archive_path = Path(archive_path)
-    if not working.is_dir():
+    if not dir_map and not working.is_dir():
         raise ValueError(f'working directory does not exist: {working}')
     archive_path.parent.mkdir(parents=True, exist_ok=True)
 
-    dirs = list(CONFIG_DIRS) + (list(LOGIN_DIRS) if include_login else [])
-    dirs = [rel for rel in dirs if (working / rel).is_dir()]
+    candidate_dirs = list(CONFIG_DIRS) + (list(LOGIN_DIRS) if include_login else [])
+    dirs = [rel for rel in candidate_dirs if _resolve_dir_target(working, rel, dir_map).is_dir()]
     files = 0
     total = 0
+    skipped = []
     for rel in dirs:
-        _check_local_path(working, Path(rel))
-        if archive_path.resolve().is_relative_to((working / rel).resolve()):
+        target_dir = _resolve_dir_target(working, rel, dir_map)
+        if dir_map and rel in dir_map:
+            if target_dir.is_symlink() or target_dir.is_junction():
+                raise ValueError(f'linked user data path: {rel}')
+        else:
+            _check_local_path(working, Path(rel))
+        if archive_path.resolve().is_relative_to(target_dir.resolve()):
             raise ValueError('choose an export destination outside the data directories')
     with _staged_write(archive_path, '.zip.tmp') as dst:
         with zipfile.ZipFile(dst, 'w', compression=zipfile.ZIP_DEFLATED,
                              compresslevel=6) as zf:
             for rel in dirs:
-                for path in sorted((working / rel).rglob('*')):
+                target_dir = _resolve_dir_target(working, rel, dir_map)
+                is_login = _is_login_dir(rel)
+                for path in sorted(target_dir.rglob('*')):
                     if not path.is_file() or path.is_symlink():
                         continue
-                    _check_local_path(working, path.relative_to(working))
-                    zf.write(path, path.relative_to(working).as_posix())
-                    files += 1
-                    total += path.stat().st_size
+                    sub_rel = path.relative_to(target_dir)
+                    if is_login and _is_transient_login_path(sub_rel):
+                        continue
+                    _check_local_path(target_dir, sub_rel)
+                    arc_name = (Path(rel) / sub_rel).as_posix()
+                    try:
+                        size = path.stat().st_size
+                        zf.write(path, arc_name)
+                        files += 1
+                        total += size
+                    except OSError as exc:
+                        skipped.append(f'{arc_name} (export: {exc.strerror or exc})')
             zf.writestr(MANIFEST_NAME, json.dumps({
                 'version': 2,
                 'created_at': datetime.datetime.now().isoformat(timespec='seconds'),
@@ -145,7 +189,8 @@ def export_config(working: Path, archive_path: Path, *, include_login=False,
     if progress:
         progress(f'exported {files} files')
     return {'files': files, 'bytes': total, 'dirs': dirs,
-            'includes_login': bool(include_login), 'archive': str(archive_path)}
+            'includes_login': bool(include_login), 'archive': str(archive_path),
+            'skipped': skipped}
 
 
 def inspect_archive(archive_path: Path) -> dict:
@@ -167,7 +212,8 @@ def inspect_archive(archive_path: Path) -> dict:
 
 
 def import_config(working: Path, archive_path: Path, *, include_login: bool = False,
-                  progress=None) -> dict:
+                  progress=None, dir_map: dict[str, Path] | None = None,
+                  backup_parent: Path | None = None) -> dict:
     """Restore user data from a zip, backing up current data first.
 
     :param include_login: Caller independently confirms that login state may be
@@ -176,7 +222,7 @@ def import_config(working: Path, archive_path: Path, *, include_login: bool = Fa
     """
     working = Path(working)
     archive_path = Path(archive_path)
-    if not working.is_dir():
+    if not dir_map and not working.is_dir():
         raise ValueError(f'working directory does not exist: {working}')
     info = inspect_archive(archive_path)
     dirs = info['dirs']
@@ -189,7 +235,12 @@ def import_config(working: Path, archive_path: Path, *, include_login: bool = Fa
     _validate_dirs(effective_dirs, include_login)
 
     for rel in effective_dirs:
-        _check_local_path(working, Path(rel))
+        target_dir = _resolve_dir_target(working, rel, dir_map)
+        if dir_map and rel in dir_map:
+            if target_dir.is_symlink() or target_dir.is_junction():
+                raise ValueError(f'linked user data path: {rel}')
+        else:
+            _check_local_path(working, Path(rel))
 
     # Phase 1: validate every archive member against the allowlist before any
     # existing file is touched. A bad member later in the archive must not
@@ -200,48 +251,63 @@ def import_config(working: Path, archive_path: Path, *, include_login: bool = Fa
             if member.is_dir() or member.filename == MANIFEST_NAME:
                 continue
             rel = Path(member.filename)
-            if not _allowed(rel.as_posix(), effective_dirs):
+            if not _allowed(rel.as_posix(), effective_dirs, allow_exact=False):
                 raise ValueError(f'archive member outside allowlist: {member.filename!r}')
-            _check_local_path(working, rel)
+            root, target = _resolve_member_target(working, rel, dir_map)
+            _check_local_path(root, target.relative_to(root))
             members.append(member)
         if zf.testzip() is not None:
             raise zipfile.BadZipFile('damaged export member')
 
     stamp = datetime.datetime.now().strftime('%Y%m%d-%H%M%S')
-    backup_root = Path(tempfile.mkdtemp(dir=working.parent, prefix=f'_userdata_backup_{stamp}_'))
+    base_backup_dir = Path(backup_parent) if backup_parent else working.parent
+    try:
+        base_backup_dir.mkdir(parents=True, exist_ok=True)
+        backup_root = Path(tempfile.mkdtemp(dir=base_backup_dir, prefix=f'_userdata_backup_{stamp}_'))
+    except PermissionError:
+        backup_root = Path(tempfile.mkdtemp(prefix=f'_userdata_backup_{stamp}_'))
+
     # Phase 2: back up existing files one by one. A running browser locks
     # Cookies/Sessions/BrowserMetrics (WinError 32); those files are skipped
     # and recorded. Only originals successfully backed up may be overwritten
     # in phase 3.
     skipped = []
     backed_up = set()  # resolved original paths we could back up
-    for rel in effective_dirs:
-        target = working / rel
-        if not target.exists():
-            continue
-        keeper = backup_root / rel
-        keeper.parent.mkdir(parents=True, exist_ok=True)
-        if target.is_dir():
-            for path in target.rglob('*'):
-                if not path.is_file():
-                    continue
-                _check_local_path(working, path.relative_to(working))
-                dst = keeper / path.relative_to(target)
-                dst.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        for rel in effective_dirs:
+            target = _resolve_dir_target(working, rel, dir_map)
+            if not target.exists():
+                continue
+            is_login = _is_login_dir(rel)
+            keeper = backup_root / rel
+            keeper.parent.mkdir(parents=True, exist_ok=True)
+            if target.is_dir():
+                for path in target.rglob('*'):
+                    if not path.is_file():
+                        continue
+                    sub_rel = path.relative_to(target)
+                    if is_login and _is_transient_login_path(sub_rel):
+                        continue
+                    _check_local_path(target, sub_rel)
+                    dst = keeper / sub_rel
+                    dst.parent.mkdir(parents=True, exist_ok=True)
+                    try:
+                        shutil.copy2(path, dst)
+                        backed_up.add(path.resolve())
+                    except OSError as exc:
+                        skipped.append(f'{(Path(rel) / sub_rel).as_posix()} '
+                                       f'(backup: {exc.strerror or exc})')
+            else:
                 try:
-                    shutil.copy2(path, dst)
-                    backed_up.add(path.resolve())
+                    shutil.copy2(target, keeper)
+                    backed_up.add(target.resolve())
                 except OSError as exc:
-                    skipped.append(f'{path.relative_to(working).as_posix()} '
-                                   f'(backup: {exc.strerror or exc})')
-        else:
-            try:
-                shutil.copy2(target, keeper)
-                backed_up.add(target.resolve())
-            except OSError as exc:
-                skipped.append(f'{rel} (backup: {exc.strerror or exc})')
-        if progress:
-            progress(f'backed up {rel}')
+                    skipped.append(f'{rel} (backup: {exc.strerror or exc})')
+            if progress:
+                progress(f'backed up {rel}')
+    except BaseException:
+        shutil.rmtree(backup_root, ignore_errors=True)
+        raise
 
     # Phase 3: restore. Existing files without a successful backup are left
     # untouched: no backup means no overwrite. Each file is written to a
@@ -252,7 +318,7 @@ def import_config(working: Path, archive_path: Path, *, include_login: bool = Fa
     with zipfile.ZipFile(archive_path, 'r') as zf:
         for member in members:
             rel = Path(member.filename)
-            target = working / rel
+            _root, target = _resolve_member_target(working, rel, dir_map)
             if target.exists() and target.resolve() not in backed_up:
                 skipped.append(f'{member.filename} (no backup, left unchanged)')
                 continue
