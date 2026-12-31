@@ -143,6 +143,50 @@ class TestAKAcceleratorStart(unittest.TestCase):
         self.assertTrue(ok)
         self.assertEqual(sf.call_count, 2)
 
+    def test_start_ensures_main_window_visible_on_success(self):
+        self.ctrl._log_contains = lambda needle, since_pos=0: (
+            10 if needle in ('加速成功', 'gameid:4642') else None)
+        with patch.object(ak.os.path, 'isfile', return_value=True), \
+                patch.object(ak.os, 'startfile', create=True), \
+                patch.object(self.ctrl, '_ensure_main_window_visible', return_value=True) as ensure:
+            ok = self.ctrl.start()
+        self.assertTrue(ok)
+        ensure.assert_called_once()
+
+    def test_start_ensures_main_window_visible_when_already_accelerating(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            log_path = Path(tmp) / 'ak_20261214.log'
+            log_path.write_text(
+                '20:00:00 加速进度：模式四 加速成功\n20:00:00 [加速信息]gameid:4642 gamename:鸣潮国际服\n',
+                encoding='utf-8',
+            )
+            self.ctrl._ak_processes = lambda: [object()]
+            self.ctrl._latest_log = lambda: str(log_path)
+            with patch.object(ak.os.path, 'isfile', return_value=True), \
+                    patch.object(ak.os, 'startfile', create=True) as sf, \
+                    patch.object(self.ctrl, '_ensure_main_window_visible', return_value=True) as ensure:
+                ok = self.ctrl.start(timeout=1)
+        self.assertTrue(ok)
+        sf.assert_not_called()
+        ensure.assert_called_once()
+
+    def test_ensure_main_window_visible_restores_hidden_window(self):
+        with patch.object(self.ctrl, '_find_ak_windows', side_effect=[[], [42]]), \
+                patch.object(self.ctrl, '_show_ak_window', return_value=True) as show, \
+                patch.object(self.ctrl, '_launch_ak_main_window') as launch:
+            self.assertTrue(self.ctrl._ensure_main_window_visible())
+        show.assert_called_once_with(42)
+        launch.assert_not_called()
+
+    def test_ensure_main_window_visible_launches_ak_exe_when_process_has_no_window(self):
+        with patch.object(self.ctrl, '_find_ak_windows', side_effect=[[], [], [99]]), \
+                patch.object(self.ctrl, '_ak_processes', return_value=[object()]), \
+                patch.object(self.ctrl, '_launch_ak_main_window', return_value=True) as launch, \
+                patch.object(ak.time, 'sleep', return_value=None):
+            self.assertTrue(self.ctrl._ensure_main_window_visible(wait_timeout=1.0))
+        launch.assert_called_once()
+
 
 class TestAKAcceleratorStop(unittest.TestCase):
     def setUp(self):

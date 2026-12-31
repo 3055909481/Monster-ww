@@ -171,7 +171,8 @@ class AKAccelerator:
             if self._accel_started:
                 # 若本实例先前实际发起过启动，但 AK 进程已不在运行（外部退出/崩溃），则重新启动。
                 if not getattr(self, '_launch_triggered', False) or self._ak_processes():
-                    # 全局自动开关与流水线显式步骤可能同时启用；已加速时不重复触发协议。
+                    # 全局自动开关与流水线显式步骤可能同时启用；已加速时不重复触发协议，但确保主界面可见。
+                    self._ensure_main_window_visible()
                     self._info('AK 已加速鸣潮国际服，跳过重复启动')
                     return True
                 self._accel_started = False
@@ -180,7 +181,11 @@ class AKAccelerator:
                     self.ak_exe))
                 return False
             if self._is_already_accelerating(GLOBAL_GAME_ID):
-                self._info('AK 已处于鸣潮国际服加速状态，确认正常开启')
+                shown = self._ensure_main_window_visible()
+                if shown:
+                    self._info('AK 已处于鸣潮国际服加速状态，已显示主界面')
+                else:
+                    self._info('AK 已处于鸣潮国际服加速状态，确认正常开启')
                 self._accel_started = True
                 self._launch_triggered = True
                 return True
@@ -214,16 +219,22 @@ class AKAccelerator:
                 if pos is not None:
                     if (self._log_contains(id_text, log_pos) is not None
                             or self._log_contains('gamename:鸣潮国际服', log_pos) is not None):
-                        self._info('AK 加速成功（鸣潮国际服 gameid={}）'.format(GLOBAL_GAME_ID))
+                        shown = self._ensure_main_window_visible()
+                        if shown:
+                            self._info('AK 加速成功并已显示主界面（鸣潮国际服 gameid={}）'.format(GLOBAL_GAME_ID))
+                        else:
+                            self._info('AK 加速成功（鸣潮国际服 gameid={}）；未检测到可见主界面，请手动查看托盘'.format(GLOBAL_GAME_ID))
                         self._accel_started = True
                         return True
                     # 出现"加速成功"但属于别的游戏，继续等
                 if not retried and timeout >= 10 and (now - start_ts) >= max(12.0, timeout / 2.0):
                     if self._is_already_accelerating(GLOBAL_GAME_ID):
+                        self._ensure_main_window_visible()
                         self._info('AK 已处于鸣潮国际服加速状态，确认正常开启')
                         self._accel_started = True
                         return True
                     retried = True
+                    self._ensure_main_window_visible()
                     self._info('AK 尚未确认加速成功，重试一键加速协议：{}'.format(url))
                     try:
                         self._trigger_oneaccel(url)
@@ -232,6 +243,7 @@ class AKAccelerator:
                 time.sleep(1)
 
             if self._is_already_accelerating(GLOBAL_GAME_ID):
+                self._ensure_main_window_visible()
                 self._info('AK 已处于鸣潮国际服加速状态，确认正常开启')
                 self._accel_started = True
                 return True
@@ -245,8 +257,12 @@ class AKAccelerator:
             self._restore_overrides(prev)
 
     # --------------------------------------------------------------- stop
-    def _find_ak_windows(self):
-        """枚举 AK 主窗口句柄（按窗口类 SOUI + 进程 exe 校验）。"""
+    def _find_ak_windows(self, include_hidden=False):
+        """枚举 AK 主窗口句柄（按窗口类 SOUI + 进程 exe 校验）。
+
+        ``include_hidden=True`` 时同时匹配隐藏在系统托盘的 AK 主窗口，
+        但跳过无标题且尺寸极小的辅助消息窗。
+        """
         try:
             import win32gui
             import win32process
@@ -259,13 +275,23 @@ class AKAccelerator:
                 try:
                     if win32gui.GetClassName(hwnd) != AK_CLASS_NAME:
                         return
-                    if not win32gui.IsWindowVisible(hwnd):
+                    if not include_hidden and not win32gui.IsWindowVisible(hwnd):
                         return
                     _, pid = win32process.GetWindowThreadProcessId(hwnd)
                     proc = psutil.Process(pid)
                     exe = proc.exe() or ''
-                    if os.path.normcase(os.path.abspath(exe)) == ak_exe_norm:
-                        hwnds.append(hwnd)
+                    if os.path.normcase(os.path.abspath(exe)) != ak_exe_norm:
+                        return
+                    if include_hidden and not win32gui.IsWindowVisible(hwnd):
+                        title = (win32gui.GetWindowText(hwnd) or '').strip()
+                        try:
+                            left, top, right, bottom = win32gui.GetWindowRect(hwnd)
+                            width, height = right - left, bottom - top
+                        except Exception:
+                            width, height = 0, 0
+                        if not title and (width <= 100 or height <= 100):
+                            return
+                    hwnds.append(hwnd)
                 except Exception:
                     return
 
@@ -275,13 +301,80 @@ class AKAccelerator:
             logger.debug('enumerate AK windows failed: %s', error)
             return []
 
+    def _show_ak_window(self, hwnd):
+        """恢复并显示指定的 AK 主窗口。"""
+        try:
+            import win32con
+            import win32gui
+
+            if win32gui.IsIconic(hwnd) or not win32gui.IsWindowVisible(hwnd):
+                win32gui.ShowWindow(hwnd, win32con.SW_RESTORE)
+            win32gui.ShowWindow(hwnd, win32con.SW_SHOW)
+            win32gui.SetWindowPos(
+                hwnd, win32con.HWND_TOP, 0, 0, 0, 0,
+                win32con.SWP_NOMOVE | win32con.SWP_NOSIZE | win32con.SWP_SHOWWINDOW,
+            )
+            try:
+                win32gui.SetForegroundWindow(hwnd)
+            except Exception:
+                pass
+            return bool(win32gui.IsWindowVisible(hwnd))
+        except Exception as error:
+            logger.debug('show AK window failed: %s', error)
+            return False
+
+    def _launch_ak_main_window(self):
+        """唤起 AK 单实例主界面。"""
+        try:
+            import subprocess
+            subprocess.Popen(
+                [self.ak_exe],
+                cwd=os.path.dirname(os.path.abspath(self.ak_exe)),
+            )
+            return True
+        except Exception as error:
+            logger.debug('launch AK main window failed: %s', error)
+            return False
+
+    def _ensure_main_window_visible(self, wait_timeout=5.0, launch_if_missing=True):
+        """确保 AK 主界面处于显示状态（用于直观确认已加速）。"""
+        visible = self._find_ak_windows(include_hidden=False)
+        if visible:
+            for hwnd in visible:
+                self._show_ak_window(hwnd)
+            return True
+        hidden = self._find_ak_windows(include_hidden=True)
+        if hidden:
+            shown = False
+            for hwnd in hidden:
+                if self._show_ak_window(hwnd):
+                    shown = True
+            if shown:
+                return True
+        if not launch_if_missing or not self._ak_processes():
+            return False
+        if not self._launch_ak_main_window():
+            return False
+        deadline = time.monotonic() + max(0.0, float(wait_timeout))
+        while time.monotonic() < deadline:
+            if self._find_ak_windows(include_hidden=False):
+                return True
+            hidden = self._find_ak_windows(include_hidden=True)
+            for hwnd in hidden:
+                if self._show_ak_window(hwnd):
+                    return True
+            time.sleep(0.3)
+        return bool(self._find_ak_windows(include_hidden=False))
+
     def _close_ak_windows(self):
         """向 AK 主窗口发 WM_CLOSE，触发 AK 内部完整停止加速+计时+退出链。"""
         try:
             import win32gui
             import win32con
 
-            hwnds = self._find_ak_windows()
+            hwnds = self._find_ak_windows(include_hidden=False)
+            if not hwnds:
+                hwnds = self._find_ak_windows(include_hidden=True)
             for hwnd in hwnds:
                 try:
                     title = win32gui.GetWindowText(hwnd)
