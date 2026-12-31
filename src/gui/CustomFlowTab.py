@@ -4,7 +4,7 @@ Shows the current flow and a read-only list of its steps, with buttons to edit
 the flow and run it. Editing happens in :class:`CustomFlowDialog`.
 """
 
-from PySide6.QtCore import QSize, Qt, QTimer
+from PySide6.QtCore import QCoreApplication, QSize, Qt, QTimer
 from PySide6.QtGui import QFontMetrics, QPainter
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QSizePolicy, QVBoxLayout, QWidget
 
@@ -24,6 +24,16 @@ from src.task.routine.FlowSteps import (
     FLOW_EXIT_AFTER_KEY, FLOW_SELECTOR, FLOW_WAIT_STAMINA_KEY, FlowStepStore,
     STAMINA_POLICY_FOLLOW, describe_params,
 )
+
+
+def _dispose_widget(widget):
+    if widget is None:
+        return
+    widget.hide()
+    widget.setAttribute(Qt.WidgetAttribute.WA_DontShowOnScreen, True)
+    QCoreApplication.removePostedEvents(widget, 0)
+    widget.setParent(None)
+    widget.deleteLater()
 
 
 class _ElidedLabel(Label):
@@ -146,8 +156,7 @@ class CustomFlowTab(CustomTab):
             old = self.vBoxLayout.takeAt(0)
             widget = old.widget()
             if widget is not None:
-                widget.setParent(None)
-                widget.deleteLater()
+                _dispose_widget(widget)
 
     def _render(self):
         self._clear()
@@ -237,8 +246,7 @@ class CustomFlowTab(CustomTab):
             old = self.rows_host.takeAt(0)
             widget = old.widget()
             if widget is not None:
-                widget.setParent(None)
-                widget.deleteLater()
+                _dispose_widget(widget)
         order = 0
         for item in items:
             entry = ENTRIES_BY_ID.get(item.get('id'))

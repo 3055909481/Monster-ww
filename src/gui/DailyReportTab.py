@@ -15,11 +15,12 @@ import re
 import threading
 from datetime import datetime
 
-from PySide6.QtCore import QObject, Qt, QTimer, Signal
+from PySide6.QtCore import QCoreApplication, QObject, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QGuiApplication, QPalette
 from PySide6.QtWidgets import (
     QComboBox, QFileDialog, QFrame, QGridLayout, QHBoxLayout, QLabel,
-    QLineEdit, QProgressBar, QPushButton, QScrollArea, QSizePolicy, QVBoxLayout, QWidget,
+    QLineEdit, QProgressBar, QPushButton, QScrollArea, QSizePolicy, QSpacerItem,
+    QVBoxLayout, QWidget,
 )
 
 from Mon.ui.qt.kit.buttons import Button
@@ -127,9 +128,19 @@ def _pill_text_color(color, dark):
                   max(0, int(c.blue() * 0.62))).name()
 
 
-def _pill(text, color, dark):
+def _dispose_widget(widget):
+    if widget is None:
+        return
+    widget.hide()
+    widget.setAttribute(Qt.WidgetAttribute.WA_DontShowOnScreen, True)
+    QCoreApplication.removePostedEvents(widget, 0)
+    widget.setParent(None)
+    widget.deleteLater()
+
+
+def _pill(text, color, dark, parent=None):
     c = QColor(color)
-    label = Label(str(text), 'body')
+    label = Label(str(text), 'body', parent)
     label.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
     label.setStyleSheet(
         'QLabel { background-color: rgba(%d, %d, %d, %d); color: %s; '
@@ -147,10 +158,10 @@ def _tag_grid(parent, tags, dark, columns=3, limit=9):
     flow.setContentsMargins(0, 2, 0, 2)
     shown = tags[:limit]
     for text, color in shown:
-        flow.addWidget(_pill(text, color, dark))
+        flow.addWidget(_pill(text, color, dark, parent=holder))
     extra = len(tags) - len(shown)
     if extra > 0:
-        flow.addWidget(Label('+%d' % extra, 'caption'))
+        flow.addWidget(Label('+%d' % extra, 'caption', holder))
     return holder
 
 
@@ -539,39 +550,46 @@ class DailyReportTab(CustomTab):
             item = self.cards_grid.takeAt(0)
             widget = item.widget()
             if widget is not None:
-                widget.setParent(None)
-                widget.deleteLater()
+                _dispose_widget(widget)
         for row in range(row_count):
             self.cards_grid.setRowStretch(row, 0)
         for col in range(self.cards_grid.columnCount()):
             self.cards_grid.setColumnStretch(col, 0)
 
     def _render_cards(self, cards):
-        self._clear_grid()
-        dark = _dark(self.cards_scroll)
-        if not cards:
-            empty = Card(self.cards_host, look='inset')
-            lay = QVBoxLayout(empty)
-            lay.setContentsMargins(20, 28, 20, 28)
-            lay.addWidget(Label(self.tr('暂无符合条件的账号数据'), 'strong', empty))
-            lay.addWidget(Label(
-                self.tr('可在「多账号配置」添加账号，或直接运行日常一条龙 / 自定义任务流后在此查看卡片。'),
-                'secondary', empty))
-            self.cards_grid.addWidget(empty, 0, 0)
-            return
+        if self.cards_host is not None:
+            self.cards_host.setUpdatesEnabled(False)
+        try:
+            self._clear_grid()
+            dark = _dark(self.cards_scroll)
+            if not cards:
+                empty = Card(self.cards_host, look='inset')
+                lay = QVBoxLayout(empty)
+                lay.setContentsMargins(20, 28, 20, 28)
+                lay.addWidget(Label(self.tr('暂无符合条件的账号数据'), 'strong', empty))
+                lay.addWidget(Label(
+                    self.tr('可在「多账号配置」添加账号，或直接运行日常一条龙 / 自定义任务流后在此查看卡片。'),
+                    'secondary', empty))
+                self.cards_grid.addWidget(empty, 0, 0)
+                return
 
-        viewport_w = self.cards_scroll.viewport().width() if self.cards_scroll else 1000
-        columns = 2 if viewport_w >= 860 else 1
-        self._last_columns = columns
-        for idx, card_data in enumerate(cards):
-            widget = self._build_account_card(card_data, dark)
-            self.cards_grid.addWidget(widget, idx // columns, idx % columns)
-        for col in range(columns):
-            self.cards_grid.setColumnStretch(col, 1)
-        row_count = (len(cards) + columns - 1) // columns
-        spacer = QWidget(self.cards_host)
-        self.cards_grid.addWidget(spacer, row_count, 0)
-        self.cards_grid.setRowStretch(row_count, 1)
+            viewport_w = self.cards_scroll.viewport().width() if self.cards_scroll else 1000
+            columns = 2 if viewport_w >= 860 else 1
+            self._last_columns = columns
+            for idx, card_data in enumerate(cards):
+                widget = self._build_account_card(card_data, dark)
+                self.cards_grid.addWidget(widget, idx // columns, idx % columns)
+            for col in range(columns):
+                self.cards_grid.setColumnStretch(col, 1)
+            row_count = (len(cards) + columns - 1) // columns
+            self.cards_grid.addItem(
+                QSpacerItem(0, 0, QSizePolicy.Policy.Minimum, QSizePolicy.Policy.Expanding),
+                row_count, 0,
+            )
+            self.cards_grid.setRowStretch(row_count, 1)
+        finally:
+            if self.cards_host is not None:
+                self.cards_host.setUpdatesEnabled(True)
 
     def _build_account_card(self, card_data, dark):
         key = card_data['account_key']
@@ -599,24 +617,24 @@ class DailyReportTab(CustomTab):
         name_line.addWidget(acct_label)
         server = card_data.get('server') or '未设区服'
         name_line.addWidget(
-            _pill(server, '#8DBCFF' if server == '国服' else '#C8A8F5', dark),
+            _pill(server, '#8DBCFF' if server == '国服' else '#C8A8F5', dark, parent=card),
             0, Qt.AlignmentFlag.AlignVCenter)
         status_key = card_data.get('status') or 'idle'
         status_pill = _pill(
             f'● {STATUS_LABELS.get(status_key, status_key)}',
-            _status_color(status_key, dark), dark)
+            _status_color(status_key, dark), dark, parent=card)
         name_line.addWidget(status_pill, 0, Qt.AlignmentFlag.AlignVCenter)
         if card_data.get('has_kuro_token'):
             name_line.addWidget(
-                _pill(self.tr('库街区'), '#79D3DF', dark),
+                _pill(self.tr('库街区'), '#79D3DF', dark, parent=card),
                 0, Qt.AlignmentFlag.AlignVCenter)
         if card_data.get('cloud_session_expired'):
             name_line.addWidget(
-                _pill(self.tr('云鸣潮：已过期'), '#EF4444', dark),
+                _pill(self.tr('云鸣潮：已过期'), '#EF4444', dark, parent=card),
                 0, Qt.AlignmentFlag.AlignVCenter)
         elif card_data.get('has_cloud_session'):
             name_line.addWidget(
-                _pill(self.tr('云鸣潮'), '#A78BFA', dark),
+                _pill(self.tr('云鸣潮'), '#A78BFA', dark, parent=card),
                 0, Qt.AlignmentFlag.AlignVCenter)
         name_line.addStretch(1)
         title_box.addLayout(name_line)
@@ -1340,20 +1358,26 @@ class DailyReportTab(CustomTab):
                 tone='warning',
             )
             return
+        started = False
         for c in cards:
-            self._start_kuro_sync(
+            if self._start_kuro_sync(
                 c['account_key'],
                 c.get('kuro_token') or c.get('kuro_app_token'),
                 c.get('kuro_role_id') or c.get('feature_code', ''),
                 c.get('kuro_user_id', ''),
                 c.get('dev_code', ''),
-            )
+                render=False,
+            ):
+                started = True
+        if started:
+            self._render_cards(self._filtered_cards())
 
-    def _start_kuro_sync(self, account_key, token, role_id='', user_id='', dev_code=''):
+    def _start_kuro_sync(self, account_key, token, role_id='', user_id='', dev_code='', render=True):
         if account_key in self._syncing:
-            return
+            return False
         self._syncing.add(account_key)
-        self._render_cards(self._filtered_cards())
+        if render:
+            self._render_cards(self._filtered_cards())
 
         def worker():
             try:
@@ -1369,6 +1393,7 @@ class DailyReportTab(CustomTab):
                     pass
 
         threading.Thread(target=worker, daemon=True).start()
+        return True
 
     def _on_kuro_sync_finished(self, account_key, result, error):
         self._syncing.discard(account_key)

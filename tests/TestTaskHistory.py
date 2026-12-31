@@ -198,7 +198,10 @@ class TestMonitorTabGuards(unittest.TestCase):
         self.assertIn('item = layout.takeAt(0)', clear)
         self.assertIn('child = item.layout()', clear)
         self.assertIn('_clear_layout(child)', clear)
-        self.assertIn('widget.deleteLater()', clear)
+        self.assertIn('_dispose_widget(widget)', clear)
+        dispose = TAB[TAB.index('def _dispose_widget('):TAB.index('def _clear_layout(')]
+        self.assertIn('widget.deleteLater()', dispose)
+        self.assertIn('removePostedEvents(widget, 0)', dispose)
         detail = _method_source(TAB, '_render_detail')
         self.assertIn('_clear_layout(self.detail_layout)', detail)
 

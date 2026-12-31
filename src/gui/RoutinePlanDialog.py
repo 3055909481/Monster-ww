@@ -7,7 +7,7 @@ description, underline tabs and the kit's own config rows underneath.
 
 from copy import deepcopy
 
-from PySide6.QtCore import QEvent, QRectF, QSize, Qt
+from PySide6.QtCore import QCoreApplication, QEvent, QRectF, QSize, Qt
 from PySide6.QtGui import QFontMetrics, QPainter
 from PySide6.QtWidgets import (
     QAbstractItemView, QFrame, QHBoxLayout, QInputDialog, QListWidget,
@@ -188,6 +188,16 @@ class _StepDelegate(QStyledItemDelegate):
                                   Qt.ItemDataRole.CheckStateRole)
                 return True
         return super().editorEvent(event, model, option, index)
+
+
+def _dispose_widget(widget):
+    if widget is None:
+        return
+    widget.hide()
+    widget.setAttribute(Qt.WidgetAttribute.WA_DontShowOnScreen, True)
+    QCoreApplication.removePostedEvents(widget, 0)
+    widget.setParent(None)
+    widget.deleteLater()
 
 
 class RoutinePlanDialog(Dialog):
@@ -438,8 +448,7 @@ class RoutinePlanDialog(Dialog):
     def _render_global_settings(self):
         if self._form is not None:
             self.form_scroll.takeWidget()
-            self._form.setParent(None)
-            self._form.deleteLater()
+            _dispose_widget(self._form)
             self._form = None
         self._clear_layout(self.info_layout)
         defaults, descs, types = self._global_spec()
@@ -512,14 +521,12 @@ class RoutinePlanDialog(Dialog):
             if widget is not None:
                 # Detach now so the old row cannot paint over the rebuilt page
                 # before deleteLater runs.
-                widget.setParent(None)
-                widget.deleteLater()
+                _dispose_widget(widget)
 
     def _render_detail(self, widget_item):
         if self._form is not None:
             self.form_scroll.takeWidget()
-            self._form.setParent(None)
-            self._form.deleteLater()
+            _dispose_widget(self._form)
             self._form = None
         self._clear_layout(self.info_layout)
         if widget_item is None:

@@ -5,7 +5,7 @@ button, then the step order as read-only rows that summarise each step's
 settings at a glance. Editing happens in :class:`RoutinePlanDialog`.
 """
 
-from PySide6.QtCore import QSize, Qt, QTimer
+from PySide6.QtCore import QCoreApplication, QSize, Qt, QTimer
 from PySide6.QtGui import QFontMetrics, QPainter
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QSizePolicy, QVBoxLayout, QWidget
 
@@ -25,6 +25,16 @@ from src.task.routine.RoutinePlans import (
     PLAN_USE_BACKUP_CRYSTAL_KEY, PLAN_WAIT_STAMINA_KEY, RoutinePlanStore,
     describe_params, stamina_text,
 )
+
+
+def _dispose_widget(widget):
+    if widget is None:
+        return
+    widget.hide()
+    widget.setAttribute(Qt.WidgetAttribute.WA_DontShowOnScreen, True)
+    QCoreApplication.removePostedEvents(widget, 0)
+    widget.setParent(None)
+    widget.deleteLater()
 
 
 class _ElidedLabel(Label):
@@ -162,8 +172,7 @@ class RoutineTab(CustomTab):
                 # Detach first: deleteLater only runs on the next event loop
                 # turn, and until then the widget would still paint at its old
                 # geometry over the rebuilt card.
-                widget.setParent(None)
-                widget.deleteLater()
+                _dispose_widget(widget)
 
     def _render(self):
         self._clear()
@@ -254,8 +263,7 @@ class RoutineTab(CustomTab):
             old = self.rows_host.takeAt(0)
             widget = old.widget()
             if widget is not None:
-                widget.setParent(None)
-                widget.deleteLater()
+                _dispose_widget(widget)
         order = 0
         for item in items:
             entry = ENTRIES_BY_ID.get(item.get('id'))

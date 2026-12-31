@@ -10,7 +10,7 @@ Registered as a custom tab so the framework itself is untouched.
 
 import time
 
-from PySide6.QtCore import Qt, QTimer
+from PySide6.QtCore import QCoreApplication, Qt, QTimer
 from PySide6.QtGui import QBrush, QColor, QFont, QPainter, QPalette
 from PySide6.QtWidgets import (
     QComboBox, QDialog, QFrame, QHBoxLayout, QHeaderView, QLabel, QLineEdit,
@@ -162,6 +162,16 @@ def _display_name(task):
     return name
 
 
+def _dispose_widget(widget):
+    if widget is None:
+        return
+    widget.hide()
+    widget.setAttribute(Qt.WidgetAttribute.WA_DontShowOnScreen, True)
+    QCoreApplication.removePostedEvents(widget, 0)
+    widget.setParent(None)
+    widget.deleteLater()
+
+
 def _clear_layout(layout):
     """递归清空布局里的所有控件，包括嵌套布局。
 
@@ -173,8 +183,7 @@ def _clear_layout(layout):
         item = layout.takeAt(0)
         widget = item.widget()
         if widget is not None:
-            widget.setParent(None)
-            widget.deleteLater()
+            _dispose_widget(widget)
             continue
         child = item.layout()
         if child is not None:
