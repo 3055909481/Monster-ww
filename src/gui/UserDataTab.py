@@ -33,6 +33,8 @@ def resolve_data_dirs(working: Path) -> tuple[dict[str, Path], Path]:
     import config as app_config
 
     config_dir = Path(app_config.CONFIG_FOLDER)
+    if not config_dir.is_absolute():
+        config_dir = (working / config_dir).resolve()
     appdata_root = config_dir.parent
     dir_map: dict[str, Path] = {
         'configs': config_dir,
@@ -47,6 +49,9 @@ def resolve_data_dirs(working: Path) -> tuple[dict[str, Path], Path]:
             same = False
         if not same:
             dir_map['data/cloud_profiles'] = legacy_profiles
+    else:
+        # Map legacy archive entries directly into the active runtime profile directory on fresh installs.
+        dir_map['data/cloud_profiles'] = dir_map['cloud_profiles']
     return dir_map, appdata_root / 'backups'
 
 
@@ -61,7 +66,7 @@ class UserDataTab(CustomTab):
 
     def __init__(self):
         super().__init__()
-        self.tr_name = '数据备份'
+        self.tr_name = self.tr('数据备份')
         self._busy = False
         root = QVBoxLayout()
         root.setContentsMargins(16, 16, 16, 16)
@@ -147,7 +152,10 @@ class UserDataTab(CustomTab):
                 + '\n\n'
                 + self.tr('Current data is backed up automatically before import; restart the app after importing.')
             )
-            self._status_ready.emit(text)
+            try:
+                self._status_ready.emit(text)
+            except RuntimeError:
+                pass
 
         threading.Thread(target=_scan, name='UserDataScan', daemon=True).start()
 
@@ -174,15 +182,24 @@ class UserDataTab(CustomTab):
                     msg = self.tr('Exported {count} files ({skipped} skipped) to {name}').format(
                         count=stats.get('files', 0), skipped=len(skipped), name=Path(dest).name,
                     )
-                    self._export_done.emit(True, 'warning', msg)
+                    try:
+                        self._export_done.emit(True, 'warning', msg)
+                    except RuntimeError:
+                        pass
                 else:
                     msg = self.tr('Exported {count} files to {name}').format(
                         count=stats.get('files', 0), name=Path(dest).name,
                     )
-                    self._export_done.emit(True, 'success', msg)
+                    try:
+                        self._export_done.emit(True, 'success', msg)
+                    except RuntimeError:
+                        pass
             except Exception as error:
                 logger.error('user data export failed', error)
-                self._export_done.emit(False, 'error', self.tr('Export failed: {error}').format(error=error))
+                try:
+                    self._export_done.emit(False, 'error', self.tr('Export failed: {error}').format(error=error))
+                except RuntimeError:
+                    pass
 
         threading.Thread(target=_run, name='UserDataExport', daemon=True).start()
 
@@ -214,15 +231,24 @@ class UserDataTab(CustomTab):
                     msg = self.tr('Imported {count} files ({skipped} skipped; backup: {backup})').format(
                         count=stats.get('files', 0), skipped=len(skipped), backup=stats.get('backup', ''),
                     )
-                    self._import_done.emit(True, 'warning', msg)
+                    try:
+                        self._import_done.emit(True, 'warning', msg)
+                    except RuntimeError:
+                        pass
                 else:
                     msg = self.tr('Imported {count} files. Please restart the app.').format(
                         count=stats.get('files', 0),
                     )
-                    self._import_done.emit(True, 'success', msg)
+                    try:
+                        self._import_done.emit(True, 'success', msg)
+                    except RuntimeError:
+                        pass
             except Exception as error:
                 logger.error('user data import failed', error)
-                self._import_done.emit(False, 'error', self.tr('Import failed: {error}').format(error=error))
+                try:
+                    self._import_done.emit(False, 'error', self.tr('Import failed: {error}').format(error=error))
+                except RuntimeError:
+                    pass
 
         threading.Thread(target=_run, name='UserDataImport', daemon=True).start()
 

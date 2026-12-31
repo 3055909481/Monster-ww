@@ -929,6 +929,11 @@ class TaskMonitorTab(CustomTab):
                 self.executor.stop_current_task()
             except Exception:
                 pass
+        try:
+            from src import hourly_backoff
+            hourly_backoff.clear_suspended_tasks()
+        except Exception:
+            pass
         # Defer refresh to the event loop: refreshing synchronously here would
         # destroy the very button whose click handler we are inside of.
         QTimer.singleShot(0, self._refresh)
@@ -949,6 +954,12 @@ class TaskMonitorTab(CustomTab):
                     task.unpause()
             except Exception:
                 pass
+        if kind == 'manual':
+            try:
+                from src import hourly_backoff
+                hourly_backoff.clear_suspended_tasks()
+            except Exception:
+                pass
         self._refresh()
 
     def _stop_all(self):
@@ -963,6 +974,11 @@ class TaskMonitorTab(CustomTab):
                 pass
         try:
             self.executor.stop_current_task()
+        except Exception:
+            pass
+        try:
+            from src import hourly_backoff
+            hourly_backoff.clear_suspended_tasks()
         except Exception:
             pass
         self._refresh()

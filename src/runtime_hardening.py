@@ -88,7 +88,7 @@ def _query_image_name_limited(pid):
 def _patch_process_lookup_cache():
     """Cache and harden ``get_exe_by_hwnd`` per pid.
 
-    ``HwndWindow.update_window_size()`` runs every 200 ms and ``find_hwnd``
+    ``HwndWindow.update_window_size()`` runs periodically (1000 ms lazy polling by default) and ``find_hwnd``
     calls ``get_exe_by_hwnd`` for every visible window, which repeats process
     metadata queries for the whole session even when no task is running.
 

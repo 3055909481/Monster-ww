@@ -113,8 +113,8 @@ def resume_combat(task, timeout: float = DEFAULT_COMBAT_TIMEOUT) -> bool:
     if not (_call(task, 'in_combat') or _call(task, 'check_health_bar')):
         return False
     _log(task, 'log_info', '云鸣潮副本中断：检测到未结束的战斗，先续打当前战斗。')
-    _call(task, 'combat_once', target=True, wait_combat_time=timeout,
-          raise_if_not_found=False)
+    _call(task, 'combat_once', target=True, wait_combat_time=5,
+          combat_time_out=timeout, raise_if_not_found=False)
     return True
 
 
@@ -140,6 +140,10 @@ def claim_reward(task) -> bool:
     if _call(task, 'find_treasure_icon'):
         _log(task, 'log_info', '云鸣潮副本中断：发现宝箱，走过去按 F 领取奖励。')
         _call(task, 'walk_to_treasure', send_f=True, raise_if_not_found=False)
+        if _call(task, 'find_f_with_claim_text') or _call(task, 'find_f_with_text'):
+            _call(task, 'pick_f', handle_claim=False)
+        if _call(task, 'has_claim_stamina') is True and callable(getattr(task, 'use_stamina', None)):
+            _call(task, 'use_stamina', once=int(getattr(task, 'stamina_once', 60) or 60))
         return True
     if _call(task, 'find_f_with_text'):
         # 普通 F 提示（声骸/残留拾取），按了不影响副本流程。

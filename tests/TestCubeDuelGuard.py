@@ -59,5 +59,28 @@ class TestCubeDuelGuard(unittest.TestCase):
             self.assertEqual(rec.detect_phase(Mock(_in_battle=False)), BattlePhase.ANIMATION_WAIT)
 
 
+class TestCubeDuelSpeedRegexAndReset(unittest.TestCase):
+    def test_speed_regex_accepts_unicode_multiply_sign(self):
+        import re
+        pattern = r"(?<![0-9A-Za-z.])[12]\.0\s*[X×](?![0-9A-Za-z])"
+        self.assertIsNotNone(re.search(pattern, "速度1.0×", re.IGNORECASE))
+        self.assertIsNotNone(re.search(pattern, "2.0X", re.IGNORECASE))
+        self.assertIsNone(re.search(pattern, "12.0×", re.IGNORECASE))
+
+    def test_enable_resets_assets_failed_cooldown(self):
+        from types import SimpleNamespace
+        from src.cube_duel.CubeDuelBattleTask import CubeDuelBattleTask
+        task = CubeDuelBattleTask.__new__(CubeDuelBattleTask)
+        task._assets_failed = True
+        task._assets_failed_at = 999.0
+        task._tried_alt_badges = set()
+        task._actuator = SimpleNamespace(reset_watchdog=lambda: None)
+        task._load_last_loadout = lambda: None
+        with patch('src.cube_duel.CubeDuelBattleTask.TriggerTask.enable', lambda self: None):
+            task.enable()
+        self.assertFalse(task._assets_failed)
+        self.assertEqual(task._assets_failed_at, 0.0)
+
+
 if __name__ == '__main__':
     unittest.main()

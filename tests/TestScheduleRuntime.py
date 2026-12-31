@@ -274,6 +274,35 @@ class TestScheduleLauncherRelay(unittest.TestCase):
                 self.assertNotIn(schedule_runtime.VIA_LAUNCHER_ARG, sys.argv)
                 mock_spawn.assert_not_called()
 
+    def test_spawn_launcher_detached_passes_path_via_env_on_windows(self):
+        special_exe = r'D:\Apps\R&D^%Path\AppRuntime.exe'
+        with patch.object(schedule_runtime.os, 'name', 'nt'), \
+                patch.object(schedule_runtime.subprocess, 'Popen') as mock_popen:
+            schedule_runtime._spawn_launcher_detached(special_exe)
+        mock_popen.assert_called_once()
+        cmd = mock_popen.call_args.args[0]
+        kwargs = mock_popen.call_args.kwargs
+        self.assertIn('%_APPRUNTIME_LAUNCHER_EXE%', cmd)
+        self.assertNotIn(special_exe, cmd)
+        self.assertEqual(kwargs['env']['_APPRUNTIME_LAUNCHER_EXE'], special_exe)
+        self.assertIn('/d /v:off /c', cmd)
+
+    def test_relay_cleans_pending_file_when_spawn_fails(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            argv = ['main.py', '-t', 'src.task.CustomFlowTask.CustomFlowTask',
+                    schedule_runtime.VIA_LAUNCHER_ARG]
+            with patch.object(sys, 'argv', list(argv)), \
+                    patch.object(schedule_runtime, 'resolve_launcher_executable',
+                                 return_value=r'D:\AppRuntime\AppRuntime.exe'), \
+                    patch.object(schedule_runtime, '_has_other_portable_app_process',
+                                 return_value=False), \
+                    patch.object(schedule_runtime, '_spawn_launcher_detached',
+                                 side_effect=OSError('spawn failed')):
+                with self.assertRaises(OSError):
+                    schedule_runtime.handle_schedule_launcher_relay(config_folder=tmp)
+            self.assertFalse(schedule_runtime._pending_launch_path(tmp).exists())
+
 
 if __name__ == '__main__':
     unittest.main()

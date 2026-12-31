@@ -268,12 +268,19 @@ def _has_active_work():
     try:
         executor = _get_executor(og)
         if executor is not None:
-            if getattr(executor, 'current_task', None) is not None:
+            current = getattr(executor, 'current_task', None)
+            if current is not None and not _is_trigger_task(current):
                 return True
             queue_obj = getattr(executor, 'onetime_task_queue', None)
             if queue_obj is not None:
                 try:
-                    if len(queue_obj) > 0:
+                    e_lock = getattr(executor, 'lock', None)
+                    if e_lock is not None:
+                        with e_lock:
+                            queued = list(queue_obj)
+                    else:
+                        queued = list(queue_obj)
+                    if any(not _is_trigger_task(t) for t in queued):
                         return True
                 except Exception:
                     pass
@@ -284,11 +291,15 @@ def _has_active_work():
                 return True
             pending_pair = getattr(controller, '_pending', None)
             if isinstance(pending_pair, (tuple, list)) and len(pending_pair) == 2:
-                p_tasks = pending_pair[1]
-                if p_tasks:
-                    for ptask in p_tasks:
-                        if ptask is not None and not _is_trigger_task(ptask):
-                            return True
+                p_lock, p_tasks = pending_pair
+                if p_lock is not None:
+                    with p_lock:
+                        pending_items = list(p_tasks) if p_tasks else []
+                else:
+                    pending_items = list(p_tasks) if p_tasks else []
+                for ptask in pending_items:
+                    if ptask is not None and not _is_trigger_task(ptask):
+                        return True
         return False
     except Exception:
         return False
@@ -498,8 +509,10 @@ def resume_tasks(tasks):
         )
         return False
     try:
-        from src.schedule_runtime import reset_launch_consumption
-        reset_launch_consumption()
+        has_exit_after = any(bool(exit_after) for _, exit_after in tasks)
+        if has_exit_after:
+            from src.schedule_runtime import reset_launch_consumption
+            reset_launch_consumption()
     except Exception as error:
         logger.debug('hourly backoff: reset_launch_consumption skipped: %s', error)
     resumed = 0
@@ -563,6 +576,7 @@ class HourlyBackoff:
 
     def __init__(self):
         self._stop = threading.Event()
+        self._lock = threading.RLock()
         self._thread = None
         self._in_window = False
         self._closed_any = False
@@ -578,9 +592,15 @@ class HourlyBackoff:
         self._thread.start()
         logger.info('hourly backoff watcher started')
 
+    def clear_suspended_tasks(self):
+        with self._lock:
+            self._suspended_tasks.clear()
+            self._closed_any = False
+
     def stop(self):
         self._stop.set()
-        self._suspended_tasks.clear()
+        with self._lock:
+            self._suspended_tasks.clear()
         self._leave_auto_exit_suppress()
 
     def _run(self):
@@ -616,27 +636,34 @@ class HourlyBackoff:
         enabled, before, after = read_settings()
         scope = read_server_scope()
         in_window = enabled and in_backoff_window(now, before, after)
-        if in_window and not _has_active_work() and not self._suspended_tasks:
+        with self._lock:
+            was_in_window = self._in_window
+            has_suspended = bool(self._suspended_tasks)
+        if in_window and not _has_active_work() and not has_suspended:
             # Idle app with no suspended tasks must never close/relaunch the client:
             # hourly relogging with no task running is both a server-side script
             # signature and a forced game termination under a player.
-            if self._in_window:
-                self._closed_any = False
+            if was_in_window:
+                with self._lock:
+                    self._closed_any = False
             in_window = False
         if in_window:
             if scope == SERVER_SCOPE_ALL:
-                if not self._in_window:
+                if not was_in_window:
                     logger.info(
                         'hourly backoff: window entered at %s (before=%d, after=%d, scope=%s)',
                         now.strftime('%H:%M:%S'), before, after, scope,
                     )
                     self._enter_auto_exit_suppress()
-                self._in_window = True
-                for task, exit_after in (_stop_running_task() or ()):
-                    _append_unique_task(self._suspended_tasks, task, exit_after)
+                suspended_now = _stop_running_task() or ()
                 closed = close_clients()
+                with self._lock:
+                    self._in_window = True
+                    for task, exit_after in suspended_now:
+                        _append_unique_task(self._suspended_tasks, task, exit_after)
+                    if closed:
+                        self._closed_any = True
                 if closed:
-                    self._closed_any = True
                     logger.info('hourly backoff: closed %d game client process(es)', closed)
                 return
 
@@ -645,29 +672,39 @@ class HourlyBackoff:
             closed = close_clients(scope)
             if not (active_matches or suspended_now or closed):
                 return
-            if not self._in_window:
+            if not was_in_window:
                 logger.info(
                     'hourly backoff: window entered at %s (before=%d, after=%d, scope=%s)',
                     now.strftime('%H:%M:%S'), before, after, scope,
                 )
                 self._enter_auto_exit_suppress()
-            self._in_window = True
-            for task, exit_after in suspended_now:
-                _append_unique_task(self._suspended_tasks, task, exit_after)
+            with self._lock:
+                self._in_window = True
+                for task, exit_after in suspended_now:
+                    _append_unique_task(self._suspended_tasks, task, exit_after)
+                if closed:
+                    self._closed_any = True
             if closed:
-                self._closed_any = True
                 logger.info(
                     'hourly backoff: closed %d game client process(es) (scope=%s)',
                     closed, scope,
                 )
             return
-        if self._in_window:
-            self._in_window = False
+        with self._lock:
+            was_in_window = self._in_window
+            if was_in_window:
+                self._in_window = False
+                should_restore = self._closed_any
+                self._closed_any = False
+                tasks_to_resume = list(self._suspended_tasks)
+                self._suspended_tasks.clear()
+            else:
+                self._closed_any = False
+                self._suspended_tasks.clear()
+                should_restore = False
+                tasks_to_resume = []
+        if was_in_window:
             logger.info('hourly backoff: window left at %s', now.strftime('%H:%M:%S'))
-            should_restore = self._closed_any
-            self._closed_any = False
-            tasks_to_resume = list(self._suspended_tasks)
-            self._suspended_tasks.clear()
             try:
                 if not self._stop.is_set():
                     if tasks_to_resume:
@@ -681,9 +718,12 @@ class HourlyBackoff:
                         restore_client()
             finally:
                 self._leave_auto_exit_suppress()
-        else:
-            self._closed_any = False
-            self._suspended_tasks.clear()
+
+
+def clear_suspended_tasks():
+    """Discard any tasks suspended by the active backoff window (e.g. after user cancel)."""
+    if _WATCHER is not None:
+        _WATCHER.clear_suspended_tasks()
 
 
 def install():

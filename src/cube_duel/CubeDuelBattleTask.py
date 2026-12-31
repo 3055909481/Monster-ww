@@ -139,6 +139,8 @@ class CubeDuelBattleTask(TriggerTask):
         self._pending_auto_retry = False
         self._pending_auto_retry_since = 0.0
         self._auto_retry_last_click = 0.0
+        self._assets_failed = False
+        self._assets_failed_at = 0.0
 
     def _reset_battle_session_state(self) -> None:
         self._weather = WeatherModifiers()
@@ -181,6 +183,8 @@ class CubeDuelBattleTask(TriggerTask):
         self._pending_auto_retry = False
         self._pending_auto_retry_since = 0.0
         self._auto_retry_last_click = 0.0
+        self._assets_failed = False
+        self._assets_failed_at = 0.0
 
     def _auto_retry_after_defeat_enabled(self) -> bool:
         """定制版增量（失败自动重开）：只有输掉对局才自动重开，赢了不点。"""
@@ -253,6 +257,9 @@ class CubeDuelBattleTask(TriggerTask):
             self._assets_failed_at = 0.0
             return True
         except Exception as error:  # noqa: BLE001
+            self._rules = None
+            self._scoring = None
+            self._recognizer = None
             self._assets_failed = True
             self._assets_failed_at = time.monotonic()
             self.log_error(f"命运博弈资源加载失败，60秒后重试: {error}")
@@ -373,8 +380,8 @@ class CubeDuelBattleTask(TriggerTask):
         if phase == BattlePhase.OUT_OF_BATTLE:
             if not self._in_battle:
                 # 定制版增量（失败自动重开）：先在挑战详情页点「开始挑战」，再被动读 6 骰
-                if self._pending_auto_retry:
-                    self._try_auto_retry_start_challenge()
+                if self._pending_auto_retry and self._try_auto_retry_start_challenge():
+                    return True
                 # Passively scan player's 6 crisp 2D dice on 挑战详情 (zero clicks!) and persist for battle
                 cached_start = getattr(self, "_last_challenge_start_text", "")
                 if cached_start:
@@ -869,16 +876,9 @@ class CubeDuelBattleTask(TriggerTask):
                 self._actuator.select_dice(self, red_pts, click_delay=0.20)
                 self.sleep(0.25)
                 self._actuator.refresh_frame(self)
-                state = type(state)(
-                    phase=state.phase,
-                    player_hp=state.player_hp,
-                    enemy_hp=state.enemy_hp,
-                    turn_score=state.turn_score,
-                    kept_dice_count=state.kept_dice_count,
-                    active_dice=[type(d)(d.index, d.pip, d.center, False, d.dice_id, d.debuffed) for d in state.active_dice],
-                    core_badge=state.core_badge,
-                    is_speed_2x=state.is_speed_2x,
-                    weather=state.weather,
+                state = replace(
+                    state,
+                    active_dice=[replace(d, selected=False) for d in state.active_dice],
                 )
 
         # 1. Try standard FATE first (allows triples!), then RESONANCE pairs / DANCE 3-straights
@@ -894,17 +894,7 @@ class CubeDuelBattleTask(TriggerTask):
         for alt_badge in alt_badges:
             if alt_badge == state.core_badge:
                 continue
-            alt_state = type(state)(
-                phase=state.phase,
-                player_hp=state.player_hp,
-                enemy_hp=state.enemy_hp,
-                turn_score=state.turn_score,
-                kept_dice_count=state.kept_dice_count,
-                active_dice=state.active_dice,
-                core_badge=alt_badge,
-                is_speed_2x=state.is_speed_2x,
-                weather=state.weather,
-            )
+            alt_state = replace(state, core_badge=alt_badge)
             alt_dec = solver.decide(alt_state)
             if alt_dec.action in (ActionType.REROLL, ActionType.SETTLE):
                 self.log_info(f"触发兜底规则({CORE_BADGE_CN.get(alt_badge, alt_badge.value)})恢复操作: {alt_dec.reason}")
@@ -1271,17 +1261,7 @@ class CubeDuelBattleTask(TriggerTask):
         for alt_badge in (CoreBadgeArchetype.FATE, CoreBadgeArchetype.RESONANCE, CoreBadgeArchetype.DANCE):
             if alt_badge == state.core_badge or alt_badge in self._tried_alt_badges:
                 continue
-            alt_state = type(state)(
-                phase=state.phase,
-                player_hp=state.player_hp,
-                enemy_hp=state.enemy_hp,
-                turn_score=state.turn_score,
-                kept_dice_count=state.kept_dice_count,
-                active_dice=state.active_dice,
-                core_badge=alt_badge,
-                is_speed_2x=state.is_speed_2x,
-                weather=state.weather,
-            )
+            alt_state = replace(state, core_badge=alt_badge)
             alt_dec = solver.decide(alt_state)
             if alt_dec.action not in (ActionType.REROLL, ActionType.SETTLE):
                 continue

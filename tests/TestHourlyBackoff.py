@@ -234,6 +234,25 @@ class TestWatcherStateMachine(unittest.TestCase):
             watcher.tick(datetime(2026, 12, 20, 8, 5, 0))
         self.assertEqual(calls, ['suppress_on', 'stop', 'close', 'suppress_off'])
 
+    def test_clear_suspended_tasks_prevents_resume_after_window(self):
+        watcher = self._watcher()
+        fake_task = SimpleNamespace(name='DailyTask', exit_after_task=False)
+        resumed = []
+        restored = []
+        with patch.object(hb, 'read_settings', return_value=(True, 5, 5)), \
+                patch.object(hb, '_has_active_work', side_effect=[True, False, False]), \
+                patch.object(hb, 'close_clients', return_value=1), \
+                patch.object(hb, 'restore_client', side_effect=lambda: restored.append(1)), \
+                patch.object(hb, 'resume_tasks', side_effect=lambda items: resumed.extend(items)), \
+                patch.object(hb, '_stop_running_task', return_value=[(fake_task, False)]), \
+                patch.object(watcher, '_enter_auto_exit_suppress'), \
+                patch.object(watcher, '_leave_auto_exit_suppress'):
+            watcher.tick(datetime(2026, 12, 20, 7, 59, 0))
+            watcher.clear_suspended_tasks()
+            watcher.tick(datetime(2026, 12, 20, 8, 5, 0))
+        self.assertEqual(resumed, [])
+        self.assertEqual(restored, [])
+
     def test_restore_exception_still_releases_suppress(self):
         watcher = self._watcher()
         left = []
@@ -511,6 +530,18 @@ class TestServerScope(unittest.TestCase):
             self.assertEqual(stopped, [1])
             watcher.tick(datetime(2026, 12, 22, 9, 5, 0))
         self.assertEqual(resumed, [(task, True)])
+
+
+class TestTriggerTaskBackoffFilter(unittest.TestCase):
+    def test_has_active_work_ignores_trigger_task(self):
+        trigger_task = SimpleNamespace(name='AutoPickTask', is_trigger=True)
+        executor = SimpleNamespace(current_task=trigger_task, onetime_task_queue=[])
+        fake_og = SimpleNamespace(executor=executor, app=None)
+        with patch.dict('sys.modules', {'Mon': SimpleNamespace(og=fake_og)}), \
+                patch.object(hb, '_is_trigger_task', side_effect=lambda t: getattr(t, 'is_trigger', False)):
+            self.assertFalse(hb._has_active_work())
+            executor.current_task = SimpleNamespace(name='DailyTask', is_trigger=False)
+            self.assertTrue(hb._has_active_work())
 
 
 if __name__ == '__main__':

@@ -298,6 +298,45 @@ class TestGameUpdateRestart(unittest.TestCase):
             result = task.recover_login_after_update(account_key='acct', time_out=10, max_progress_extensions=1)
         self.assertFalse(result)
 
+    def test_custom_flow_wait_restart_signal_breaks_settle_time(self):
+        from src.task.CustomFlowTask import CustomFlowTask
+
+        ocr_frames = iter([
+            [],  # frame 1 triggers update restart
+            [],  # frame 2 after restart still loading
+            [],  # frame 3 enters world
+        ])
+        restarts = iter([True, False, False])
+        world = iter([False, True])
+        wait_calls = []
+
+        def settle_wait_until(fn, time_out=0, settle_time=0, raise_if_not_found=False):
+            wait_calls.append((time_out, settle_time))
+            # Poll multiple times like TaskExecutor.wait_condition with settle_time=2.
+            for _ in range(5):
+                if fn():
+                    return True
+            return False
+
+        task = SimpleNamespace(
+            ocr=lambda: next(ocr_frames),
+            check_update_restart_during_login=lambda texts=None: next(restarts),
+            find_boxes=lambda texts, match=None: [],
+            _login_combo=lambda: None,
+            in_team_and_world=lambda: next(world),
+            wait_until=settle_wait_until,
+            sleep=lambda s: None,
+            log_info=Mock(),
+            set_flow_detail=Mock(),
+            tr=lambda text: text,
+            logged_in=False,
+            _update_restart_pending=False,
+            _login_restart_detected=False,
+        )
+        CustomFlowTask._wait_for_login_or_main(task, time_out=180, max_update_restarts=2)
+        self.assertEqual(len(wait_calls), 2)
+        self.assertTrue(task.logged_in)
+
 
 if __name__ == '__main__':
     unittest.main()

@@ -931,7 +931,7 @@ class TestCustomFlowCloudMode(unittest.TestCase):
                 'pc': {'imei': 'pc', 'device': 'windows'},
                 'browser': {'imei': 'browser', 'device': 'browser'},
             },
-            capture_method=SimpleNamespace(page=object()),
+            capture_method=SimpleNamespace(page=object(), connected=lambda: True),
             get_preferred_device=lambda: {'device': 'windows'},
             do_start=Mock(),
             stop_hwnd=Mock(),

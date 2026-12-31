@@ -63,9 +63,7 @@ class Cantarella(BaseChar):
         return super().resonance_available()
         
     def on_combat_end(self, chars):
-        next_char = str((self.index + 1) % len(chars) + 1)
-        self.logger.debug(f'Cantarella on_combat_end {self.index} switch next char: {next_char}')
-        self.task.send_key(next_char)
+        self.switch_other_char()
 
     def is_forte_full(self):
         box = self.task.box_of_screen_scaled(5120, 2880, 3034, 2640, 3090, 2700, name='forte_full', hcenter=True)

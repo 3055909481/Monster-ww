@@ -253,6 +253,7 @@ def wait_cloud_ready(task, time_out: int = 600) -> bool:
                 if resume_reward_dungeon(task):
                     in_realm = getattr(task, 'in_realm', None)
                     if not callable(in_realm) or in_realm() is not True:
+                        task.logged_in = True
                         return True
     except _NEVER_RETRY:
         raise
@@ -280,7 +281,10 @@ def restart_and_wait(task, *, wait_ready: bool = True, time_out: int = 600,
                              notify=True)
         restarted = reload_page(task)
     if not restarted:
-        task.log_warning('could not restart or reload the cloud page, retrying the task anyway')
+        task.log_warning('could not restart or reload the cloud page, aborting wait')
+        capture = _browser_capture(task)
+        if capture is None or not (callable(getattr(capture, 'connected', None)) and capture.connected()):
+            return False
 
     task.sleep(PAGE_SETTLE_SECONDS)
     # 复位"已进入游戏"标记，让下一轮重新处理登录/进入游戏。

@@ -597,6 +597,15 @@ class TestGetStaminaBackupFiltering(unittest.TestCase):
         with patch.object(BaseWWTask, 'width', new_callable=PropertyMock, return_value=1799):
             self.assertEqual(task_cloud.get_stamina(), (86, 260, 346))
 
+    def test_zero_slash_480_does_not_fall_back_to_plain_digit(self):
+        task = self._task_with_boxes([
+            SimpleNamespace(name='0/480', x=1020),
+            SimpleNamespace(name='60', x=1180),
+            SimpleNamespace(name='86/240', x=1247),
+        ])
+        with patch.object(BaseWWTask, 'width', new_callable=PropertyMock, return_value=1799):
+            self.assertEqual(task.get_stamina(), (86, 0, 86))
+
 
 class TestBackupFlickerAndPostWaitContinuation(unittest.TestCase):
     """备用结晶单帧抖动不会误早退，且 wait_for_stamina_enough 返回 True 后外层不再重读翻车。"""

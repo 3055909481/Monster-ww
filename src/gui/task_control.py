@@ -34,4 +34,9 @@ def stop_task(task, executor=None):
             issued = True
         except Exception:
             pass
+    try:
+        from src import hourly_backoff
+        hourly_backoff.clear_suspended_tasks()
+    except Exception:
+        pass
     return issued

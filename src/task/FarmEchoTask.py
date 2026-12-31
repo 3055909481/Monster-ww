@@ -4,7 +4,7 @@ import time
 
 import numpy as np
 
-from Mon import Logger, TaskDisabledException, WaitFailedException, color_range_to_bound
+from Mon import FinishedException, Logger, TaskDisabledException, WaitFailedException, color_range_to_bound
 from src.task import boss_picker
 from src.task.BaseWWTask import FIELD_BOSS_COUNT, TEAM_SCREEN_FEATURES
 from src.task.BaseCombatTask import (
@@ -208,7 +208,7 @@ class FarmEchoTask(WWOneTimeTask, BaseCombatTask):
             self.run_until(lambda: self.in_combat() or self.find_treasure_icon(), 'w', time_out=12, running=True,
                            target=True)
             self.execute_treasure_hunt()
-        except TaskDisabledException:
+        except (TaskDisabledException, FinishedException):
             raise
         except Exception as error:
             logger.error('Open-world boss recovery failed', error)

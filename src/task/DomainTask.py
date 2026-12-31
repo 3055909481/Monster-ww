@@ -134,7 +134,7 @@ class DomainTask(WWOneTimeTask, BaseCombatTask):
                 return True
             self.revive_at_tower_and_heal()
             return True
-        except TaskDisabledException:
+        except (TaskDisabledException, FinishedException):
             raise
         except Exception as error:
             logger.warning(f'DomainTask.revive_action failed: {error}')
@@ -267,8 +267,11 @@ class DomainTask(WWOneTimeTask, BaseCombatTask):
                 try:
                     self.walk_to_treasure()
                     self.pick_f(handle_claim=False)
-                except WaitFailedException as claim_error:
+                except Exception as claim_error:
+                    if isinstance(claim_error, (TaskDisabledException, FinishedException, NotInCombatException, CharDeadException)):
+                        raise
                     # 宝箱未到达：可能是战后延时死亡弹出复活框，先处理复活再退本重进 (#1668)
+                    # walk_to_treasure() wraps WaitFailedException into RuntimeError, so check on any non-control error.
                     died = bool(self.find_one('revive_confirm_hcenter_vcenter', threshold=0.8))
                     if died:
                         self.realm_entry_at_heal_point = False
@@ -278,10 +281,6 @@ class DomainTask(WWOneTimeTask, BaseCombatTask):
                         self._last_recovery_reason = 'death'
                         self._domain_runs_done = runs
                         return False, must_use
-                    raise ClaimRewardException(str(claim_error)) from claim_error
-                except Exception as claim_error:
-                    if isinstance(claim_error, (TaskDisabledException, FinishedException, NotInCombatException, CharDeadException)):
-                        raise
                     raise ClaimRewardException(str(claim_error)) from claim_error
             except (NotInCombatException, CharDeadException) as death_err:
                 revived = isinstance(death_err, CharRevivedException)

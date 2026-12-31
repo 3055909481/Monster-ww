@@ -1068,6 +1068,8 @@ class BaseChar:
 
     def switch_other_char(self, allow_auto_combat=False):
         char_count = len(self.task.chars)
+        if char_count <= 1:
+            return
         target_index = None
         for char in self.task.chars:
             if (char and char.is_healer and char.index != self.index

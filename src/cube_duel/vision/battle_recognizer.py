@@ -561,7 +561,7 @@ class BattleRecognizer:
 
         # 4. In-battle animation fallback (strict 1.0X / 2.0X speed control — never bare "X")
         speed_text = _ocr_text(task, BattleRegions.SPEED_BTN)
-        if re.search(r"(?<![0-9A-Za-z.])[12]\.0\s*X(?![0-9A-Za-z])", speed_text, re.IGNORECASE):
+        if re.search(r"(?<![0-9A-Za-z.])[12]\.0\s*[X×](?![0-9A-Za-z])", speed_text, re.IGNORECASE):
             return BattlePhase.ANIMATION_WAIT
 
         return BattlePhase.OUT_OF_BATTLE

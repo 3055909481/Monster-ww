@@ -392,8 +392,8 @@ def _has_other_portable_app_process(launcher_exe: str) -> bool:
         return False
     try:
         norm_launcher = os.path.normcase(os.path.abspath(launcher_exe))
-        apps_prefix = os.path.normcase(
-            os.path.abspath(str(Path(launcher_exe).parent / 'data' / 'apps'))
+        data_prefix = os.path.normcase(
+            os.path.abspath(str(Path(launcher_exe).parent / 'data'))
         ) + os.sep
         my_pid = os.getpid()
         for proc in psutil.process_iter(['pid', 'exe']):
@@ -405,7 +405,7 @@ def _has_other_portable_app_process(launcher_exe: str) -> bool:
                 if not exe:
                     continue
                 norm_exe = os.path.normcase(os.path.abspath(exe))
-                if norm_exe == norm_launcher or norm_exe.startswith(apps_prefix):
+                if norm_exe == norm_launcher or norm_exe.startswith(data_prefix):
                     return True
             except Exception:
                 continue
@@ -429,7 +429,7 @@ def write_pending_schedule_launch(
         'created_at': now,
         'expires_at': now + max(1, int(ttl_seconds)),
     }
-    tmp = target.with_name(target.name + '.tmp')
+    tmp = target.with_name(f'{target.name}.{os.getpid()}.{os.urandom(4).hex()}.tmp')
     tmp.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding='utf-8')
     os.replace(tmp, target)
     return target
@@ -483,16 +483,19 @@ def _spawn_launcher_detached(launcher_exe: str) -> None:
     launcher_dir = str(Path(launcher_exe).parent)
     if os.name == 'nt':
         comspec = os.environ.get('COMSPEC') or 'cmd.exe'
-        cmd_line = f'ping -n 2 127.0.0.1 >nul & start "" "{launcher_exe}"'
+        env = os.environ.copy()
+        env['_APPRUNTIME_LAUNCHER_EXE'] = launcher_exe
+        cmd_line = 'ping -n 2 127.0.0.1 >nul & start "" "%_APPRUNTIME_LAUNCHER_EXE%"'
         flags = (
             getattr(subprocess, 'CREATE_NO_WINDOW', 0)
             | getattr(subprocess, 'CREATE_NEW_PROCESS_GROUP', 0)
         )
-        # Pass a raw command string so subprocess.list2cmdline does not escape
-        # embedded quotes as \", which cmd.exe /c cannot parse.
+        # Pass the executable path via an environment variable so paths with
+        # special cmd metacharacters (&, ^, %) cannot break cmd.exe parsing.
         subprocess.Popen(
-            f'"{comspec}" /c "{cmd_line}"',
+            f'"{comspec}" /d /v:off /c "{cmd_line}"',
             cwd=launcher_dir,
+            env=env,
             creationflags=flags,
             close_fds=True,
         )
@@ -521,7 +524,14 @@ def handle_schedule_launcher_relay(config_folder: Optional[str] = None) -> bool:
         logger.warning('another instance or launcher is already running; falling back to direct start')
         return False
 
-    write_pending_schedule_launch(cleaned[1:], config_folder=config_folder)
-    _spawn_launcher_detached(launcher_exe)
+    pending_path = write_pending_schedule_launch(cleaned[1:], config_folder=config_folder)
+    try:
+        _spawn_launcher_detached(launcher_exe)
+    except Exception:
+        try:
+            pending_path.unlink(missing_ok=True)
+        except OSError:
+            pass
+        raise
     logger.info('relayed scheduled launch to launcher: %s', launcher_exe)
     return True

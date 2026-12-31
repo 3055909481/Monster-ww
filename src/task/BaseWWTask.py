@@ -10,7 +10,7 @@ from typing import List
 import numpy as np
 
 from Mon import BaseTask, Logger, TriggerTask, find_boxes_by_name, og, find_color_rectangles, mask_white, Box
-from Mon import CannotFindException, TaskDisabledException
+from Mon import CannotFindException, FinishedException, TaskDisabledException
 from Mon.task.exceptions import WaitFailedException
 import cv2
 
@@ -877,16 +877,45 @@ class BaseWWTask(BaseTask):
             return hit
         # Cloud streaming compression/scaling can push valid icons slightly below 0.72;
         # retry at 0.64 (preferring 720p normalized height) while ignoring top-left minimap hits.
-        fallback = (self.find_one('treasure_icon', box=box, threshold=0.64, target_height=720)
-                    or self.find_one('treasure_icon', box=box, threshold=0.64))
-        if fallback:
+        def _is_minimap_hit(candidate):
             w = max(1, int(getattr(self, 'width', 0) or 1920))
             h = max(1, int(getattr(self, 'height', 0) or 1080))
-            cx, cy = fallback.center()
-            if cx < 0.18 * w and cy < 0.32 * h:
-                return None
-            return fallback
-        return None
+            cx, cy = candidate.center()
+            minimap_box = None
+            getter = getattr(self, 'get_box_by_name', None)
+            if callable(getter):
+                try:
+                    raw = getter('box_minimap')
+                    if raw is not None and all(
+                        isinstance(getattr(raw, attr, None), (int, float))
+                        for attr in ('x', 'y', 'width', 'height')
+                    ):
+                        minimap_box = raw
+                except Exception:
+                    minimap_box = None
+            if minimap_box is not None:
+                pad = 6
+                return (minimap_box.x - pad <= cx <= minimap_box.x + minimap_box.width + pad
+                        and minimap_box.y - pad <= cy <= minimap_box.y + minimap_box.height + pad)
+            return cx < 0.16 * w and cy < 0.24 * h
+
+        has_find_feature = (
+            'find_feature' in getattr(self, '__dict__', {})
+            or getattr(getattr(self, '_executor', None), 'feature_set', None) is not None
+        )
+        if has_find_feature and callable(getattr(self, 'find_feature', None)):
+            for th_kwargs in ({'target_height': 720}, {}):
+                hits = self.find_feature('treasure_icon', box=box, threshold=0.64, **th_kwargs) or []
+                valid_hits = [h for h in hits if not _is_minimap_hit(h)]
+                if valid_hits:
+                    return max(valid_hits, key=lambda b: float(getattr(b, 'confidence', 0.0)))
+            return None
+
+        fallback = (self.find_one('treasure_icon', box=box, threshold=0.64, target_height=720)
+                    or self.find_one('treasure_icon', box=box, threshold=0.64))
+        if fallback and _is_minimap_hit(fallback):
+            return None
+        return fallback
 
     # 前台输入(SendInput)下脚本自己按的 F 会改按键状态, 让 "按 F 开战" 把
     # 开箱/领奖的 F 误判成玩家开战。发键前通知 watcher, 这段上升沿会被忽略。
@@ -1027,7 +1056,7 @@ class BaseWWTask(BaseTask):
 
         def _pick_left(candidates):
             if not candidates:
-                return 0
+                return None
             if sx is not None:
                 left_boxes = [
                     (b, val) for b, val in candidates
@@ -1038,11 +1067,16 @@ class BaseWWTask(BaseTask):
                 ]
                 if left_boxes:
                     return max(left_boxes, key=lambda item: item[0].x)[1]
-                return 0
+                return None
             valid = [val for _, val in candidates if 0 <= val <= 480]
-            return valid[0] if valid else 0
+            return valid[0] if valid else None
 
-        back_up = _pick_left(backup_480_boxes) or _pick_left(digit_boxes)
+        picked_480 = _pick_left(backup_480_boxes)
+        if picked_480 is not None:
+            back_up = picked_480
+        else:
+            picked_digit = _pick_left(digit_boxes)
+            back_up = picked_digit if picked_digit is not None else 0
         if back_up == 0:
             raw_desc = [(str(getattr(b, 'name', '') or '').strip(), getattr(b, 'x', None)) for b in boxes]
             sig = tuple(raw_desc)
@@ -1821,16 +1855,24 @@ class BaseWWTask(BaseTask):
         start_monotonic = time.monotonic()
         last_check = [start_monotonic]
 
+        last_abort_reason = ['']
+
         def _aborted():
             now = time.monotonic()
             if check_combat and (now - start_monotonic) >= 2.0 and self.in_combat():
+                last_abort_reason[0] = 'combat resumed while waiting for treasure'
                 return True
             if now - last_check[0] < 2.5:
                 return False
             last_check[0] = now
-            return bool(self.find_challenge_failed_exit())
+            if self.find_challenge_failed_exit():
+                last_abort_reason[0] = 'challenge failed screen detected'
+                return True
+            return False
 
         def _raise_abort():
+            if last_abort_reason[0]:
+                raise RuntimeError(last_abort_reason[0])
             if check_combat and self.in_combat():
                 raise RuntimeError('combat resumed while waiting for treasure')
             if self.find_challenge_failed_exit():
@@ -1864,9 +1906,16 @@ class BaseWWTask(BaseTask):
                 if end_cond() or self.find_treasure_icon():
                     return True
 
-            for key, down_time in (('s', 0.45), ('a', 0.45), ('d', 0.55), ('w', 0.55)):
+            can_next_frame = (
+                callable(getattr(self, 'next_frame', None))
+                and (
+                    'next_frame' in getattr(self, '__dict__', {})
+                    or getattr(self, '_executor', None) is not None
+                )
+            )
+            for key, down_time in (('s', 0.30), ('a', 0.30), ('d', 0.35), ('w', 0.35)):
                 self.send_key(key, down_time=down_time, after_sleep=0.35)
-                if callable(getattr(self, 'next_frame', None)):
+                if can_next_frame:
                     self.next_frame()
                 if _aborted():
                     _raise_abort()
@@ -2623,7 +2672,8 @@ class BaseWWTask(BaseTask):
                        error='{}: {}'.format(type(error).__name__, error))
             return False
 
-    def recover_login_after_update(self, account_key=None, time_out=180, max_progress_extensions=10):
+    def recover_login_after_update(self, account_key=None, time_out=180,
+                                   max_progress_extensions=10, max_update_restarts=3):
         """更新重启后重新等待登录界面。
 
         返回 True 表示重启后用记住账号进了大世界，且特征码确认当前就是目标
@@ -2638,6 +2688,7 @@ class BaseWWTask(BaseTask):
         self.log_info(self.tr('Game restarted during login; reselecting the target account'))
         deadline = time.monotonic() + time_out
         progress_extensions = 0
+        restarts_used = 0
         saw_loading_progress = False
         last_progress_text = ''
         while True:
@@ -2659,16 +2710,18 @@ class BaseWWTask(BaseTask):
                 break
             try:
                 texts = self.ocr()
-            except Exception as error:
-                if type(error).__name__ in ('TaskDisabledException', 'FinishedException'):
-                    raise
+            except (TaskDisabledException, FinishedException):
+                raise
+            except Exception:
                 texts = []
             if self.check_update_restart_during_login(texts):
                 _base_diag('recovery-update-loop', target=masked_account)
-                deadline = time.monotonic() + time_out
-                progress_extensions = 0
-                saw_loading_progress = False
-                last_progress_text = ''
+                if restarts_used < max_update_restarts:
+                    restarts_used += 1
+                    deadline = time.monotonic() + time_out
+                    progress_extensions = 0
+                    saw_loading_progress = False
+                    last_progress_text = ''
                 sleep_fn = getattr(self, 'sleep_unattended', None) or getattr(self, 'sleep', None)
                 if callable(sleep_fn):
                     sleep_fn(2)
@@ -2702,9 +2755,10 @@ class BaseWWTask(BaseTask):
                         if owner is not None and hasattr(owner, '_switch_to_login'):
                             owner._switch_to_login()
                     continue
+            except (TaskDisabledException, FinishedException, AccountBannedException,
+                    CloudAuthRequiredException, CloudTimeExhaustedException):
+                raise
             except Exception as error:
-                if type(error).__name__ in ('TaskDisabledException', 'FinishedException'):
-                    raise
                 _base_diag('recovery-world-check-failed', level=logging.WARNING,
                            target=masked_account,
                            error='{}: {}'.format(type(error).__name__, error))
@@ -3494,17 +3548,18 @@ class BaseWWTask(BaseTask):
         pattern = _BOSS_BOOK_CATEGORY_PATTERNS.get(name)
         mengyan_entered = False
         scrolled = False
-        if pattern is not None and self._can_probe_attr('ocr'):
-            def _find_category():
-                try:
-                    found = self.ocr(0.11, 0.22, 0.36, 0.92, match=pattern, name=f'boss_book_{name}') or []
-                except TaskDisabledException:
-                    raise
-                except Exception as err:
-                    self.log_debug(f'open_boss_book OCR failed for {name}: {err}')
-                    return None
-                return found[0] if found else None
 
+        def _find_category():
+            try:
+                found = self.ocr(0.11, 0.22, 0.36, 0.92, match=pattern, name=f'boss_book_{name}') or []
+            except (TaskDisabledException, FinishedException):
+                raise
+            except Exception as err:
+                self.log_debug(f'open_boss_book OCR failed for {name}: {err}')
+                return None
+            return found[0] if found else None
+
+        if pattern is not None and self._can_probe_attr('ocr'):
             hit = _find_category()
             if hit is None and name in ('wuyin', 'canxiang', 'mengyan'):
                 if name == 'mengyan':
@@ -3520,9 +3575,15 @@ class BaseWWTask(BaseTask):
                 self.click(hit, after_sleep=after_sleep)
                 return
         if scrolled and callable(getattr(self, 'scroll_relative', None)):
-            # Scroll back before falling back to pre-scroll coordinates.
+            # Scroll back before falling back to pre-scroll coordinates, and retry OCR once.
             self.scroll_relative(0.24, 0.55, 3)
             self.sleep(0.4)
+            if pattern is not None and self._can_probe_attr('ocr'):
+                hit = _find_category()
+                if hit is not None:
+                    self.log_info(f'open_boss_book {name} matched via OCR after scroll-back: {getattr(hit, "name", hit)}')
+                    self.click(hit, after_sleep=after_sleep)
+                    return
         if name == 'mengyan' and not mengyan_entered:
             self.click_relative(0.356, 0.882, after_sleep=after_sleep)
         self.click_relative(x, fallback_y[name], after_sleep=after_sleep, name=name)

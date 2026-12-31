@@ -370,7 +370,8 @@ jobs:
           $hits = @()
           foreach ($f in $files) {
             $rel = $f.FullName.Substring((Get-Location).Path.Length + 1).Replace('\', '/')
-            if ($allow -contains $rel) { continue }
+            $relNorm = $rel -replace '\.cp\d+-win_amd64\.pyd$', '.py'
+            if ($allow -contains $rel -or $allow -contains $relNorm) { continue }
             $bytes = [System.IO.File]::ReadAllBytes($f.FullName)
             $text = [System.Text.Encoding]::GetEncoding('latin1').GetString($bytes)
             foreach ($t in $tokens) {

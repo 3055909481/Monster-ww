@@ -241,7 +241,10 @@ class DailyReportTab(CustomTab):
     def resizeEvent(self, event):
         super().resizeEvent(event)
         if event.size().width() != event.oldSize().width() and self.cards_grid is not None:
-            self._render_cards(self._filtered_cards())
+            viewport_w = self.cards_scroll.viewport().width() if self.cards_scroll else 1000
+            columns = 2 if viewport_w >= 860 else 1
+            if columns != getattr(self, '_last_columns', None):
+                self._render_cards(self._filtered_cards())
 
     # ------------------------------------------------------------------ build
     def _kpi_card(self, parent, label, value, foot, tone):
@@ -540,6 +543,8 @@ class DailyReportTab(CustomTab):
                 widget.deleteLater()
         for row in range(row_count):
             self.cards_grid.setRowStretch(row, 0)
+        for col in range(self.cards_grid.columnCount()):
+            self.cards_grid.setColumnStretch(col, 0)
 
     def _render_cards(self, cards):
         self._clear_grid()
@@ -557,6 +562,7 @@ class DailyReportTab(CustomTab):
 
         viewport_w = self.cards_scroll.viewport().width() if self.cards_scroll else 1000
         columns = 2 if viewport_w >= 860 else 1
+        self._last_columns = columns
         for idx, card_data in enumerate(cards):
             widget = self._build_account_card(card_data, dark)
             self.cards_grid.addWidget(widget, idx // columns, idx % columns)
@@ -1352,9 +1358,15 @@ class DailyReportTab(CustomTab):
         def worker():
             try:
                 res = fetch_kuro_widget(token, role_id=role_id, user_id=user_id, dev_code=dev_code)
-                self._sync_signals.finished.emit(account_key, res, '')
+                try:
+                    self._sync_signals.finished.emit(account_key, res, '')
+                except RuntimeError:
+                    pass
             except Exception as exc:
-                self._sync_signals.finished.emit(account_key, None, str(exc))
+                try:
+                    self._sync_signals.finished.emit(account_key, None, str(exc))
+                except RuntimeError:
+                    pass
 
         threading.Thread(target=worker, daemon=True).start()
 
@@ -1385,39 +1397,43 @@ class DailyReportTab(CustomTab):
             'CSV Files (*.csv)')
         if not path:
             return
-        with open(path, 'w', newline='', encoding='utf-8-sig') as stream:
-            writer = csv.writer(stream)
-            writer.writerow([
-                self.tr('日期'), self.tr('账号'), self.tr('昵称'), self.tr('特征码'),
-                self.tr('区服'), self.tr('状态'), self.tr('封禁时间'), self.tr('预计解封'),
-                self.tr('实时剩余体力'), self.tr('备用结晶'),
-                self.tr('每日活跃奖励'), self.tr('战歌重奏剩余'), self.tr('周度游园'),
-                self.tr('当日消耗体力'), self.tr('副本与任务记录'), self.tr('完成时间'),
-            ])
-            for card in cards:
-                stam = card['stamina']
-                cur_s = f"{stam['current']}/{stam['max']}" if stam['has_data'] else '—'
-                bak_s = f"{stam['backup']}/{stam['backup_max']}" if stam['backup'] is not None else '—'
-                ban = card.get('ban') or {}
-                summary = '；'.join(
-                    f"{r['name']}×{r['count']}({r['stamina']}体力)"
-                    for r in card['dungeon_records'] if r['count'] > 0
-                )
+        try:
+            with open(path, 'w', newline='', encoding='utf-8-sig') as stream:
+                writer = csv.writer(stream)
                 writer.writerow([
-                    self._dashboard.get('date', ''),
-                    card['account'],
-                    card['nickname'] or '',
-                    card['feature_code'] or '',
-                    card['server'] or '',
-                    STATUS_LABELS.get(card['status'], card['status']),
-                    ban.get('banned_at_text', ''),
-                    ban.get('unban_text', ''),
-                    cur_s,
-                    bak_s,
-                    self.tr('已领取') if card['daily_claimed'] else self.tr('未领取'),
-                    f"{card['weekly_boss_remaining']}/{card['weekly_boss_cap']}",
-                    self.tr('已获取') if card['weekly_garden_done'] else self.tr('待获取'),
-                    card['today_stamina'],
-                    summary,
-                    _finish_time(card['finished_at']),
+                    self.tr('日期'), self.tr('账号'), self.tr('昵称'), self.tr('特征码'),
+                    self.tr('区服'), self.tr('状态'), self.tr('封禁时间'), self.tr('预计解封'),
+                    self.tr('实时剩余体力'), self.tr('备用结晶'),
+                    self.tr('每日活跃奖励'), self.tr('战歌重奏剩余'), self.tr('周度游园'),
+                    self.tr('当日消耗体力'), self.tr('副本与任务记录'), self.tr('完成时间'),
                 ])
+                for card in cards:
+                    stam = card['stamina']
+                    cur_s = f"{stam['current']}/{stam['max']}" if stam['has_data'] else '—'
+                    bak_s = f"{stam['backup']}/{stam['backup_max']}" if stam['backup'] is not None else '—'
+                    ban = card.get('ban') or {}
+                    summary = '；'.join(
+                        f"{r['name']}×{r['count']}({r['stamina']}体力)"
+                        for r in card['dungeon_records'] if r['count'] > 0
+                    )
+                    writer.writerow([
+                        self._dashboard.get('date', ''),
+                        card['account'],
+                        card['nickname'] or '',
+                        card['feature_code'] or '',
+                        card['server'] or '',
+                        STATUS_LABELS.get(card['status'], card['status']),
+                        ban.get('banned_at_text', ''),
+                        ban.get('unban_text', ''),
+                        cur_s,
+                        bak_s,
+                        self.tr('已领取') if card['daily_claimed'] else self.tr('未领取'),
+                        f"{card['weekly_boss_remaining']}/{card['weekly_boss_cap']}",
+                        self.tr('已获取') if card['weekly_garden_done'] else self.tr('待获取'),
+                        card['today_stamina'],
+                        summary,
+                        _finish_time(card['finished_at']),
+                    ])
+            show_toast(self, self.tr('导出每日统计成功'), tone='success')
+        except OSError as exc:
+            show_toast(self, f"{self.tr('导出失败')}: {exc}", tone='error')

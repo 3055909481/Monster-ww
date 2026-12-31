@@ -6,7 +6,7 @@ import unicodedata
 import cv2
 import numpy as np
 
-from Mon import Logger, TaskDisabledException
+from Mon import FinishedException, Logger, TaskDisabledException
 from Mon import safe_get
 from src import text_white_color
 from src.char import BaseChar
@@ -327,6 +327,8 @@ class BaseCombatTask(CombatCheck):
             self.revive_at_tower_and_heal()
             logger.info(f'revive_action success')
             return True
+        except (TaskDisabledException, FinishedException):
+            raise
         except Exception as e:
             logger.error(f'revive_action failed', e)
             return False
@@ -1334,6 +1336,7 @@ class BaseCombatTask(CombatCheck):
             current_char = self.get_current_char()
             has_healer = any(
                 char and char.is_healer
+                and not getattr(char, 'avoid_post_combat_stand', False)
                 and char.get_switch_priority(current_char=current_char, has_intro=False)
                 > SwitchPriority.NO
                 for char in self.chars

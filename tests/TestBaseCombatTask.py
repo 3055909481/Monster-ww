@@ -538,6 +538,64 @@ class TestAvoidPostCombatStand(unittest.TestCase):
         linnai.on_combat_end.assert_called_once_with(task.chars)
         mornye.on_combat_end.assert_called_once_with(task.chars)
 
+    def test_switch_healer_ignores_mornye_avoid_post_combat_stand(self):
+        from src.char.BaseChar import BaseChar, CharType, SwitchPriority
+        from src.char.Linnai import Linnai
+        from src.char.Mornye import Mornye
+
+        task = BaseCombatTask.__new__(BaseCombatTask)
+        task.switch_healer_enabled = Mock(return_value=True)
+        aemeath = BaseChar(task, 0, char_name='char_aemeath')
+        linnai = Linnai(task, 1, char_name='char_linnai')
+        mornye = Mornye(task, 2, char_name='char_moning', char_type=CharType.HEALER)
+        aemeath.is_current_char = True
+        aemeath.switch_other_char = Mock()
+        mornye.get_switch_priority = Mock(return_value=SwitchPriority.NORMAL)
+        task.chars = [aemeath, linnai, mornye]
+
+        task.switch_healer()
+
+        aemeath.switch_other_char.assert_not_called()
+
+    def test_mornye_on_combat_end_switches_off_in_auto_combat_task(self):
+        from src.char.BaseChar import BaseChar, CharType, SwitchPriority
+        from src.char.Mornye import Mornye
+        from src.task.AutoCombatTask import AutoCombatTask
+
+        task = AutoCombatTask.__new__(AutoCombatTask)
+        sent = []
+        task.send_key = lambda k: sent.append(k)
+        task.in_team = Mock(side_effect=[(True, 2, 3), (True, 0, 3)])
+        aemeath = BaseChar(task, 0, char_name='char_aemeath')
+        linnai = BaseChar(task, 1, char_name='char_linnai')
+        mornye = Mornye(task, 2, char_name='char_moning', char_type=CharType.HEALER)
+        mornye.is_current_char = True
+        mornye.sleep = Mock()
+        aemeath.get_switch_priority = Mock(return_value=SwitchPriority.NORMAL)
+        linnai.get_switch_priority = Mock(return_value=SwitchPriority.NORMAL)
+        task.chars = [aemeath, linnai, mornye]
+
+        mornye.on_combat_end(task.chars)
+
+        self.assertEqual(sent, ['1'])
+        self.assertTrue(aemeath.is_current_char)
+        self.assertFalse(mornye.is_current_char)
+
+    def test_revive_action_reraises_task_disabled(self):
+        task = BaseCombatTask.__new__(BaseCombatTask)
+        task.close_revive_popup = Mock(side_effect=TaskDisabledException())
+        with self.assertRaises(TaskDisabledException):
+            task.revive_action()
+
+    def test_augusta_and_cantarella_on_combat_end_delegate_to_switch_other_char(self):
+        from src.char.Augusta import Augusta
+        from src.char.Cantarella import Cantarella
+        for cls in (Augusta, Cantarella):
+            char = cls.__new__(cls)
+            char.switch_other_char = Mock()
+            char.on_combat_end([None, None, None])
+            char.switch_other_char.assert_called_once_with()
+
 
 if __name__ == "__main__":
     unittest.main()

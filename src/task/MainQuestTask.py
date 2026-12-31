@@ -5,11 +5,15 @@ import time
 import cv2
 import numpy as np
 
-from Mon import Box, Logger
+from Mon import Box, FinishedException, Logger, TaskDisabledException
+from Mon.task.exceptions import CannotFindException, WaitFailedException
 from src.task.AutoCombatTask import AutoCombatTask
 from src.task.AutoPickTask import AutoPickTask
 from src.task.BaseCombatTask import BaseCombatTask, CharDeadException
-from src.task.BaseWWTask import calculate_angle_clockwise, convert_bw, f_white_color
+from src.task.BaseWWTask import (
+    AccountBannedException, CloudAuthRequiredException, CloudTimeExhaustedException,
+    LoginRestartedException, calculate_angle_clockwise, convert_bw, f_white_color,
+)
 from src.task.FastTravelTask import FastTravelTask
 from src.task.SkipBaseTask import SkipBaseTask
 from src.task.SkipDialogTask import AutoDialogTask
@@ -230,20 +234,23 @@ class MainQuestTask(SoloFormCombat, WWOneTimeTask, SkipBaseTask, BaseCombatTask)
         self.info_set('Objective', self._last_objective)
         self.info_set('Distance', '')
 
+        _CONTROL_FLOW_ERRORS = (
+            KeyboardInterrupt, SystemExit,
+            TaskDisabledException, FinishedException,
+            CannotFindException, WaitFailedException,
+            AccountBannedException, LoginRestartedException,
+            CloudTimeExhaustedException, CloudAuthRequiredException,
+            CharDeadException,
+        )
         try:
             step_errors = 0
             while True:
                 try:
                     cont = self.step_once()
                     step_errors = 0
-                except (KeyboardInterrupt, SystemExit):
+                except _CONTROL_FLOW_ERRORS:
                     raise
                 except Exception as err:
-                    if type(err).__name__ in (
-                        'TaskDisabledException', 'FinishedException',
-                        'CannotFindException', 'WaitFailedException',
-                    ):
-                        raise
                     step_errors += 1
                     logger.exception(f'MainQuestTask step_once error ({step_errors}/3): {err}')
                     if step_errors >= 3:

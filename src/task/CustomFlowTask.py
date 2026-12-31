@@ -769,7 +769,7 @@ class CustomFlowTask(WWOneTimeTask, BaseCombatTask):
             self.log_info(self.tr('Starting cloud game session (CN server)'))
             self.set_flow_detail('正在启动云鸣潮浏览器会话...')
             cm = getattr(device_manager, 'capture_method', None)
-            if cm is None or getattr(cm, 'page', None) is None:
+            if cm is None or not (callable(getattr(cm, 'connected', None)) and cm.connected()):
                 device_manager.do_start()
             self._wait_for_cloud_ready(account_key=upcoming_account)
             return
@@ -849,22 +849,24 @@ class CustomFlowTask(WWOneTimeTask, BaseCombatTask):
         the client is still patching/downloading/verifying/compiling shaders,
         extend the wait window up to ``max_progress_extensions`` times.
         """
+        class _UpdateRestartSignal(Exception):
+            pass
+
         restarts_used = 0
         progress_extensions = 0
         while True:
-            restart_triggered = False
             saw_loading_progress = False
             last_progress_text = ''
 
             def ready():
-                nonlocal restart_triggered, saw_loading_progress, last_progress_text
+                nonlocal saw_loading_progress, last_progress_text
                 texts = self.ocr()
                 # A hot update may pop "更新完成，游戏即将重启" during launch. Handle
-                # it (confirm + wait/re-launch), then restart the login timeout window.
+                # it (confirm + wait/re-launch), then immediately abort wait_until to
+                # grant a fresh timeout window (avoiding settle_time=2 interference).
                 if self.check_update_restart_during_login(texts):
                     if restarts_used < max_update_restarts:
-                        restart_triggered = True
-                        return True
+                        raise _UpdateRestartSignal()
                     return False
                 login_hits = [
                     b for b in self.find_boxes(texts, LOGIN_TEXTS)
@@ -884,8 +886,9 @@ class CustomFlowTask(WWOneTimeTask, BaseCombatTask):
                         break
                 return False
 
-            matched = self.wait_until(ready, time_out=time_out, settle_time=2, raise_if_not_found=False)
-            if restart_triggered:
+            try:
+                matched = self.wait_until(ready, time_out=time_out, settle_time=2, raise_if_not_found=False)
+            except _UpdateRestartSignal:
                 restarts_used += 1
                 progress_extensions = 0
                 self._login_restart_detected = False
