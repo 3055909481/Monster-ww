@@ -1,12 +1,12 @@
 {
   "schema": 1,
-  "generated_at": "2026-12-31T15:46:17+00:00",
-  "run_id": "52990513063",
-  "commit": "ac58b214102e507a132c055f379844af36e8b0c4",
-  "build_tag": "v1.1.171",
-  "app_slug": "reed-juniper",
-  "app_title": "Reed-Juniper",
-  "log_basename": "Reed-Juniper-runtime",
-  "notifier_app_user_model_id": "Reed-Juniper.Shell",
-  "mutex_marker_prefix": "reed-juniper-script-"
+  "generated_at": "2026-12-31T17:24:09+00:00",
+  "run_id": "53004784846",
+  "commit": "7fd2c063c8ccf76129668e4883af1b20e2763751",
+  "build_tag": "v1.1.172",
+  "app_slug": "nimbus-delta",
+  "app_title": "Nimbus-Delta",
+  "log_basename": "Nimbus-Delta-runtime",
+  "notifier_app_user_model_id": "Nimbus-Delta.Shell",
+  "mutex_marker_prefix": "nimbus-delta-script-"
 }
