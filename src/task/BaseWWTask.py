@@ -65,6 +65,13 @@ _BACKUP_CRYSTAL_AMOUNT_RE = re.compile(r'(?:[x×]\s*(\d+)|次数\s*[:：]?\s*(\d
 # OCR auto_simplify can turn 連線 and 連接 into 联线 and 联接.
 CONNECT_TEXT = re.compile(r'點擊連線|點擊連接|点击连接|点击联[线接]|Click\s+to\s+Connect', re.IGNORECASE)
 LOGIN_TEXTS = ["登录", re.compile(r'\bLog\s*In\b|\bLogin\b|点击连接|点击联[线接]|點擊連線|點擊連接|Click to Connect', re.IGNORECASE), '登入']
+
+LAUNCH_LOADING_PROGRESS_RE = re.compile(
+    r'补丁合成|補丁合成|正在更新|正在下载|正在下載|资源校验|資源校驗|'
+    r'资源解压|資源解壓|解压中|解壓中|着色器|著色器|'
+    r'patching|downloading|verifying|extracting|decompressing|compiling\s*shader',
+    re.IGNORECASE,
+)
 _LOGIN_STATUS_TEXT_RE = re.compile(r'登[录錄]状[态態]', re.IGNORECASE)
 _DISCONNECT_POPUP_TEXT_RE = re.compile(r'重新连[接線]|重新連[接線]|连[接線]超时|連[接線]超時|重新登[录錄]|服务器数据已更新|伺服器資料已更新|Connection timed out|Reconnect', re.IGNORECASE)
 _DISCONNECT_CONFIRM_TEXTS = ["确认", "確認", "重新连接", "重新連線", "确定", "確定", "Confirm", "Reconnect"]
@@ -2616,7 +2623,7 @@ class BaseWWTask(BaseTask):
                        error='{}: {}'.format(type(error).__name__, error))
             return False
 
-    def recover_login_after_update(self, account_key=None, time_out=180):
+    def recover_login_after_update(self, account_key=None, time_out=180, max_progress_extensions=10):
         """更新重启后重新等待登录界面。
 
         返回 True 表示重启后用记住账号进了大世界，且特征码确认当前就是目标
@@ -2630,7 +2637,26 @@ class BaseWWTask(BaseTask):
         _base_diag('recovery-start', target=masked_account, time_out=time_out)
         self.log_info(self.tr('Game restarted during login; reselecting the target account'))
         deadline = time.monotonic() + time_out
-        while time.monotonic() < deadline:
+        progress_extensions = 0
+        saw_loading_progress = False
+        last_progress_text = ''
+        while True:
+            if time.monotonic() >= deadline:
+                if saw_loading_progress and progress_extensions < max_progress_extensions:
+                    progress_extensions += 1
+                    saw_loading_progress = False
+                    deadline = time.monotonic() + time_out
+                    self.log_info(
+                        self.tr(
+                            'Game update/patching still in progress ({sample}); extending recovery wait timeout ({used}/{max_ext})'
+                        ).format(
+                            sample=last_progress_text or 'updating',
+                            used=progress_extensions,
+                            max_ext=max_progress_extensions,
+                        )
+                    )
+                    continue
+                break
             try:
                 texts = self.ocr()
             except Exception as error:
@@ -2639,6 +2665,10 @@ class BaseWWTask(BaseTask):
                 texts = []
             if self.check_update_restart_during_login(texts):
                 _base_diag('recovery-update-loop', target=masked_account)
+                deadline = time.monotonic() + time_out
+                progress_extensions = 0
+                saw_loading_progress = False
+                last_progress_text = ''
                 sleep_fn = getattr(self, 'sleep_unattended', None) or getattr(self, 'sleep', None)
                 if callable(sleep_fn):
                     sleep_fn(2)
@@ -2690,6 +2720,12 @@ class BaseWWTask(BaseTask):
                 _base_diag('recovery-login-screen', target=masked_account,
                            combo_available=bool(combo))
                 return False
+            for box in (texts or ()):
+                name = str(getattr(box, 'name', '') or '').strip()
+                if name and LAUNCH_LOADING_PROGRESS_RE.search(name):
+                    saw_loading_progress = True
+                    last_progress_text = name
+                    break
             getattr(self, 'sleep_unattended', self.sleep)(2)
         _base_diag('recovery-timeout', level=logging.ERROR,
                    target=masked_account, seconds=time_out)

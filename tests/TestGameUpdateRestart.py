@@ -175,6 +175,129 @@ class TestGameUpdateRestart(unittest.TestCase):
             CustomFlowTask._wait_for_login_or_main(overflow_task, time_out=180, max_update_restarts=1)
         self.assertEqual(overflow_calls, [180, 180])
 
+    def test_custom_flow_wait_extends_timeout_while_patching_then_succeeds(self):
+        from Mon.task.exceptions import WaitFailedException
+        from src.task.CustomFlowTask import CustomFlowTask
+
+        calls = []
+        world_states = iter([False, True])
+
+        def fake_wait_until(fn, time_out=0, settle_time=0, raise_if_not_found=False):
+            calls.append(time_out)
+            return bool(fn())
+
+        task = SimpleNamespace(
+            ocr=lambda: [SimpleNamespace(name='补丁合成进度69%')],
+            check_update_restart_during_login=lambda texts=None: False,
+            find_boxes=lambda texts, match=None: [],
+            _login_combo=lambda: None,
+            in_team_and_world=lambda: next(world_states),
+            wait_until=fake_wait_until,
+            sleep=lambda s: None,
+            log_info=Mock(),
+            set_flow_detail=Mock(),
+            tr=lambda text: text,
+            logged_in=False,
+            _update_restart_pending=False,
+            _login_restart_detected=False,
+        )
+        CustomFlowTask._wait_for_login_or_main(task, time_out=180, max_progress_extensions=2)
+        self.assertEqual(calls, [180, 180])
+        self.assertTrue(task.logged_in)
+        task.set_flow_detail.assert_called_once()
+
+        # Exceeding max_progress_extensions still raises WaitFailedException.
+        overflow_calls = []
+
+        def always_patching_wait(fn, time_out=0, settle_time=0, raise_if_not_found=False):
+            overflow_calls.append(time_out)
+            return bool(fn())
+
+        overflow_task = SimpleNamespace(
+            ocr=lambda: [SimpleNamespace(name='补丁合成进度69%')],
+            check_update_restart_during_login=lambda texts=None: False,
+            find_boxes=lambda texts, match=None: [],
+            _login_combo=lambda: None,
+            in_team_and_world=lambda: False,
+            wait_until=always_patching_wait,
+            sleep=lambda s: None,
+            log_info=Mock(),
+            set_flow_detail=Mock(),
+            tr=lambda text: text,
+            logged_in=False,
+            _update_restart_pending=False,
+            _login_restart_detected=False,
+        )
+        with self.assertRaises(WaitFailedException):
+            CustomFlowTask._wait_for_login_or_main(overflow_task, time_out=180, max_progress_extensions=1)
+        self.assertEqual(overflow_calls, [180, 180])
+
+    def test_custom_flow_wait_resets_progress_extensions_across_restart_for_shaders(self):
+        from src.task.CustomFlowTask import CustomFlowTask
+
+        ocr_frames = iter([
+            [SimpleNamespace(name='补丁合成进度69%')],
+            [],  # update restart popup confirmed
+            [SimpleNamespace(name='正在编译着色器 4%')],
+            [],
+        ])
+        restarts = iter([False, True, False, False])
+        world = iter([False, False, True])
+        calls = []
+
+        def fake_wait_until(fn, time_out=0, settle_time=0, raise_if_not_found=False):
+            calls.append(time_out)
+            return bool(fn())
+
+        task = SimpleNamespace(
+            ocr=lambda: next(ocr_frames),
+            check_update_restart_during_login=lambda texts=None: next(restarts),
+            find_boxes=lambda texts, match=None: [],
+            _login_combo=lambda: None,
+            in_team_and_world=lambda: next(world),
+            wait_until=fake_wait_until,
+            sleep=lambda s: None,
+            log_info=Mock(),
+            set_flow_detail=Mock(),
+            tr=lambda text: text,
+            logged_in=False,
+            _update_restart_pending=False,
+            _login_restart_detected=False,
+        )
+        # max_progress_extensions=1 verifies that after the restart the shader phase gets a fresh quota.
+        CustomFlowTask._wait_for_login_or_main(task, time_out=180, max_update_restarts=2, max_progress_extensions=1)
+        self.assertEqual(calls, [180, 180, 180, 180])
+        self.assertTrue(task.logged_in)
+
+    def test_recover_login_after_update_extends_timeout_for_shader_compilation(self):
+        from src.task.BaseWWTask import BaseWWTask
+
+        task = BaseWWTask.__new__(BaseWWTask)
+        ocr_frames = iter([
+            [SimpleNamespace(name='正在编译着色器 4%')],
+            [SimpleNamespace(name='点击连接')],
+        ])
+        task.ocr = lambda: next(ocr_frames)
+        task.check_update_restart_during_login = lambda texts=None: False
+        task.handle_server_disconnect_popup = lambda texts=None, raise_reselect=False: False
+        task.in_team_and_world = lambda: False
+        task._login_combo = lambda: None
+        task.find_boxes = lambda texts, match=None: [
+            b for b in (texts or []) if getattr(b, 'name', '') == '点击连接'
+        ]
+        task.sleep_unattended = Mock()
+        task.sleep = Mock()
+        task.log_info = Mock()
+        task.tr = lambda text: text
+
+        # Simulate: t=0 start (deadline=10), t=1 first OCR sees shaders, t=11 hits deadline and extends to 21,
+        # t=12 second OCR sees login screen -> returns False (ready for login).
+        clock = iter([0, 1, 11, 21, 12])
+        with patch('src.task.BaseWWTask.og', SimpleNamespace(my_app=SimpleNamespace(logged_in=False))), \
+                patch('src.task.BaseWWTask.time.monotonic', side_effect=lambda: next(clock)):
+            result = task.recover_login_after_update(account_key='acct', time_out=10, max_progress_extensions=1)
+        self.assertFalse(result)
+
 
 if __name__ == '__main__':
     unittest.main()

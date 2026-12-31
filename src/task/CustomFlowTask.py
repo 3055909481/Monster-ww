@@ -21,8 +21,8 @@ from Mon.task.exceptions import WaitFailedException
 
 from src.task.BaseCombatTask import BaseCombatTask
 from src.task.BaseWWTask import (
-    LOGIN_TEXTS, LOGIN_UPDATE_RESTART_RETRIES, AccountBannedException, LoginRestartedException,
-    delegate_sleep_check,
+    LAUNCH_LOADING_PROGRESS_RE, LOGIN_TEXTS, LOGIN_UPDATE_RESTART_RETRIES,
+    AccountBannedException, LoginRestartedException, delegate_sleep_check,
 )
 from src.task.DomainTask import DomainNotFoundException
 from src.task.MouseResetTask import MouseResetTask
@@ -840,19 +840,24 @@ class CustomFlowTask(WWOneTimeTask, BaseCombatTask):
         self.set_flow_detail('等待进入登录界面或大世界...')
         self._wait_for_login_or_main()
 
-    def _wait_for_login_or_main(self, time_out=180, max_update_restarts=2):
+    def _wait_for_login_or_main(self, time_out=180, max_update_restarts=2, max_progress_extensions=10):
         """After a client launch, wait until a login screen or game world appears.
 
         When a hot update restarts the client mid-wait, grant a fresh ``time_out``
         window (up to ``max_update_restarts`` times) so the newly restarted game
-        is not prematurely timed out by the pre-restart deadline.
+        is not prematurely timed out by the pre-restart deadline. Similarly, when
+        the client is still patching/downloading/verifying/compiling shaders,
+        extend the wait window up to ``max_progress_extensions`` times.
         """
         restarts_used = 0
+        progress_extensions = 0
         while True:
             restart_triggered = False
+            saw_loading_progress = False
+            last_progress_text = ''
 
             def ready():
-                nonlocal restart_triggered
+                nonlocal restart_triggered, saw_loading_progress, last_progress_text
                 texts = self.ocr()
                 # A hot update may pop "更新完成，游戏即将重启" during launch. Handle
                 # it (confirm + wait/re-launch), then restart the login timeout window.
@@ -871,11 +876,18 @@ class CustomFlowTask(WWOneTimeTask, BaseCombatTask):
                     self.logged_in = True
                     self._update_restart_pending = False
                     return True
+                for box in (texts or ()):
+                    name = str(getattr(box, 'name', '') or '').strip()
+                    if name and LAUNCH_LOADING_PROGRESS_RE.search(name):
+                        saw_loading_progress = True
+                        last_progress_text = name
+                        break
                 return False
 
             matched = self.wait_until(ready, time_out=time_out, settle_time=2, raise_if_not_found=False)
             if restart_triggered:
                 restarts_used += 1
+                progress_extensions = 0
                 self._login_restart_detected = False
                 self.log_info(
                     self.tr('Game restarted for update; resetting login wait timeout ({used}/{max_restarts})').format(
@@ -885,12 +897,27 @@ class CustomFlowTask(WWOneTimeTask, BaseCombatTask):
                 continue
             if not matched and getattr(self, '_login_restart_detected', False) and restarts_used < max_update_restarts:
                 restarts_used += 1
+                progress_extensions = 0
                 self._login_restart_detected = False
                 self.log_info(
                     self.tr('Game window changed during launch; resetting login wait timeout ({used}/{max_restarts})').format(
                         used=restarts_used, max_restarts=max_update_restarts,
                     )
                 )
+                continue
+            if not matched and saw_loading_progress and progress_extensions < max_progress_extensions:
+                progress_extensions += 1
+                self.log_info(
+                    self.tr(
+                        'Game update/patching still in progress ({sample}); extending login wait timeout ({used}/{max_ext})'
+                    ).format(
+                        sample=last_progress_text or 'updating',
+                        used=progress_extensions,
+                        max_ext=max_progress_extensions,
+                    )
+                )
+                if hasattr(self, 'set_flow_detail'):
+                    self.set_flow_detail(f'检测到客户端更新/补丁合成中（{last_progress_text}），继续等待...')
                 continue
             if not matched:
                 raise WaitFailedException(self.tr('Timed out waiting for the client login screen or game world.'))
