@@ -1,12 +1,12 @@
 {
   "schema": 1,
-  "generated_at": "2026-12-31T13:02:04+00:00",
-  "run_id": "52967378106",
-  "commit": "198dc5c6ac2da2bc08df9cd5e8ee01b3a7a17b45",
-  "build_tag": "v1.1.169",
-  "app_slug": "willow-kestrel",
-  "app_title": "Willow-Kestrel",
-  "log_basename": "Willow-Kestrel-runtime",
-  "notifier_app_user_model_id": "Willow-Kestrel.Shell",
-  "mutex_marker_prefix": "willow-kestrel-script-"
+  "generated_at": "2026-12-31T14:47:28+00:00",
+  "run_id": "52982445062",
+  "commit": "78152f8958ab0403e028b9efadf023dafcea5afe",
+  "build_tag": "v1.1.170",
+  "app_slug": "fjord-juniper",
+  "app_title": "Fjord-Juniper",
+  "log_basename": "Fjord-Juniper-runtime",
+  "notifier_app_user_model_id": "Fjord-Juniper.Shell",
+  "mutex_marker_prefix": "fjord-juniper-script-"
 }

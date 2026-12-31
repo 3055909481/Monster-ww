@@ -87,7 +87,7 @@ class Mornye(BaseChar):
                 self.sleep(0.3)
 
     def on_combat_end(self, chars):
-        self.switch_other_char()
+        self.switch_other_char(allow_auto_combat=True)
 
     def combo_limit(self):
         return self.time_elapsed_accounting_for_freeze(self.last_heavy) < 23

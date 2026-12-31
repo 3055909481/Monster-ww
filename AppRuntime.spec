@@ -79,7 +79,8 @@ hiddenimports += ['adb_probe']
 # pywin32 的 PyTime.__str__ 在运行时动态 import win32timezone（纯 Python 模块，
 # PyInstaller 静态分析看不到）。漏收会让计划任务 COM 解析整体失败：界面显示
 # 「未知」、下次运行为空、任务删不掉。显式收集，并在 TestSourceWhitelist 守卫。
-hiddenimports += ['win32timezone']
+hiddenimports += ['win32timezone', 'csv', 'html']
+hiddenimports += collect_submodules('websockets')
 binaries = collect_dynamic_libs('openvino')
 # config.py still imports pyappify for the version string, so keep it bundled.
 hiddenimports += ['pyappify']
