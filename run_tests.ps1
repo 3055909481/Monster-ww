@@ -24,14 +24,14 @@ Get-ChildItem -Path ".\tests\*.py" | ForEach-Object {
     -RedirectStandardOutput $log -RedirectStandardError "$log.err"
   $exited = $proc.WaitForExit($PerTestTimeoutSeconds * 1000)
   if (-not $exited) {
-    Write-Error "TIMEOUT after ${PerTestTimeoutSeconds}s in $test"
+    Write-Host "::error::TIMEOUT after ${PerTestTimeoutSeconds}s in $test"
     try { Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue } catch {}
     $failed += $test
   } else {
     Get-Content -LiteralPath $log -ErrorAction SilentlyContinue | ForEach-Object { Write-Host $_ }
     Get-Content -LiteralPath "$log.err" -ErrorAction SilentlyContinue | ForEach-Object { Write-Host $_ }
     if ($proc.ExitCode -ne 0) {
-      Write-Error "FAILED (exit $($proc.ExitCode)) in $test"
+      Write-Host "::error::FAILED (exit $($proc.ExitCode)) in $test"
       $failed += $test
     }
   }
