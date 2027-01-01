@@ -1,12 +1,12 @@
 {
   "schema": 1,
-  "generated_at": "2026-12-31T17:24:09+00:00",
-  "run_id": "53004784846",
-  "commit": "7fd2c063c8ccf76129668e4883af1b20e2763751",
-  "build_tag": "v1.1.172",
-  "app_slug": "nimbus-delta",
-  "app_title": "Nimbus-Delta",
-  "log_basename": "Nimbus-Delta-runtime",
-  "notifier_app_user_model_id": "Nimbus-Delta.Shell",
-  "mutex_marker_prefix": "nimbus-delta-script-"
+  "generated_at": "2027-01-01T03:51:48+00:00",
+  "run_id": "53082802665",
+  "commit": "4fa7e15d3b08ca59ffd3709dc3bc32b40cf8fecd",
+  "build_tag": "v1.1.173",
+  "app_slug": "opal-yarrow",
+  "app_title": "Opal-Yarrow",
+  "log_basename": "Opal-Yarrow-runtime",
+  "notifier_app_user_model_id": "Opal-Yarrow.Shell",
+  "mutex_marker_prefix": "opal-yarrow-script-"
 }

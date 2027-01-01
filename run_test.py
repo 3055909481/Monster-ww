@@ -13,14 +13,14 @@ def translate_for_test(task, message):
 
 
 def _patch_mon_test_compat():
-    """Compatibility shim for Mon-script's TaskTestCase.
+    """Compatibility shim for the framework's TaskTestCase.
 
-    Mon-script's Mon.test.TaskTestCase uses a module-global `ok` in four
+    The framework's Mon.test.TaskTestCase uses a module-global `ok` in four
     places (setUpClass / set_image / set_images) but never imports it -- the
     real object lives in Mon.test.ok and is created by init_ok(). It also does
     `from Mon.test import Mon`, which Mon.test does not export. Both are
     upstream packaging bugs. Provide a lazy proxy that forwards attribute
-    access to Mon.test.ok, so the tests work on this Mon-script build without
+    access to Mon.test.ok, so the tests work on this framework build without
     patching the installed package or dropping any test.
     """
     import Mon.test

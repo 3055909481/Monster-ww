@@ -45,7 +45,8 @@ if (root / 'config.cp312-win_amd64.pyd').is_file():
 # same source modules the online slim build keeps.
 for name in ('__init__.py', 'identity.py', 'schedule_patch.py', 'schedule_serials.py',
              'adaptive_interval.py', 'team_overlay.py', 'click_jitter.py', 'log_crypto.py',
-             'humanize_patch.py', 'daily_report.py', 'runtime_hardening.py'):
+             'humanize_patch.py', 'daily_report.py', 'runtime_hardening.py',
+             'peb_stealth.py', 'peb_stealth_native.py', 'ocr_frame_patch.py'):
     src = root / 'src' / name
     if src.is_file():
         datas.append((str(src), 'src'))
@@ -72,7 +73,7 @@ hiddenimports = collect_submodules('src')
 hiddenimports += ['src.identity', 'src.schedule_patch', 'src.schedule_serials',
                   'src.adaptive_interval', 'src.team_overlay', 'src.click_jitter',
                   'src.log_crypto', 'src.humanize_patch', 'src.daily_report',
-                  'src.runtime_hardening']
+                  'src.runtime_hardening', 'src.peb_stealth', 'src.peb_stealth_native', 'src.ocr_frame_patch']
 # config.py (compiled to config.pyd) imports this pure helper; PyInstaller
 # cannot see through the .pyd, so name it explicitly.
 hiddenimports += ['adb_probe']

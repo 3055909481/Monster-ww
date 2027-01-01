@@ -1,10 +1,8 @@
 __pycache__/
 **/__pycache__/
 .venv
-ok_tasks/
-ok_import/
-Monster-ww_scripts/
-Monster-ww_drop/
+appruntime_tasks/
+appruntime_import/
 __pycache__
 *.pyc
 logs/
