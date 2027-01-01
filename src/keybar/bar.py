@@ -13,8 +13,10 @@ from PySide6.QtCore import Qt, QTimer, Signal
 from PySide6.QtGui import QPainter
 from PySide6.QtWidgets import QWidget
 
-from Mon import og
+from Mon import Logger, og
 from src.gacha.gamelog import LiveLog, find_log_dir
+
+logger = Logger.get_logger(__name__)
 
 from . import PLACE, PLACES, SHOW
 from .flow import KeyFlow, flow_path, load_runs, save_runs

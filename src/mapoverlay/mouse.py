@@ -68,8 +68,10 @@ class Mouse(threading.Thread):
         after = bisect.bisect_right(self._times, when)
         if after == 0 or after == len(self._times):
             return self._sums[min(after, len(self._times) - 1)]
-        (yaw, pitch), (next_yaw, next_pitch) = self._sums[after - 1:after + 1]
-        start, end = self._times[after - 1:after + 1]
+        yaw, pitch = self._sums[after - 1]
+        next_yaw, next_pitch = self._sums[after]
+        start = self._times[after - 1]
+        end = self._times[after]
         share = (when - start) / (end - start)
         return yaw + (next_yaw - yaw) * share, pitch + (next_pitch - pitch) * share
 
