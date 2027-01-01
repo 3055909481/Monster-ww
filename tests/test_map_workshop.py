@@ -289,7 +289,7 @@ class RouteExportTest(unittest.TestCase):
         dialog = self.open()
         folder = self.folder / 'map_overlay' / 'upload'
         folder.mkdir()
-        (folder / '路线_旧的_v1.0.json').write_text('x')
+        (folder / '路线_旧的_v1.0.json').write_text('x', encoding='utf-8')
         dialog.ok_button.click()
         path, = folder.iterdir()
         self.assertEqual((path.name, self.shown), ('路线_凝夜白霜_v1.0.json', [path]))

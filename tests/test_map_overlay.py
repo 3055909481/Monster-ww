@@ -347,7 +347,7 @@ class WorldTest(TempFolder):
         # 以前存的没分地图: 底图和标记都算大世界
         (folder / 'layers.json').unlink()
         (folder / 'marks.json').write_text(json.dumps(
-            [{key: value for key, value in row.items() if key != 'map'} for row in atlas.marks]))
+            [{key: value for key, value in row.items() if key != 'map'} for row in atlas.marks]), encoding='utf-8')
         old = Atlas(folder)
         self.assertEqual({world.map for world in old.worlds} | {row['map'] for row in old.marks}, {maps.WORLD})
         self.assertEqual(len(old.marks), 2)
@@ -1244,9 +1244,10 @@ class TrailTest(TempFolder):
         self.atlas.save(self.folder)
         again = Atlas(self.folder)
         self.assertEqual((again.trails, again.trail, again.marks), (self.atlas.trails, fire, self.atlas.marks))
-        (self.folder / 'marks.json').write_text(json.dumps([row for row in self.atlas.marks if row['id'] != 5]))
+        (self.folder / 'marks.json').write_text(json.dumps([row for row in self.atlas.marks if row['id'] != 5]),
+                                                encoding='utf-8')
         self.assertEqual(Atlas(self.folder).trails[1]['stops'], [2])  # 标记没了的去掉
-        (self.folder / 'routes.json').write_text('[]')
+        (self.folder / 'routes.json').write_text('[]', encoding='utf-8')
         self.assertEqual((Atlas(self.folder).trails, Atlas(self.folder).trail), ([], ALL))
 
     def test_old_files_become_all_marks(self):
@@ -2702,7 +2703,7 @@ class MapPanelTest(unittest.TestCase):
             card.import_button.click()
             self.assertEqual((card.detail.text(), len(card.wall.cells)), ('2 个点 · 导入', 41))
             self.assertEqual((self.cell(6).isChecked(), self.cell(6, True).isChecked()), (False, True))
-            path.write_text('不是')
+            path.write_text('不是', encoding='utf-8')
             card.import_button.click()
             self.assertEqual([call.kwargs['title'] for call in toast.call_args_list], ['已导入', '没导入'])
             dialog.return_value.exec.return_value = False

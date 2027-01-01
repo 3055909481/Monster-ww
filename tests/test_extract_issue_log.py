@@ -51,7 +51,7 @@ class ExtractIssueLogTest(unittest.TestCase):
             log, screenshots = extract_issue_log.extract_archive(archive_path, output_root)
 
             self.assertEqual(output_root / "logs" / "Monster-ww-runtime.log", log)
-            self.assertEqual("diagnostic log\n", log.read_text())
+            self.assertEqual("diagnostic log\n", log.read_text(encoding='utf-8'))
             self.assertEqual(
                 {
                     output_root / "screenshots" / "task" / "first.png",
@@ -216,7 +216,7 @@ class ExtractIssueLogTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             output_root = Path(directory) / "output"
             output_root.mkdir()
-            (output_root / "stale.log").write_text("log from a previous issue")
+            (output_root / "stale.log").write_text("log from a previous issue", encoding="utf-8")
             with mock.patch.object(
                 extract_issue_log,
                 "download_archive",

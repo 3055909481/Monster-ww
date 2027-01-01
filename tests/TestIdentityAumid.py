@@ -207,9 +207,9 @@ class TestConfigMigration(unittest.TestCase):
             workdir = os.path.join(tmp, 'working')
             legacy = os.path.join(workdir, 'configs')
             os.makedirs(os.path.join(legacy, 'accounts'))
-            with open(os.path.join(legacy, 'accounts', 'main.json'), 'w') as f:
+            with open(os.path.join(legacy, 'accounts', 'main.json'), 'w', encoding='utf-8') as f:
                 f.write('{"account": "test"}')
-            with open(os.path.join(legacy, 'global.json'), 'w') as f:
+            with open(os.path.join(legacy, 'global.json'), 'w', encoding='utf-8') as f:
                 f.write('{}')
             with mock_patch.dict(os.environ, {'APPDATA': appdata}), \
                  mock_patch.object(ident.Path, 'cwd', return_value=__import__('pathlib').Path(workdir)):
@@ -224,16 +224,16 @@ class TestConfigMigration(unittest.TestCase):
             workdir = os.path.join(tmp, 'working')
             legacy = os.path.join(workdir, 'configs')
             os.makedirs(legacy)
-            with open(os.path.join(legacy, 'global.json'), 'w') as f:
+            with open(os.path.join(legacy, 'global.json'), 'w', encoding='utf-8') as f:
                 f.write('old')
             dest = os.path.join(appdata, 'AppRuntime', 'configs')
             os.makedirs(dest)
-            with open(os.path.join(dest, 'global.json'), 'w') as f:
+            with open(os.path.join(dest, 'global.json'), 'w', encoding='utf-8') as f:
                 f.write('new')
             with mock_patch.dict(os.environ, {'APPDATA': appdata}), \
                  mock_patch.object(ident.Path, 'cwd', return_value=__import__('pathlib').Path(workdir)):
                 ident._migrate_user_config_to_appdata()
-            with open(os.path.join(dest, 'global.json')) as f:
+            with open(os.path.join(dest, 'global.json'), encoding='utf-8') as f:
                 self.assertEqual(f.read(), 'new')
 
     def test_no_legacy_configs_is_noop(self):
