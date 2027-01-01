@@ -458,6 +458,7 @@ VALUE_ROLE = Qt.ItemDataRole.UserRole
 DETAIL_ROLE = Qt.ItemDataRole.UserRole + 1
 TAG_ROLE = Qt.ItemDataRole.UserRole + 2
 GROUP_ROLE = Qt.ItemDataRole.UserRole + 3
+RECOMMENDED_ROLE = Qt.ItemDataRole.UserRole + 4
 PICK_QSS = '''
 QToolButton#pickHead {{ background: transparent; border: 1px solid transparent; border-radius: 8px; padding: 1px; }}
 QToolButton#pickHead:hover {{ background: {hover}; }}
@@ -619,7 +620,6 @@ class PickDelegate(QStyledItemDelegate):
     def sizeHint(self, option, index):
         return QSize(max(option.rect.width(), 200), PICK_ROW_HEIGHT)
 
-    RECOMMENDED_ROLE = Qt.ItemDataRole.UserRole + 4
     def paint(self, painter, option, index):
         opt = QStyleOptionViewItem(option)
         self.initStyleOption(opt, index)
@@ -632,7 +632,8 @@ class PickDelegate(QStyledItemDelegate):
         style.drawControl(QStyle.ControlElement.CE_ItemViewItem, opt, painter, widget)
         rect = opt.rect.adjusted(10, 0, -10, 0)
         painter.save()
-        if index.data(self.RECOMMENDED_ROLE):
+        is_recommended = bool(index.data(RECOMMENDED_ROLE))
+        if is_recommended:
             painter.setPen(Qt.PenStyle.NoPen)
             painter.setBrush(QColor(46, 160, 67, 45) if theme.is_dark() else QColor(46, 160, 67, 36))
             painter.drawRoundedRect(opt.rect.adjusted(2, 1, -2, -1), 6, 6)
@@ -659,7 +660,10 @@ class PickDelegate(QStyledItemDelegate):
         else:
             title_rect = QRect(x, rect.top(), rect.right() - x - tag_width, rect.height())
         align = Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter
-        painter.setFont(opt.font)
+        title_font = QFont(opt.font)
+        if is_recommended:
+            title_font.setBold(True)
+        painter.setFont(title_font)
         painter.setPen(main_color)
         painter.drawText(title_rect, align, metrics.elidedText(title, Qt.TextElideMode.ElideRight, title_rect.width()))
         painter.setFont(small)
@@ -851,9 +855,7 @@ class AxisPicker(Popover):
             self.list.addItem(item)
         previous = None
         recommended = getattr(self, 'recommended_value', None)
-        ordered = [choice for choice in matched if recommended and choice.value == recommended] + \
-                  [choice for choice in matched if not (recommended and choice.value == recommended)]
-        for number, choice in enumerate(ordered[:PICK_MAX_ROWS]):
+        for number, choice in enumerate(matched[:PICK_MAX_ROWS]):
             is_rec = bool(recommended and choice.value == recommended)
             title = format_recommended_label(choice.title) if is_rec else choice.title
             item = QListWidgetItem(team_icon(choice.order, choice.rover_form, self.ratio, PICK_ROW_HEAD), title)
@@ -861,7 +863,7 @@ class AxisPicker(Popover):
             item.setData(DETAIL_ROLE, choice.detail)
             item.setData(TAG_ROLE, choice.tag)
             item.setData(GROUP_ROLE, number == 0 or choice.team != previous)
-            item.setData(PickDelegate.RECOMMENDED_ROLE, is_rec)
+            item.setData(RECOMMENDED_ROLE, is_rec)
             item.setToolTip(choice.tip)
             self.list.addItem(item)
             previous = choice.team
@@ -1027,7 +1029,7 @@ class TeamPicker(Popover):
         top.addWidget(self.delete_button)
         self.reset_button = Button('交回自动', icon='reset')
         self.reset_button.setToolTip('这格不自己挑了, 按自动排(连指定的轴一起清掉)')
-        self.reset_button.clicked.connect(lambda: self._emit(''))
+        self.reset_button.clicked.connect(lambda *_: self._emit(''))
         top.addWidget(self.reset_button)
         self.confirm_button = Button('确定', icon='check', variant='primary')
         self.confirm_button.clicked.connect(self._confirm)
@@ -1559,11 +1561,11 @@ class EndgameTab(CustomTab):
         top.addWidget(self.only_owned_check)
         all_button = Button('全都用', icon='check')
         all_button.setToolTip('列表里的角色全都用(再把不用的点掉)')
-        all_button.clicked.connect(lambda: self._set_all_owned(True))
+        all_button.clicked.connect(lambda *_: self._set_all_owned(True))
         top.addWidget(all_button)
         clear_button = Button('清空', icon='x')
         clear_button.setToolTip('全不用(漂泊者除外); 命座不清')
-        clear_button.clicked.connect(lambda: self._set_all_owned(False))
+        clear_button.clicked.connect(lambda *_: self._set_all_owned(False))
         top.addWidget(clear_button)
         self.scan_roster_button = Button('扫描游戏角色', icon='search')
         self.scan_roster_button.setToolTip('从游戏内角色列表自动扫描当前账号的角色与共鸣链')
@@ -1924,7 +1926,7 @@ class EndgameTab(CustomTab):
 
     def _add_copy_picker(self, layout, parent, tower, floor, label):
         picker = MemberPicker(label, parent)
-        picker.changed.connect(lambda: self._on_copy_team_changed(tower, floor))
+        picker.changed.connect(lambda *_: self._on_copy_team_changed(tower, floor))
         self.copy_pickers[(tower, floor)] = picker
         layout.addWidget(picker)
 
@@ -3017,7 +3019,7 @@ class EndgameTab(CustomTab):
         self.tower_only_edit = QLineEdit()
         self.tower_only_edit.setPlaceholderText('空 = 配队里的层都打; 例: 深境3, 残响4')
         self.tower_only_edit.editingFinished.connect(
-            lambda: self._set_tower_option(TowerTask.CONFIG_ONLY, self.tower_only_edit.text().strip()))
+            lambda *_: self._set_tower_option(TowerTask.CONFIG_ONLY, self.tower_only_edit.text().strip()))
         only_row.addWidget(self.tower_only_edit, 1)
         layout.addLayout(only_row)
         self.tower_status = Label('', role='caption', word_wrap=True)

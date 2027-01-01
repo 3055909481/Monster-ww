@@ -175,7 +175,7 @@ class MapOverlay(QObject):
         environment.insert('PYTHONUTF8', '1')
         process.setProcessEnvironment(environment)
         process.setWorkingDirectory(str(ROOT))
-        process.readyReadStandardOutput.connect(lambda: self._read(process))
+        process.readyReadStandardOutput.connect(lambda *_: self._read(process))
         process.finished.connect(lambda *_: self._finished(process))
         process.errorOccurred.connect(lambda error: self._finished(process)
                                       if error == QProcess.ProcessError.FailedToStart else None)

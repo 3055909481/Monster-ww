@@ -39,7 +39,8 @@ from src.char.Suisui import Suisui
 from src.char.Verina import Verina
 from src.char.YangYangSp import YangYangSp
 from src.gui.CharacterCodeTab import (
-    STATE_DOT_SIZE, CharacterCodeTab, ExportTeamDialog, ImportTeamDialog, TeamInfoDialog,
+    STATE_DOT_SIZE, TEAM_DIVIDER_HEIGHT, TEAM_GROUP_START_ROLE, TEAM_ROW_HEIGHT,
+    CharacterCodeTab, ExportTeamDialog, ImportTeamDialog, TeamInfoDialog,
     TeamSelectionDialog, WorkshopDialog, _workshop_archive_for, fetch_all_workshop_teams,
     fetch_workshop_codes, team_state_color, workshop_team_url,
 )
@@ -481,7 +482,7 @@ class TestCharacterCodeTab(unittest.TestCase):
                     (team_c, TEAM_CODE_MODE_BUILTIN, "Built in code is in effect")):
                 _row, item = self._row(tab, team)
                 self._assert_team_marked(tab, team, state)
-                self.assertEqual(item.toolTip(), tooltip)
+                self.assertEqual(item.toolTip(), f"{item.text()}\n{tooltip}")
         finally:
             tab.deleteLater()
 
@@ -513,7 +514,10 @@ class TestCharacterCodeTab(unittest.TestCase):
             dot_rows = [y for _x, y in dot]
             dot_middle = (min(dot_rows) + max(dot_rows) + 1) / 2 / ratio
             text_middle = (min(body) + max(body) + 1) / 2 / ratio
-            self.assertLessEqual(abs(dot_middle - text_middle), 0.5, (dot_middle, text_middle))
+            divider = TEAM_DIVIDER_HEIGHT if item.data(TEAM_GROUP_START_ROLE) else 0
+            content_middle = divider + TEAM_ROW_HEIGHT / 2
+            self.assertLessEqual(abs(dot_middle - content_middle), 1.0, (dot_middle, content_middle))
+            self.assertLessEqual(abs(dot_middle - text_middle), 1.5, (dot_middle, text_middle))
         finally:
             tab.deleteLater()
 

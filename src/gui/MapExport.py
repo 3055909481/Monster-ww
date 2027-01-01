@@ -71,7 +71,7 @@ class Field(QVBoxLayout):
         self.edit, self.wrong = QLineEdit(text), Label('', 'caption')
         self.edit.setMaxLength(most)
         self.edit.setAccessibleName(title)
-        self.edit.textChanged.connect(lambda: self.wrong.setText(''))
+        self.edit.textChanged.connect(lambda *_: self.wrong.setText(''))
         self.wrong.setProperty('tone', 'danger')
         head = QHBoxLayout()
         head.addWidget(Label(title, 'strong'))
@@ -102,7 +102,7 @@ class RouteExport(Dialog):
         self.save_button = self.ok_button
         if not whole:
             self.save_button = Button('导出成文件', icon='share')
-            self.save_button.clicked.connect(lambda: self._save() and self._finish(True, 'file'))
+            self.save_button.clicked.connect(lambda *_: self._save() and self._finish(True, 'file'))
             self._buttons.insertWidget(self._buttons.indexOf(self.ok_button), self.save_button)
 
         author = self._row.get('author') or self._last['author'] or load_export_drafts().get('author')

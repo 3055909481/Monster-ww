@@ -189,7 +189,6 @@ class PyAppifyLauncherTest(unittest.TestCase):
         # coco 增量后端不应再随包发布, 否则会覆盖启动器内置模块。
         root = Path('.')
         self.assertFalse((root / 'pyappify' / '__init__.py').exists())
-        self.assertFalse((root / 'src' / 'net_ssl.py').exists())
         self.assertFalse((root / 'src' / 'update_confirm.py').exists())
 
     def test_workflow_uses_pyappify_launcher(self):

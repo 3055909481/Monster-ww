@@ -21,7 +21,7 @@ dependencies = [
     "Mon-script[ocr,qt] @ https://github.com/3055909481/Mon-script/archive/refs/tags/v3.0.29-mon24.tar.gz",
     "ok-pyside-minimal==6.12.0.post2",
     "onnxocr-ppocrv6>=0.0.1",
-    "ok-opencv-minimal==5.1.0.95",
+    "opencv-python==5.0.0.93",
     "openvino==2026.3.0",
     "pyappify[standalone]>=1.0.20"
 ]

@@ -109,6 +109,7 @@ class TestFarmEchoTeleport(unittest.TestCase):
         task._in_realm = True
         task.boss_list = ['Other', 'Fenrico']
         task.in_combat = Mock(return_value=False)
+        task.in_world = Mock(return_value=False)
         task.find_f_with_text = Mock(return_value=False)
         task.teleport_to_nearest_boss = Mock()
         task.wait_until = Mock()
@@ -123,6 +124,7 @@ class TestFarmEchoTeleport(unittest.TestCase):
         task._in_realm = False
         task.boss_list = ['Other', 'Fenrico']
         task.in_combat = Mock(return_value=False)
+        task.in_world = Mock(return_value=False)
         task.find_f_with_text = Mock(return_value=False)
         task.teleport_to_nearest_boss = Mock()
         task.run_until = Mock()
