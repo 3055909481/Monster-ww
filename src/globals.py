@@ -13,6 +13,8 @@ class Globals:
         self._yolo_lock = threading.Lock()
         self.mini_map_arrow = None
         self.logged_in = False
+        self.key_bar = None
+        self.map_overlay = None
         # DeviceManager shares this browser config and reads it when creating capture.
         if og.config.get('browser'):
             from src.cloud_compat import apply_browser_settings
@@ -24,13 +26,9 @@ class Globals:
                 monitor_cloud_cursor(exit_event)
 
     def on_show_main_window(self, window):
-        """Strip upstream project cards from the About page.
-
-        The framework adds project/link cards pointing at the upstream build.
-        They are irrelevant to this portable build and expose its identity, so
-        remove the whole section defensively — a framework layout change must
-        never prevent the main window from showing.
-        """
+        """Strip upstream project cards from the About page and initialize opt-in overlays."""
+        self.create_key_bar()
+        self.create_map_overlay()
         try:
             from Mon.ui.qt.about.AboutTab import ProjectCard
 
@@ -44,6 +42,32 @@ class Globals:
                     section.deleteLater()
         except Exception as e:
             logger.warning(f'could not strip upstream about cards: {e}')
+
+    def create_key_bar(self):
+        if self.key_bar is not None:
+            return
+        try:
+            from PySide6.QtWidgets import QApplication
+            from src.keybar.bar import KeyBar
+            self.key_bar = KeyBar(og.executor.global_config.get_config('Basic Options'))
+            app = QApplication.instance()
+            if app is not None:
+                app.aboutToQuit.connect(self.key_bar.dispose)
+        except Exception as e:
+            logger.error('悬浮按键框初始化失败', e)
+
+    def create_map_overlay(self):
+        if self.map_overlay is not None:
+            return
+        try:
+            from PySide6.QtWidgets import QApplication
+            from src.mapoverlay.host import MapOverlay
+            self.map_overlay = MapOverlay()
+            app = QApplication.instance()
+            if app is not None:
+                app.aboutToQuit.connect(self.map_overlay.dispose)
+        except Exception as e:
+            logger.error('悬浮大地图初始化失败', e)
 
     @property
     def yolo_model(self):

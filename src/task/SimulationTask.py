@@ -17,12 +17,13 @@ class SimulationTask(DomainTask):
         self.group_icon = task_icon('category-daily')
         self.description = 'Farms the selected Simulation Challenge. Must be able to teleport (F2).'
         self.support_schedule_task = True
+        from src.task.routine import RoutineCatalog as catalog
+        default_region = catalog.simulation_regions()[0]
         self.default_config = {
-            'Region Selection': '瑾珑·梦州',
+            'Region Selection': default_region,
             'Material Selection': 'Shell Credit',
             AUTO_LATEST_DOMAIN_KEY: False,
         }
-        from src.task.routine import RoutineCatalog as catalog
         material_option_list = catalog.simulation_options()
         region_option_list = [catalog.AUTO_LATEST_OPTION, *catalog.simulation_regions()]
         self.config_type['Material Selection'] = {
@@ -52,12 +53,11 @@ class SimulationTask(DomainTask):
             must_use = 0
         if config is None:
             config = self.config
-        selection = config.get('Material Selection', 'Shell Credit')
-        region = config.get('Region Selection', '瑾珑·梦州')
-
         from src.task.routine import RoutineCatalog as catalog
 
         regions = catalog.simulation_regions()
+        selection = config.get('Material Selection', 'Shell Credit')
+        region = config.get('Region Selection') or regions[0]
         auto_latest = catalog.is_auto_latest(region) or self._is_auto_latest_enabled(
             config, extra_keys=('Auto Select Latest Simulation',))
 
@@ -85,8 +85,10 @@ class SimulationTask(DomainTask):
 
         self.farm_domain_with_recovery_loop(must_use, teleport_once, max_runs=max_runs)
 
-    def teleport_into_domain(self, selection, region='瑾珑·梦州'):
+    def teleport_into_domain(self, selection, region=None):
         from src.task.routine import RoutineCatalog as catalog
+
+        region = region or catalog.simulation_regions()[0]
 
         serial = catalog.simulation_serial(region, selection)
         child_offset = catalog.MATERIAL_SERIAL.get(selection, 3) - 1

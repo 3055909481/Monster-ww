@@ -458,9 +458,9 @@ def _patch_log_page():
         return
     original_t = page._t
 
-    def __init__(self, log_file=None, parent=None, _original=original_init):
+    def __init__(self, log_file=None, parent=None, *args, _original=original_init, **kwargs):
         default = Path.cwd() / "logs" / f"{LOG_BASENAME}.log"
-        _original(self, log_file or default, parent)
+        _original(self, log_file or default, parent, *args, **kwargs)
 
     def _t(text, _original=original_t):
         # Translate with the original key first, then scrub the result.

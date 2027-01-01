@@ -169,7 +169,7 @@ DAMAGE_UP_RE = re.compile(rf'({_ELEMENTS})伤害(?:加成)?(?:最终)?(?:提升|
 ELEMENT_WORD_RE = re.compile(_ELEMENTS)
 # 说明里提到这些字就算偏向这个体系(体系名和自动矩阵一样, 见 matrix_model)
 EFFECT_SYSTEMS = (
-    ('异常效应', ('异常', '霜渐', '风蚀', '光噪', '虚湮', '焚灼', '电磁')),
+    ('异常效应', ('异常', '霜渐', '风蚀', '光噪', '虚湮', '聚爆', '电磁')),
     ('谐度破坏', ('谐度', '偏移', '震谐')),
     ('同奏', ('同奏',)),
     ('声骸技能', ('声骸',)),
@@ -352,7 +352,10 @@ def save_effects(effects, refresh=None, path=None, now=None):
                   for slot, effect in effects.items()},
         'expires': (now + refresh).isoformat(timespec='minutes') if refresh is not None else None,
     }
-    path = Path(path or EFFECT_FILE)
+    if path is None:
+        from src.endgame.paths import cache_dir
+        path = cache_dir() / 'tower_floors.json'
+    path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     temp = path.with_name(path.name + '.tmp')
     temp.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding='utf-8')
@@ -361,8 +364,11 @@ def save_effects(effects, refresh=None, path=None, now=None):
 
 def load_effects(path=None, now=None):
     """{effect_slot: FloorEffect}: 读过、还没到周期重置的; 不然 {}。12-17 以前存的没读怪, 当没读过。"""
+    if path is None:
+        from src.endgame.paths import cache_dir
+        path = cache_dir() / 'tower_floors.json'
     try:
-        raw = json.loads(Path(path or EFFECT_FILE).read_text(encoding='utf-8'))
+        raw = json.loads(Path(path).read_text(encoding='utf-8'))
     except FileNotFoundError:
         return {}
     except (OSError, ValueError) as e:

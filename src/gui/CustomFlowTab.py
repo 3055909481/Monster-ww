@@ -21,8 +21,9 @@ from src.gui.task_control import stop_task
 from src.task.CustomFlowTask import CustomFlowTask
 from src.task.routine.FlowSteps import (
     DEFAULT_FLOW_NAME, ENTRIES_BY_ID, FLOW_BACKUP_CRYSTAL_KEY,
-    FLOW_EXIT_AFTER_KEY, FLOW_SELECTOR, FLOW_WAIT_STAMINA_KEY, FlowStepStore,
-    STAMINA_POLICY_FOLLOW, describe_params,
+    FLOW_BACKUP_CRYSTAL_MAX_KEY, FLOW_EXIT_AFTER_KEY, FLOW_SELECTOR,
+    FLOW_STAMINA_GAP_KEY, FLOW_WAIT_STAMINA_KEY, FlowStepStore,
+    STAMINA_POLICY_FOLLOW, STAMINA_POLICY_ON, describe_params,
 )
 
 
@@ -213,10 +214,18 @@ class CustomFlowTab(CustomTab):
             fallback_exit_after=bool(self.task.config.get(FLOW_EXIT_AFTER_KEY, False)),
         )
         summary_parts = [f'{len(items)} 个步骤', f'启用 {enabled_count}']
-        if flow_cfg.get(FLOW_WAIT_STAMINA_KEY, STAMINA_POLICY_FOLLOW) != STAMINA_POLICY_FOLLOW:
-            summary_parts.append(f'等待体力 {flow_cfg[FLOW_WAIT_STAMINA_KEY]}')
-        if flow_cfg.get(FLOW_BACKUP_CRYSTAL_KEY, STAMINA_POLICY_FOLLOW) != STAMINA_POLICY_FOLLOW:
-            summary_parts.append(f'备用结晶 {flow_cfg[FLOW_BACKUP_CRYSTAL_KEY]}')
+        wait_policy = flow_cfg.get(FLOW_WAIT_STAMINA_KEY, STAMINA_POLICY_FOLLOW)
+        if wait_policy != STAMINA_POLICY_FOLLOW:
+            if wait_policy == STAMINA_POLICY_ON:
+                summary_parts.append(f'等待体力 开启(≤{int(flow_cfg.get(FLOW_STAMINA_GAP_KEY, 10) or 0)})')
+            else:
+                summary_parts.append(f'等待体力 {wait_policy}')
+        backup_policy = flow_cfg.get(FLOW_BACKUP_CRYSTAL_KEY, STAMINA_POLICY_FOLLOW)
+        if backup_policy != STAMINA_POLICY_FOLLOW:
+            if backup_policy == STAMINA_POLICY_ON:
+                summary_parts.append(f'备用结晶 开启(≤{int(flow_cfg.get(FLOW_BACKUP_CRYSTAL_MAX_KEY, 5) or 0)})')
+            else:
+                summary_parts.append(f'备用结晶 {backup_policy}')
         if flow_cfg.get(FLOW_EXIT_AFTER_KEY):
             summary_parts.append('完成后退出')
         summary = Label(' · '.join(summary_parts), 'caption', card)

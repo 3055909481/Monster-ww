@@ -14,6 +14,8 @@ DOMAIN_ICONS_DIR = Path(__file__).resolve().parents[3] / 'assets' / 'domain_icon
 CHAR_HEADS_DIR = Path(__file__).resolve().parents[3] / 'assets' / 'char_heads'
 AUTO_LATEST_OPTION = '自动'
 BY_SERIAL_OPTION = '按编号'
+BOSS_LEVEL_FOLLOW_OPTION = '跟随任务'
+BOSS_LEVEL_OPTIONS = (BOSS_LEVEL_FOLLOW_OPTION, '50', '60', '70', '80', '90')
 
 
 def _resolve_icon_paths(rel_icons):
@@ -297,16 +299,20 @@ def echo_4c_target(boss_selection):
             boss_challenge_serial(fallback), boss_challenge_profile(fallback))
 
 
-def echo_4c_runtime_config(boss_selection, repeat_count=1):
+def echo_4c_runtime_config(boss_selection, repeat_count=1, boss_level=None):
     """Build FarmEchoTask config dict for free 4C echo farming (no claim)."""
     mode, serial_key, serial, profile = echo_4c_target(boss_selection)
     count = int(repeat_count or 0)
-    return {
+    cfg = {
         'Teleport to Boss': mode,
         serial_key: serial,
         'Boss': profile,
         'Repeat Farm Count': 10000 if count <= 0 else count,
     }
+    level = str(boss_level or '').strip()
+    if level and level != BOSS_LEVEL_FOLLOW_OPTION:
+        cfg['Boss Level'] = level
+    return cfg
 
 
 def simulation_runtime_config(region=None, material='Shell Credit', auto_latest=False):
@@ -346,12 +352,12 @@ def tacet_runtime_config(zone=None, auto_latest=False):
     }
 
 
-def weekly_runtime_config(boss=None, auto_latest=False):
+def weekly_runtime_config(boss=None, auto_latest=False, boss_level=None):
     """Build FarmEchoTask weekly challenge config dict for routine plans and custom flows."""
     selected_boss = boss or weekly_display_names()[0]
     auto = is_auto_latest(selected_boss) or bool(auto_latest)
     serial = 1 if is_auto_latest(selected_boss) else weekly_serial(selected_boss)
-    return {
+    cfg = {
         'Teleport to Boss': 'Weekly Challenge',
         'Weekly Boss Selection': selected_boss,
         'Auto Select Latest Weekly Boss': bool(auto_latest),
@@ -359,3 +365,7 @@ def weekly_runtime_config(boss=None, auto_latest=False):
         'Which Weekly Boss to Teleport': serial,
         'Boss': 'Other' if auto else weekly_profile(selected_boss),
     }
+    level = str(boss_level or '').strip()
+    if level and level != BOSS_LEVEL_FOLLOW_OPTION:
+        cfg['Boss Level'] = level
+    return cfg

@@ -4,7 +4,9 @@
 (页面每改一处马上存盘)。这里只读不写: 任务那边不能把用户的选项文件写坏。
 深塔、矩阵、海墟的选项各存各的(mode_options); 12-09 以前三个玩法共用的那两项留在顶层, 哪个玩法还没单独改过就照它。
 """
+import copy
 import json
+from dataclasses import replace
 from pathlib import Path
 
 from Mon import Logger
@@ -14,7 +16,8 @@ from src.endgame.planner import (
     COPY_NONE, COPY_TO_2, COPY_TO_3, COPY_TOWERS, WASTES_ALL_LEVELS, WASTES_DEFAULT_LEVELS, PlanOptions,
     matrix_team_counts, parse_team_value,
 )
-from src.endgame.wastes_run import load_resist
+from src.endgame.tower_run import load_effects
+from src.endgame.wastes_run import load_features, load_monsters, load_resist
 from src.endgame.wastes_tokens import load_gold
 
 logger = Logger.get_logger(__name__)
@@ -48,6 +51,7 @@ OPTIONS_DEFAULT = {
     'matrix_teams': {},  # 矩阵加过、删过队的子模式排几队 {子模式: 队数}; 没有 = 稳态 3 队、奇点能凑几队凑几队
     'matrix_stable': False,  # 打不打稳态协议: 稳态是低难度的、会复写, 默认不打(不排稳态的队, 自动矩阵只打奇点)
     'matrix_buffs': {},  # 矩阵每队选哪张增幅回路 {matrix_buffs.team_key: 卡名或位置}
+    'matrix_aids': {},  # 奇点扩张哪几队用算力支援、献祭谁 {位置 slot_id: [类名 ×3]}(按配队表打才看)
     'wastes_levels': list(WASTES_DEFAULT_LEVELS),  # 海墟排哪几层 [1~11, 'endless']
     'wastes_tokens': {},  # 海墟每格带哪个信物 {位置 slot_id: 信物全名}; 没有 = 自动挑
 }
@@ -56,7 +60,7 @@ OPTIONS_DEFAULT = {
 def load_settings(path=None, account=None):
     """读页面存的选项(缺的项用默认值); 文件没有或坏了就全用默认值。不写文件。"""
     path = default_settings_path(account) if path is None else Path(path)
-    options = dict(OPTIONS_DEFAULT)
+    options = copy.deepcopy(OPTIONS_DEFAULT)
     try:
         with open(path, encoding='utf-8') as file:
             stored = json.load(file)
@@ -190,6 +194,16 @@ def manual_teams(options):
             if isinstance(slot, str) and parse_team_value(team) is not None}
 
 
+def matrix_aids(options):
+    """配队表上用算力支援的队 {位置: 献祭的三个人}(不像样的不要); 返回新的字典, 改完整个赋回选项才会存盘。"""
+    raw = options.get('matrix_aids')
+    if not isinstance(raw, dict):
+        return {}
+    return {slot: tuple(names) for slot, names in raw.items()
+            if isinstance(slot, str) and isinstance(names, (list, tuple)) and len(names) == 3
+            and all(isinstance(name, str) and name for name in names) and len(set(names)) == 3}
+
+
 def matrix_stable(options):
     """打不打稳态协议(没存过、存坏了的照默认: 不打)。"""
     value = options.get('matrix_stable')
@@ -214,6 +228,48 @@ def with_mode_option(options, mode, key, value):
     return result
 
 
+def mode_style(options, mode):
+    """这个本的打法(STYLES 里的, 存在 mode_options[玩法]['style']); 没存过 = 按配队表。"""
+    stored = options.get('mode_options')
+    values = stored.get(mode) if isinstance(stored, dict) else None
+    value = values.get('style') if isinstance(values, dict) else None
+    return value if value in STYLES else STYLE_PLAN
+
+
+def style_label(style):
+    """打法 -> 界面上显示的名字(全自动分析带「测试」)。"""
+    return STYLE_LABELS.get(style, style)
+
+
+def style_from_label(label):
+    """界面上显示的名字 -> 打法; 认不出 None。"""
+    return next((style for style, shown in STYLE_LABELS.items() if shown == label), None)
+
+
+def is_auto(options, mode):
+    return mode_style(options, mode) == STYLE_AUTO
+
+
+def with_mode_style(options, mode, style):
+    """改完这个本打法的 mode_options(新的字典, 整个赋回选项才会存盘)。"""
+    stored = options.get('mode_options')
+    result = {name: dict(values) for name, values in stored.items() if isinstance(values, dict)} \
+        if isinstance(stored, dict) else {}
+    result.setdefault(mode, {})['style'] = style if style in STYLES else STYLE_PLAN
+    return result
+
+
+def for_style(plan_options, auto):
+    """按打法改排配队的选项(PlanOptions): 全自动分析不看配队表上手改的(挑的人、指定的轴、矩阵加删的队、
+    算力支援、海墟挑的信物), 也不看「允许进阶/椰果轴」「按定位凑」两个开关, 都交给程序挑,
+    深塔按怪的抗性、主C命座、疲劳排, 海墟照同样的规矩挑(tower_auto), 矩阵先保住现成的队(keep_ready);
+    按配队表不看深塔的怪和干扰(原来的排法, 悬停照样能看)。"""
+    if auto:
+        return replace(plan_options, manual={}, teams={}, matrix_teams={}, matrix_aids={}, wastes_tokens={},
+                       allow_advanced=True, allow_generic=True, tower_auto=True, keep_ready=True)
+    return replace(plan_options, tower_auto=False, keep_ready=False, tower_effects={})
+
+
 def wastes_token_picks(options):
     """海墟每格自己挑的信物 {位置: 全名}; 返回新的字典, 改完整个赋回选项才会存盘。"""
     raw = options.get('wastes_tokens')
@@ -231,13 +287,18 @@ def wastes_level_picks(options):
     return tuple(level for level in WASTES_ALL_LEVELS if level in chosen)
 
 
-def plan_options(options, mode, wastes_gold=None, wastes_resist=None):
-    """存的选项 -> 这个玩法的 PlanOptions(和页面上排配队用的一样)。
-    wastes_gold / wastes_resist: 打本时读到的本期金色信物、每格的怪物抗性(没给就读缓存)。"""
+def plan_options(options, mode, wastes_gold=None, wastes_resist=None, tower_effects=None, wastes_features=None,
+                 wastes_monsters=None):
+    """存的选项 -> 这个玩法的 PlanOptions(和页面上排配队用的一样, 按这个本的打法改过, 见 for_style)。"""
     if mode == MODE_WASTES:
         wastes_gold = load_gold() if wastes_gold is None else wastes_gold
         wastes_resist = load_resist() if wastes_resist is None else wastes_resist
-    return PlanOptions(allow_advanced=mode_option(options, mode, 'allow_advanced'),
+        wastes_features = load_features() if wastes_features is None else wastes_features
+        wastes_monsters = load_monsters() if wastes_monsters is None else wastes_monsters
+    auto = is_auto(options, mode)
+    if mode == MODE_TOWER and auto:
+        tower_effects = load_effects() if tower_effects is None else tower_effects
+    plan = PlanOptions(allow_advanced=mode_option(options, mode, 'allow_advanced'),
                        allow_generic=mode_option(options, mode, 'allow_generic'),
                        tower_copy=tower_copy(options),
                        copy_teams=copy_teams_for_plan(options),
@@ -245,7 +306,12 @@ def plan_options(options, mode, wastes_gold=None, wastes_resist=None):
                        teams=manual_teams(options),
                        matrix_teams=matrix_team_counts(options.get('matrix_teams')),
                        matrix_stable=matrix_stable(options),
+                       matrix_aids=matrix_aids(options),
                        wastes_levels=wastes_level_picks(options),
                        wastes_tokens=wastes_token_picks(options),
                        wastes_gold=tuple(wastes_gold or ()),
-                       wastes_resist=wastes_resist or {})
+                       wastes_resist=wastes_resist or {},
+                       wastes_features=wastes_features or {},
+                       wastes_monsters=wastes_monsters or {},
+                       tower_effects=tower_effects or {})
+    return for_style(plan, auto)

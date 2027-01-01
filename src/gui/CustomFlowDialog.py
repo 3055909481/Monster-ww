@@ -28,8 +28,10 @@ from Mon.ui.qt.tasks.config_form import ConfigForm
 
 from src.task.routine.FlowSteps import (
     DEFAULT_FLOW_NAME, ENTRIES, ENTRIES_BY_ID, FLOW_BACKUP_CRYSTAL_KEY,
-    FLOW_EXIT_AFTER_KEY, FLOW_SELECTOR, FLOW_STAMINA_POLICY_OPTIONS,
-    FLOW_WAIT_STAMINA_KEY, FlowItemConfig, FlowStepStore, STAMINA_POLICY_FOLLOW,
+    FLOW_BACKUP_CRYSTAL_MAX_KEY, FLOW_EXIT_AFTER_KEY, FLOW_SELECTOR,
+    FLOW_STAMINA_GAP_KEY, FLOW_STAMINA_POLICY_OPTIONS,
+    FLOW_WAIT_STAMINA_KEY, FlowItemConfig, FlowStepStore,
+    STAMINA_POLICY_FOLLOW, STAMINA_POLICY_OFF, STAMINA_POLICY_ON,
     default_flow_settings, default_items, describe_params, new_item,
     normalize_items, visible_param_keys,
 )
@@ -359,15 +361,37 @@ class CustomFlowDialog(Dialog):
     def _global_spec(self):
         defaults = {
             FLOW_WAIT_STAMINA_KEY: STAMINA_POLICY_FOLLOW,
+            FLOW_STAMINA_GAP_KEY: 10,
             FLOW_BACKUP_CRYSTAL_KEY: STAMINA_POLICY_FOLLOW,
+            FLOW_BACKUP_CRYSTAL_MAX_KEY: 5,
         }
         descs = {
             FLOW_WAIT_STAMINA_KEY: self.task.tr('当前任务流内任务的等待体力策略（优先级：计划任务 > 自定义任务流 > 日常一条龙 > 具体任务）；选「跟随全局」则沿用下级设置。'),
+            FLOW_STAMINA_GAP_KEY: self.task.tr('仅当体力差额不超过此值时才等待恢复。'),
             FLOW_BACKUP_CRYSTAL_KEY: self.task.tr('当前任务流内任务的备用结晶策略（需同时开启等待体力；优先级：计划任务 > 自定义任务流 > 日常一条龙 > 具体任务）。'),
+            FLOW_BACKUP_CRYSTAL_MAX_KEY: self.task.tr('单次最多消耗的备用结晶点数；超过此点数先等待自然体力恢复。'),
         }
         types = {
-            FLOW_WAIT_STAMINA_KEY: {'type': 'drop_down', 'options': list(FLOW_STAMINA_POLICY_OPTIONS)},
-            FLOW_BACKUP_CRYSTAL_KEY: {'type': 'drop_down', 'options': list(FLOW_STAMINA_POLICY_OPTIONS)},
+            FLOW_WAIT_STAMINA_KEY: {
+                'type': 'drop_down',
+                'options': list(FLOW_STAMINA_POLICY_OPTIONS),
+                'sub_configs': {
+                    STAMINA_POLICY_FOLLOW: [],
+                    STAMINA_POLICY_OFF: [],
+                    STAMINA_POLICY_ON: [FLOW_STAMINA_GAP_KEY],
+                },
+            },
+            FLOW_STAMINA_GAP_KEY: {'min': 0, 'max': 240},
+            FLOW_BACKUP_CRYSTAL_KEY: {
+                'type': 'drop_down',
+                'options': list(FLOW_STAMINA_POLICY_OPTIONS),
+                'sub_configs': {
+                    STAMINA_POLICY_FOLLOW: [],
+                    STAMINA_POLICY_OFF: [],
+                    STAMINA_POLICY_ON: [FLOW_BACKUP_CRYSTAL_MAX_KEY],
+                },
+            },
+            FLOW_BACKUP_CRYSTAL_MAX_KEY: {'min': 0, 'max': 480},
         }
         if self._has_exit_after:
             task_descs = getattr(self.task, 'config_description', {}) or {}
@@ -404,7 +428,9 @@ class CustomFlowDialog(Dialog):
         cfg = self.flow_settings.get(self.active_name, default_flow_settings())
         values = {
             FLOW_WAIT_STAMINA_KEY: cfg.get(FLOW_WAIT_STAMINA_KEY, STAMINA_POLICY_FOLLOW),
+            FLOW_STAMINA_GAP_KEY: int(cfg.get(FLOW_STAMINA_GAP_KEY, 10) or 0),
             FLOW_BACKUP_CRYSTAL_KEY: cfg.get(FLOW_BACKUP_CRYSTAL_KEY, STAMINA_POLICY_FOLLOW),
+            FLOW_BACKUP_CRYSTAL_MAX_KEY: int(cfg.get(FLOW_BACKUP_CRYSTAL_MAX_KEY, 5) or 0),
         }
         if self._has_exit_after:
             values[FLOW_EXIT_AFTER_KEY] = bool(cfg.get(FLOW_EXIT_AFTER_KEY, False))
@@ -418,7 +444,9 @@ class CustomFlowDialog(Dialog):
         def on_change(new_values):
             current = self.flow_settings.setdefault(self.active_name, default_flow_settings())
             current[FLOW_WAIT_STAMINA_KEY] = new_values.get(FLOW_WAIT_STAMINA_KEY, STAMINA_POLICY_FOLLOW)
+            current[FLOW_STAMINA_GAP_KEY] = max(0, int(new_values.get(FLOW_STAMINA_GAP_KEY, 10) or 0))
             current[FLOW_BACKUP_CRYSTAL_KEY] = new_values.get(FLOW_BACKUP_CRYSTAL_KEY, STAMINA_POLICY_FOLLOW)
+            current[FLOW_BACKUP_CRYSTAL_MAX_KEY] = max(0, int(new_values.get(FLOW_BACKUP_CRYSTAL_MAX_KEY, 5) or 0))
             if self._has_exit_after and FLOW_EXIT_AFTER_KEY in new_values:
                 current[FLOW_EXIT_AFTER_KEY] = bool(new_values[FLOW_EXIT_AFTER_KEY])
 
@@ -574,12 +602,15 @@ class CustomFlowDialog(Dialog):
     def _show_tab(self, key):
         info = key == 'info'
         if info:
-            current = self.step_list.currentItem()
-            if current is not None:
-                entry = ENTRIES_BY_ID.get(current.data(ID_ROLE))
-                if entry is not None:
-                    self._clear_layout(self.info_layout)
-                    self._fill_info(entry, current.data(PARAMS_ROLE) or entry.default_config)
+            if getattr(self, '_showing_global', False):
+                self._show_global_settings()
+            else:
+                current = self.step_list.currentItem()
+                if current is not None:
+                    entry = ENTRIES_BY_ID.get(current.data(ID_ROLE))
+                    if entry is not None:
+                        self._clear_layout(self.info_layout)
+                        self._fill_info(entry, current.data(PARAMS_ROLE) or entry.default_config)
         self.info_scroll.setVisible(info)
         self.form_scroll.setVisible(not info)
 

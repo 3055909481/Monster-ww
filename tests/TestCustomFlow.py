@@ -122,12 +122,12 @@ class TestAccountAndTaskResolution(unittest.TestCase):
 
     def test_run_task_supports_4c_echo_sub_configs_and_summary(self):
         from src.task.routine.FlowSteps import (
-            ECHO_4C_BOSS_KEY, ECHO_4C_COUNT_KEY, ECHO_4C_TASK_NAME,
+            BOSS_LEVEL_OVERRIDE_KEY, ECHO_4C_BOSS_KEY, ECHO_4C_COUNT_KEY, ECHO_4C_TASK_NAME,
         )
         entry = ENTRIES_BY_ID['run_task']
         sub = entry.config_type['任务']['sub_configs']
         self.assertEqual(sub[ROUTINE_TASK_NAME], [ROUTINE_PLAN_KEY, FLOW_WAIT_STAMINA_KEY, FLOW_BACKUP_CRYSTAL_KEY])
-        self.assertEqual(sub[ECHO_4C_TASK_NAME], [ECHO_4C_BOSS_KEY, ECHO_4C_COUNT_KEY])
+        self.assertEqual(sub[ECHO_4C_TASK_NAME], [ECHO_4C_BOSS_KEY, BOSS_LEVEL_OVERRIDE_KEY, ECHO_4C_COUNT_KEY])
         boss_options = entry.config_type[ECHO_4C_BOSS_KEY]['options']
         self.assertTrue(any(opt.startswith('讨伐强敌 · ') for opt in boss_options))
         self.assertTrue(any(opt.startswith('战歌重奏 · ') for opt in boss_options))
@@ -137,9 +137,17 @@ class TestAccountAndTaskResolution(unittest.TestCase):
         echo_pairs = describe_params(entry, {
             '任务': ECHO_4C_TASK_NAME,
             ECHO_4C_BOSS_KEY: '战歌重奏 · 赫卡忒',
+            BOSS_LEVEL_OVERRIDE_KEY: '跟随任务',
             ECHO_4C_COUNT_KEY: 4,
         })
         self.assertEqual(echo_pairs, ['任务 刷4C声骸', 'BOSS 战歌重奏 · 赫卡忒', '次数 4'])
+        echo_lvl_pairs = describe_params(entry, {
+            '任务': ECHO_4C_TASK_NAME,
+            ECHO_4C_BOSS_KEY: '战歌重奏 · 赫卡忒',
+            BOSS_LEVEL_OVERRIDE_KEY: '50',
+            ECHO_4C_COUNT_KEY: 4,
+        })
+        self.assertEqual(echo_lvl_pairs, ['任务 刷4C声骸', 'BOSS 战歌重奏 · 赫卡忒', '副本等级 50', '次数 4'])
 
     def test_redeem_code_step_and_run_task_sub_configs(self):
         from src.task.routine.RedeemCodes import (
@@ -568,6 +576,118 @@ class TestRunTaskPerTaskConfig(unittest.TestCase):
         })
         self.assertIn('声骸拾取方式 转圈奔跑', echo_pickup_pairs)
 
+    def test_flow_steps_role_dropdown_icons_and_labels(self):
+        from src.task.routine.FlowSteps import (
+            BOSS_CHALLENGE_NAME_KEY, ECHO_4C_BOSS_KEY, FARM_ECHO_PICKUP_KEY,
+            FORGERY_WEAPON_KEY, GUIDE_ROLE_PARAM, SIMULATION_MATERIAL_KEY,
+            TACET_ZONE_KEY, WEEKLY_BOSS_NAME_KEY,
+        )
+        ctype = ENTRIES_BY_ID['run_task'].config_type
+        self.assertEqual(ctype[GUIDE_ROLE_PARAM]['type'], 'drop_down')
+        self.assertIn('option_labels', ctype[GUIDE_ROLE_PARAM])
+        self.assertIn('option_icons', ctype[GUIDE_ROLE_PARAM])
+        for key in (
+            SIMULATION_MATERIAL_KEY, ECHO_4C_BOSS_KEY,
+            BOSS_CHALLENGE_NAME_KEY, WEEKLY_BOSS_NAME_KEY,
+        ):
+            self.assertIn('option_labels', ctype[key], key)
+            self.assertIn('option_icons', ctype[key], key)
+        for key in (TACET_ZONE_KEY, FORGERY_WEAPON_KEY):
+            self.assertIn('option_icons', ctype[key], key)
+        self.assertIn('option_labels', ctype[FARM_ECHO_PICKUP_KEY])
+
+    def test_resolve_overrides_propagates_numeric_thresholds_only_when_enabled(self):
+        from src.task.routine.FlowSteps import FLOW_BACKUP_CRYSTAL_MAX_KEY, FLOW_STAMINA_GAP_KEY
+        # Enabled at flow level -> numeric values propagated
+        self.assertEqual(
+            resolve_routine_stamina_overrides(
+                {FLOW_WAIT_STAMINA_KEY: STAMINA_POLICY_ON, FLOW_STAMINA_GAP_KEY: 99},
+                {
+                    FLOW_WAIT_STAMINA_KEY: STAMINA_POLICY_ON,
+                    FLOW_STAMINA_GAP_KEY: 15,
+                    FLOW_BACKUP_CRYSTAL_KEY: STAMINA_POLICY_OFF,
+                    FLOW_BACKUP_CRYSTAL_MAX_KEY: 20,
+                },
+            ),
+            {
+                FLOW_WAIT_STAMINA_KEY: True,
+                FLOW_STAMINA_GAP_KEY: 15,
+                FLOW_BACKUP_CRYSTAL_KEY: False,
+            },
+        )
+        # Step level enabled with thresholds
+        self.assertEqual(
+            resolve_routine_stamina_overrides(
+                {
+                    FLOW_WAIT_STAMINA_KEY: STAMINA_POLICY_ON,
+                    FLOW_STAMINA_GAP_KEY: 8,
+                    FLOW_BACKUP_CRYSTAL_KEY: STAMINA_POLICY_ON,
+                    FLOW_BACKUP_CRYSTAL_MAX_KEY: 12,
+                },
+                default_flow_settings(),
+            ),
+            {
+                FLOW_WAIT_STAMINA_KEY: True,
+                FLOW_STAMINA_GAP_KEY: 8,
+                FLOW_BACKUP_CRYSTAL_KEY: True,
+                FLOW_BACKUP_CRYSTAL_MAX_KEY: 12,
+            },
+        )
+
+    def test_custom_flow_forwards_farm_echo_extra_options_and_conditional_boss_level(self):
+        from types import SimpleNamespace
+        from unittest.mock import Mock
+        from src.task.CustomFlowTask import CustomFlowTask
+        from src.task.FarmEchoTask import FarmEchoTask
+        from src.task.routine.FlowSteps import (
+            FARM_ECHO_BOSS_PROFILE_KEY, FARM_ECHO_COMBAT_WAIT_KEY,
+            FARM_ECHO_LEVEL_KEY, FARM_ECHO_SKIP_ABSORB_KEY,
+            FARM_ECHO_TASK_NAME, FARM_ECHO_TELEPORT_KEY, FARM_ECHO_TELEPORT_NONE,
+        )
+        observed = []
+        echo_stub = SimpleNamespace(
+            default_config={},
+            config={'Boss Level': '80'},
+        )
+        runner = CustomFlowTask.__new__(CustomFlowTask)
+        runner._executor = SimpleNamespace(
+            config_folder='configs',
+            get_task_by_class=lambda cls: echo_stub if cls is FarmEchoTask else None,
+            get_all_tasks=lambda: [echo_stub],
+        )
+        runner._flow_account_key = None
+        runner.set_flow_detail = Mock()
+        runner.ensure_main = Mock()
+        runner.tr = lambda msg, **kw: msg
+        runner.run_task_by_class = Mock(side_effect=lambda _cls: observed.append(dict(echo_stub.config)))
+
+        # Non-teleport mode omits Boss Level override
+        runner._run_task_step({
+            '任务': FARM_ECHO_TASK_NAME,
+            FARM_ECHO_TELEPORT_KEY: FARM_ECHO_TELEPORT_NONE,
+            FARM_ECHO_LEVEL_KEY: '50',
+            FARM_ECHO_BOSS_PROFILE_KEY: 'Lorelei',
+            FARM_ECHO_COMBAT_WAIT_KEY: 6,
+            FARM_ECHO_SKIP_ABSORB_KEY: True,
+        })
+        self.assertEqual(observed[-1]['Boss'], 'Lorelei')
+        self.assertEqual(observed[-1]['Combat Wait Time'], 6)
+        self.assertTrue(observed[-1]['Skip Echo Absorb'])
+        self.assertEqual(observed[-1]['Boss Level'], '80')
+
+        # Teleport mode forwards Boss Level override and restores afterwards
+        runner._run_task_step({
+            '任务': FARM_ECHO_TASK_NAME,
+            FARM_ECHO_TELEPORT_KEY: '讨伐强敌',
+            FARM_ECHO_LEVEL_KEY: '50',
+            FARM_ECHO_BOSS_PROFILE_KEY: 'Fenrico',
+            FARM_ECHO_COMBAT_WAIT_KEY: 3,
+            FARM_ECHO_SKIP_ABSORB_KEY: False,
+        })
+        self.assertEqual(observed[-1]['Boss Level'], '50')
+        self.assertEqual(observed[-1]['Boss'], 'Fenrico')
+        self.assertEqual(echo_stub.config['Boss Level'], '80')
+
     def test_nested_sub_configs_for_farm_echo_visibility(self):
         from src.task.routine.FlowSteps import (
             FARM_ECHO_LEVEL_KEY, FARM_ECHO_PICKUP_KEY, FARM_ECHO_REPEAT_KEY,
@@ -757,12 +877,15 @@ class TestFlowAndStepStaminaPolicy(unittest.TestCase):
                 },
                 flow_names=['流程A', '流程B'],
             )
+            from src.task.routine.FlowSteps import FLOW_BACKUP_CRYSTAL_MAX_KEY, FLOW_STAMINA_GAP_KEY
             self.assertEqual(
                 saved,
                 {
                     '流程A': {
                         FLOW_WAIT_STAMINA_KEY: STAMINA_POLICY_OFF,
+                        FLOW_STAMINA_GAP_KEY: 10,
                         FLOW_BACKUP_CRYSTAL_KEY: STAMINA_POLICY_FOLLOW,
+                        FLOW_BACKUP_CRYSTAL_MAX_KEY: 5,
                         FLOW_EXIT_AFTER_KEY: False,
                     },
                     '流程B': default_flow_settings(),

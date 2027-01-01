@@ -25,6 +25,7 @@ from src.task.DomainTask import DomainNotFoundException
 from src.task.FarmEchoTask import FarmEchoTask
 from src.task.ForgeryTask import ForgeryTask
 from src.task.MatrixTask import MatrixTask
+from src.task.ScanRosterTask import ScanRosterTask
 from src.task.SimulationTask import SimulationTask
 from src.task.TacetTask import TacetTask
 from src.task.TowerTask import TowerTask
@@ -48,7 +49,7 @@ from src.task.account.RuntimeTaskConfig import account_task_config
 from src.task.routine import RoutineCatalog as catalog
 from src.task.routine.AKStep import AK_START, AK_STOP, resolve_server, run_ak_step
 from src.task.routine.RoutinePlans import (
-    AUTO_LATEST_STEP_KEY, DEFAULT_PLAN_NAME, EDIT_PLANS, ENTRIES_BY_ID,
+    AUTO_LATEST_STEP_KEY, BOSS_LEVEL_KEY, DEFAULT_PLAN_NAME, EDIT_PLANS, ENTRIES_BY_ID,
     NIGHTMARE_MODE_ALL, PLAN_EXIT_AFTER_KEY, PLAN_SELECTOR,
     USE_ECHO_BOX_KEY, RoutinePlanAccountStore, RoutinePlanStore, describe_params,
     is_scheduled_today, nightmare_nest_runtime_config, normalize_items,
@@ -111,7 +112,8 @@ class RoutineTask(WWOneTimeTask, BaseCombatTask):
         # 体力不足时可等待自然恢复，尽量耗尽当天体力；次数为 0 的副本等待后补刷一轮即结束。
         self.default_config[WAIT_STAMINA_KEY] = False
         self.config_description[WAIT_STAMINA_KEY] = (
-            '体力只差一点就等自然恢复，尽量耗尽当天体力；次数为 0 的副本等恢复后补刷一轮即结束。')
+            '体力只差一点就等自然恢复，尽量耗尽当天体力；次数为 0 的副本等恢复后补刷一轮即结束。'
+            '若已在「配置流水线 → 整体设置」中保存过计划级设置，则优先以计划级设置为准。')
         self.default_config[STAMINA_GAP_KEY] = 10
         self.config_description[STAMINA_GAP_KEY] = (
             '仅当体力差额不超过此值时才等待；差得太多则跳过，避免长时间挂机。')
@@ -943,18 +945,23 @@ class RoutineTask(WWOneTimeTask, BaseCombatTask):
         elif entry_id == 'farm_4c_echo':
             selection = params.get('BOSS', catalog.echo_4c_bosses()[0])
             repeat = int(params.get('次数', 1) or 0)
-            self._farm_echo(catalog.echo_4c_runtime_config(selection, repeat))
+            self._farm_echo(catalog.echo_4c_runtime_config(
+                selection, repeat, boss_level=params.get(BOSS_LEVEL_KEY)))
         elif entry_id == 'boss_challenge':
             boss = params.get('BOSS', catalog.boss_challenges()[0])
             max_runs = int(params.get('次数', 1) or 0)
             task = self.get_task_by_class(FarmEchoTask)
             prev_wait = self._configure_stamina_wait(task, max_runs)
             try:
-                with account_task_config(task, {
+                cfg = {
                     'Teleport to Boss': 'Boss Challenge',
                     'Which Boss Challenge to Teleport': catalog.boss_challenge_serial(boss),
                     'Boss': catalog.boss_challenge_profile(boss),
-                }):
+                }
+                level = str(params.get(BOSS_LEVEL_KEY) or '').strip()
+                if level and level != catalog.BOSS_LEVEL_FOLLOW_OPTION:
+                    cfg['Boss Level'] = level
+                with account_task_config(task, cfg):
                     task.farm_and_claim(max_runs=max_runs, weekly=False)
             finally:
                 self._restore_stamina_wait(task, prev_wait)
@@ -967,6 +974,7 @@ class RoutineTask(WWOneTimeTask, BaseCombatTask):
                 cfg = catalog.weekly_runtime_config(
                     params.get('周本'),
                     auto_latest=bool(params.get(AUTO_LATEST_STEP_KEY, False)),
+                    boss_level=params.get(BOSS_LEVEL_KEY),
                 )
                 with account_task_config(task, cfg):
                     task.farm_and_claim(max_runs=max_runs, weekly=True)
@@ -1005,7 +1013,13 @@ class RoutineTask(WWOneTimeTask, BaseCombatTask):
             cfg = {
                 MatrixTask.CONFIG_SUB: str(params.get(MatrixTask.CONFIG_SUB, '奇点扩张') or '奇点扩张'),
                 MatrixTask.CONFIG_BUFF: max(1, min(4, int(params.get(MatrixTask.CONFIG_BUFF, 1) or 1))),
+                MatrixTask.CONFIG_MAX: max(0, int(params.get(MatrixTask.CONFIG_MAX, 0) or 0)),
+                MatrixTask.CONFIG_TARGET: max(0, int(params.get(MatrixTask.CONFIG_TARGET, 0) or 0)),
+                MatrixTask.CONFIG_RESIST: bool(params.get(MatrixTask.CONFIG_RESIST, True)),
                 MatrixTask.CONFIG_REHEARSAL: bool(params.get(MatrixTask.CONFIG_REHEARSAL, False)),
+                MatrixTask.CONFIG_LEVEL: max(1, min(120, int(params.get(MatrixTask.CONFIG_LEVEL, 90) or 90))),
+                MatrixTask.CONFIG_LOW: str(params.get(MatrixTask.CONFIG_LOW, '用模板角色') or '用模板角色'),
+                MatrixTask.CONFIG_TEMPLATES: str(params.get(MatrixTask.CONFIG_TEMPLATES, '') or ''),
             }
             account = getattr(self, '_active_account_key', None) or resolve_task_account(self)
             with use_endgame_account(task, account), account_task_config(task, cfg):
@@ -1017,6 +1031,16 @@ class RoutineTask(WWOneTimeTask, BaseCombatTask):
                 WastesTask.CONFIG_REHEARSAL: bool(params.get(WastesTask.CONFIG_REHEARSAL, False)),
                 WastesTask.CONFIG_SKIP_MAXED: bool(params.get(WastesTask.CONFIG_SKIP_MAXED, True)),
                 WastesTask.CONFIG_TOKENS: bool(params.get(WastesTask.CONFIG_TOKENS, True)),
+            }
+            account = getattr(self, '_active_account_key', None) or resolve_task_account(self)
+            with use_endgame_account(task, account), account_task_config(task, cfg):
+                task.run()
+        elif entry_id == 'scan_roster':
+            from src.endgame.accounts import resolve_task_account, use_endgame_account
+            task = self.get_task_by_class(ScanRosterTask)
+            cfg = {
+                ScanRosterTask.CONFIG_READ_CHAINS: bool(params.get(ScanRosterTask.CONFIG_READ_CHAINS, True)),
+                ScanRosterTask.CONFIG_REPLACE_OWNED: bool(params.get(ScanRosterTask.CONFIG_REPLACE_OWNED, True)),
             }
             account = getattr(self, '_active_account_key', None) or resolve_task_account(self)
             with use_endgame_account(task, account), account_task_config(task, cfg):

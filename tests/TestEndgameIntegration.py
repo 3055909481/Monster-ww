@@ -10,6 +10,7 @@ from src.task.BaseWWTask import BaseWWTask, TEAM_HUD_GAP
 from src.task.CustomFlowTask import CustomFlowTask
 from src.task.MatrixTask import MatrixTask
 from src.task.RoutineTask import RoutineTask
+from src.task.ScanRosterTask import ScanRosterTask
 from src.task.TowerTask import TowerTask
 from src.task.WastesTask import WastesTask
 from src.task.routine.FlowSteps import TASK_REFERENCES, task_reference
@@ -74,6 +75,7 @@ class RoutineEndgameDispatchTest(unittest.TestCase):
             ('endgame_tower', '自动深塔'),
             ('endgame_matrix', '自动矩阵'),
             ('endgame_wastes', '自动海墟'),
+            ('scan_roster', '扫描角色库'),
         ):
             entry = ENTRIES_BY_ID[entry_id]
             self.assertEqual(entry.name, name)
@@ -101,10 +103,18 @@ class RoutineEndgameDispatchTest(unittest.TestCase):
                 run=mock.Mock(),
             ),
             MatrixTask: types.SimpleNamespace(
-                default_config={MatrixTask.CONFIG_SUB: '奇点扩张', MatrixTask.CONFIG_BUFF: 1,
-                                MatrixTask.CONFIG_REHEARSAL: False},
-                config={MatrixTask.CONFIG_SUB: '奇点扩张', MatrixTask.CONFIG_BUFF: 1,
-                        MatrixTask.CONFIG_REHEARSAL: False},
+                default_config={
+                    MatrixTask.CONFIG_SUB: '奇点扩张', MatrixTask.CONFIG_BUFF: 1,
+                    MatrixTask.CONFIG_MAX: 0, MatrixTask.CONFIG_RESIST: True,
+                    MatrixTask.CONFIG_REHEARSAL: False, MatrixTask.CONFIG_LEVEL: 90,
+                    MatrixTask.CONFIG_LOW: '用模板角色', MatrixTask.CONFIG_TEMPLATES: '',
+                },
+                config={
+                    MatrixTask.CONFIG_SUB: '奇点扩张', MatrixTask.CONFIG_BUFF: 1,
+                    MatrixTask.CONFIG_MAX: 0, MatrixTask.CONFIG_RESIST: True,
+                    MatrixTask.CONFIG_REHEARSAL: False, MatrixTask.CONFIG_LEVEL: 90,
+                    MatrixTask.CONFIG_LOW: '用模板角色', MatrixTask.CONFIG_TEMPLATES: '',
+                },
                 run=mock.Mock(),
             ),
             WastesTask: types.SimpleNamespace(
@@ -112,6 +122,13 @@ class RoutineEndgameDispatchTest(unittest.TestCase):
                                 WastesTask.CONFIG_TOKENS: True},
                 config={WastesTask.CONFIG_REHEARSAL: False, WastesTask.CONFIG_SKIP_MAXED: True,
                         WastesTask.CONFIG_TOKENS: True},
+                run=mock.Mock(),
+            ),
+            ScanRosterTask: types.SimpleNamespace(
+                default_config={ScanRosterTask.CONFIG_READ_CHAINS: True,
+                                ScanRosterTask.CONFIG_REPLACE_OWNED: True},
+                config={ScanRosterTask.CONFIG_READ_CHAINS: True,
+                        ScanRosterTask.CONFIG_REPLACE_OWNED: True},
                 run=mock.Mock(),
             ),
         }
@@ -122,8 +139,13 @@ class RoutineEndgameDispatchTest(unittest.TestCase):
 
         rt._run_entry_impl('endgame_tower', {'失败重试次数': 3, '只编队不开打': True,
                                              '满印记的层也打': True, '只打这些层': '深境3'})
-        rt._run_entry_impl('endgame_matrix', {'打哪个': '稳态协议', '增幅回路选第几个': 2, '只编队不开打': True})
+        rt._run_entry_impl('endgame_matrix', {
+            '打哪个': '稳态协议', '增幅回路选第几个': 2, '最多打几队': 6,
+            '避开怪抗的属性': False, '只编队不开打': True,
+            '低于几级算没练': 80, '没练的角色': '不上场', '这些角色也用模板': '秧秧',
+        })
         rt._run_entry_impl('endgame_wastes', {'只编队不开打': True, '满分的层跳过': False, '自动换信物': False})
+        rt._run_entry_impl('scan_roster', {'同时识别共鸣链': False, '覆盖未拥有状态': False})
 
         self.assertEqual(seen_configs[TowerTask][TowerTask.CONFIG_RETRY], 3)
         self.assertTrue(seen_configs[TowerTask][TowerTask.CONFIG_REHEARSAL])
@@ -133,11 +155,22 @@ class RoutineEndgameDispatchTest(unittest.TestCase):
 
         self.assertEqual(seen_configs[MatrixTask][MatrixTask.CONFIG_SUB], '稳态协议')
         self.assertEqual(seen_configs[MatrixTask][MatrixTask.CONFIG_BUFF], 2)
+        self.assertEqual(seen_configs[MatrixTask][MatrixTask.CONFIG_MAX], 6)
+        self.assertFalse(seen_configs[MatrixTask][MatrixTask.CONFIG_RESIST])
+        self.assertTrue(seen_configs[MatrixTask][MatrixTask.CONFIG_REHEARSAL])
+        self.assertEqual(seen_configs[MatrixTask][MatrixTask.CONFIG_LEVEL], 80)
+        self.assertEqual(seen_configs[MatrixTask][MatrixTask.CONFIG_LOW], '不上场')
+        self.assertEqual(seen_configs[MatrixTask][MatrixTask.CONFIG_TEMPLATES], '秧秧')
         self.assertEqual(targets[MatrixTask].config[MatrixTask.CONFIG_SUB], '奇点扩张')
+        self.assertEqual(targets[MatrixTask].config[MatrixTask.CONFIG_MAX], 0)
 
         self.assertTrue(seen_configs[WastesTask][WastesTask.CONFIG_REHEARSAL])
         self.assertFalse(seen_configs[WastesTask][WastesTask.CONFIG_SKIP_MAXED])
         self.assertTrue(targets[WastesTask].config[WastesTask.CONFIG_SKIP_MAXED])
+
+        self.assertFalse(seen_configs[ScanRosterTask][ScanRosterTask.CONFIG_READ_CHAINS])
+        self.assertFalse(seen_configs[ScanRosterTask][ScanRosterTask.CONFIG_REPLACE_OWNED])
+        self.assertTrue(targets[ScanRosterTask].config[ScanRosterTask.CONFIG_READ_CHAINS])
 
 
 class CustomFlowEndgameDispatchTest(unittest.TestCase):
@@ -162,9 +195,80 @@ class CustomFlowEndgameDispatchTest(unittest.TestCase):
             get_task_by_class=lambda cls: tower_stub,
             get_all_tasks=lambda: [tower_stub],
         )
-        flow._run_task_step({'任务': '自动深塔'})
+        flow._run_task_step({'任务': '自动深塔', '失败重试次数': 4, '只编队不开打': True,
+                             '满印记的层也打': True, '只打这些层': '残响4'})
         flow.run_task_by_class.assert_called_once_with(TowerTask)
         flow.ensure_main.assert_called_once_with(time_out=180)
+
+    def test_custom_flow_forwards_and_restores_all_endgame_task_params(self):
+        flow = CustomFlowTask.__new__(CustomFlowTask)
+        flow._flow_account_key = None
+        flow.set_flow_detail = mock.Mock()
+        flow.ensure_main = mock.Mock()
+        flow.tr = lambda s: s
+
+        stubs = {
+            TowerTask: types.SimpleNamespace(
+                default_config={TowerTask.CONFIG_RETRY: 1, TowerTask.CONFIG_REHEARSAL: False,
+                                TowerTask.CONFIG_FULL: False, TowerTask.CONFIG_ONLY: ''},
+                config={TowerTask.CONFIG_RETRY: 1, TowerTask.CONFIG_REHEARSAL: False,
+                        TowerTask.CONFIG_FULL: False, TowerTask.CONFIG_ONLY: ''},
+            ),
+            MatrixTask: types.SimpleNamespace(
+                default_config={
+                    MatrixTask.CONFIG_SUB: '奇点扩张', MatrixTask.CONFIG_BUFF: 1,
+                    MatrixTask.CONFIG_MAX: 0, MatrixTask.CONFIG_RESIST: True,
+                    MatrixTask.CONFIG_REHEARSAL: False, MatrixTask.CONFIG_LEVEL: 90,
+                    MatrixTask.CONFIG_LOW: '用模板角色', MatrixTask.CONFIG_TEMPLATES: '',
+                },
+                config={
+                    MatrixTask.CONFIG_SUB: '奇点扩张', MatrixTask.CONFIG_BUFF: 1,
+                    MatrixTask.CONFIG_MAX: 0, MatrixTask.CONFIG_RESIST: True,
+                    MatrixTask.CONFIG_REHEARSAL: False, MatrixTask.CONFIG_LEVEL: 90,
+                    MatrixTask.CONFIG_LOW: '用模板角色', MatrixTask.CONFIG_TEMPLATES: '',
+                },
+            ),
+            WastesTask: types.SimpleNamespace(
+                default_config={WastesTask.CONFIG_REHEARSAL: False, WastesTask.CONFIG_SKIP_MAXED: True,
+                                WastesTask.CONFIG_TOKENS: True},
+                config={WastesTask.CONFIG_REHEARSAL: False, WastesTask.CONFIG_SKIP_MAXED: True,
+                        WastesTask.CONFIG_TOKENS: True},
+            ),
+            ScanRosterTask: types.SimpleNamespace(
+                default_config={ScanRosterTask.CONFIG_READ_CHAINS: True,
+                                ScanRosterTask.CONFIG_REPLACE_OWNED: True},
+                config={ScanRosterTask.CONFIG_READ_CHAINS: True,
+                        ScanRosterTask.CONFIG_REPLACE_OWNED: True},
+            ),
+        }
+        seen = {}
+        flow.run_task_by_class = mock.Mock(side_effect=lambda cls: seen.setdefault(cls, dict(stubs[cls].config)))
+        flow._executor = types.SimpleNamespace(
+            config_folder='configs',
+            get_task_by_class=lambda cls: stubs[cls],
+            get_all_tasks=lambda: list(stubs.values()),
+        )
+
+        flow._run_task_step({'任务': '自动深塔', '失败重试次数': 2, '只编队不开打': True,
+                             '满印记的层也打': True, '只打这些层': '深境2'})
+        flow._run_task_step({
+            '任务': '自动矩阵', '打哪个': '稳态协议', '增幅回路选第几个': 3,
+            '最多打几队': 5, '避开怪抗的属性': False, '只编队不开打': True,
+            '低于几级算没练': 70, '没练的角色': '不上场', '这些角色也用模板': '桃祈',
+        })
+        flow._run_task_step({'任务': '自动海墟', '只编队不开打': True, '满分的层跳过': False, '自动换信物': False})
+        flow._run_task_step({'任务': '扫描角色库', '同时识别共鸣链': False, '覆盖未拥有状态': False})
+
+        self.assertEqual(seen[TowerTask][TowerTask.CONFIG_RETRY], 2)
+        self.assertEqual(stubs[TowerTask].config[TowerTask.CONFIG_RETRY], 1)
+        self.assertEqual(seen[MatrixTask][MatrixTask.CONFIG_MAX], 5)
+        self.assertEqual(seen[MatrixTask][MatrixTask.CONFIG_LEVEL], 70)
+        self.assertEqual(seen[MatrixTask][MatrixTask.CONFIG_LOW], '不上场')
+        self.assertEqual(stubs[MatrixTask].config[MatrixTask.CONFIG_MAX], 0)
+        self.assertFalse(seen[WastesTask][WastesTask.CONFIG_TOKENS])
+        self.assertTrue(stubs[WastesTask].config[WastesTask.CONFIG_TOKENS])
+        self.assertFalse(seen[ScanRosterTask][ScanRosterTask.CONFIG_READ_CHAINS])
+        self.assertTrue(stubs[ScanRosterTask].config[ScanRosterTask.CONFIG_READ_CHAINS])
 
 
 if __name__ == '__main__':

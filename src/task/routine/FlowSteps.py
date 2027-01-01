@@ -28,9 +28,13 @@ from src.task.routine.RedeemCodes import (
     parse_redeem_codes,
 )
 from src.task.routine.RoutineCatalog import (
-    AUTO_LATEST_OPTION, boss_challenges, echo_4c_bosses, forgery_region_names,
-    forgery_weapon_types, simulation_options, simulation_regions, tacet_zones,
-    weekly_display_names,
+    AUTO_LATEST_OPTION, BOSS_LEVEL_FOLLOW_OPTION, BOSS_LEVEL_OPTIONS,
+    boss_challenge_icons, boss_challenge_labels, boss_challenges,
+    echo_4c_boss_icons, echo_4c_boss_labels, echo_4c_bosses,
+    forgery_region_names, forgery_weapon_icons, forgery_weapon_types,
+    simulation_material_icons, simulation_options, simulation_regions,
+    tacet_zone_icons, tacet_zones, training_role_options_and_icons,
+    weekly_boss_icons, weekly_boss_labels, weekly_display_names,
 )
 from src.task.routine.RoutinePlans import (
     AUTO_LATEST_STEP_KEY, NIGHTMARE_MODE_ALL, NIGHTMARE_MODES,
@@ -42,7 +46,9 @@ FLOW_SELECTOR = 'Custom Flow'
 EDIT_FLOWS = 'Configure Custom Flows'
 
 FLOW_WAIT_STAMINA_KEY = '等待体力恢复'
+FLOW_STAMINA_GAP_KEY = '体力等待缺口上限'
 FLOW_BACKUP_CRYSTAL_KEY = '自动使用备用结晶'
+FLOW_BACKUP_CRYSTAL_MAX_KEY = '备用结晶最大使用点数'
 FLOW_EXIT_AFTER_KEY = 'Exit After Task'
 STAMINA_POLICY_FOLLOW = '跟随全局'
 STAMINA_STEP_POLICY_FOLLOW = '跟随工作流'
@@ -119,6 +125,7 @@ GUIDE_WEEKLY_PARAM = '补战歌重奏'
 ECHO_4C_TASK_NAME = '刷4C声骸'
 ECHO_4C_BOSS_KEY = 'BOSS'
 ECHO_4C_COUNT_KEY = '次数'
+BOSS_LEVEL_OVERRIDE_KEY = '副本等级'
 BOSS_CHALLENGE_TASK_NAME = '讨伐强敌'
 BOSS_CHALLENGE_NAME_KEY = '讨伐BOSS'
 BOSS_CHALLENGE_COUNT_KEY = '讨伐次数'
@@ -131,10 +138,43 @@ FARM_ECHO_TELEPORT_NONE = '不传送（当前位置）'
 FARM_ECHO_TELEPORT_OPTIONS = (FARM_ECHO_TELEPORT_NONE, '讨伐强敌', '战歌重奏', '特殊梦魇')
 FARM_ECHO_SERIAL_KEY = 'Boss序号'
 FARM_ECHO_LEVEL_KEY = 'Boss等级'
+FARM_ECHO_BOSS_PROFILE_KEY = 'Boss模板'
+FARM_ECHO_BOSS_PROFILE_OPTIONS = (
+    'Other', 'Hyvatia', 'Fallacy of No Return', 'Sentry Construct',
+    'Lorelei', 'Lioness of Glory', 'Nightmare: Hecate', 'Fenrico', 'Nameless Explorer',
+)
+FARM_ECHO_COMBAT_WAIT_KEY = '战前等待(秒)'
 FARM_ECHO_PICKUP_KEY = '声骸拾取方式'
 FARM_ECHO_REPEAT_KEY = '重复次数'
 FARM_ECHO_LIBERATION_KEY = '使用大招'
 FARM_ECHO_HEALER_KEY = '战斗前后切换治疗'
+FARM_ECHO_SKIP_ABSORB_KEY = '跳过吸收声骸'
+
+# Endgame & roster scan step parameter keys (match task default_config keys).
+TOWER_TASK_NAME = '自动深塔'
+TOWER_RETRY_KEY = '失败重试次数'
+TOWER_FULL_KEY = '满印记的层也打'
+TOWER_ONLY_KEY = '只打这些层'
+
+MATRIX_TASK_NAME = '自动矩阵'
+MATRIX_SUB_KEY = '打哪个'
+MATRIX_BUFF_KEY = '增幅回路选第几个'
+MATRIX_MAX_KEY = '最多打几队'
+MATRIX_TARGET_KEY = '总积分到多少就停'
+MATRIX_RESIST_KEY = '避开怪抗的属性'
+MATRIX_LEVEL_KEY = '低于几级算没练'
+MATRIX_LOW_KEY = '没练的角色'
+MATRIX_TEMPLATES_KEY = '这些角色也用模板'
+
+WASTES_TASK_NAME = '自动海墟'
+WASTES_SKIP_MAXED_KEY = '满分的层跳过'
+WASTES_TOKENS_KEY = '自动换信物'
+
+ENDGAME_REHEARSAL_KEY = '只编队不开打'
+
+SCAN_ROSTER_TASK_NAME = '扫描角色库'
+SCAN_READ_CHAINS_KEY = '同时识别共鸣链'
+SCAN_REPLACE_OWNED_KEY = '覆盖未拥有状态'
 
 
 @dataclass(frozen=True)
@@ -201,7 +241,9 @@ ENTRIES = [
         {'任务': ROUTINE_TASK_NAME,
          ROUTINE_PLAN_KEY: '',
          FLOW_WAIT_STAMINA_KEY: STAMINA_STEP_POLICY_FOLLOW,
+         FLOW_STAMINA_GAP_KEY: 10,
          FLOW_BACKUP_CRYSTAL_KEY: STAMINA_STEP_POLICY_FOLLOW,
+         FLOW_BACKUP_CRYSTAL_MAX_KEY: 5,
          USE_ECHO_BOX_KEY: False,
          NIGHTMARE_MODE_KEY: NIGHTMARE_MODE_ALL,
          NIGHTMARE_TARGETS_KEY: list(NIGHTMARE_TARGETS),
@@ -217,6 +259,7 @@ ENTRIES = [
          GUIDE_BOSS_PARAM: True,
          GUIDE_WEEKLY_PARAM: False,
          ECHO_4C_BOSS_KEY: echo_4c_bosses()[0],
+         BOSS_LEVEL_OVERRIDE_KEY: BOSS_LEVEL_FOLLOW_OPTION,
          ECHO_4C_COUNT_KEY: 1,
          BOSS_CHALLENGE_NAME_KEY: boss_challenges()[0],
          BOSS_CHALLENGE_COUNT_KEY: 1,
@@ -225,17 +268,38 @@ ENTRIES = [
          FARM_ECHO_TELEPORT_KEY: FARM_ECHO_TELEPORT_NONE,
          FARM_ECHO_SERIAL_KEY: 1,
          FARM_ECHO_LEVEL_KEY: '80',
+         FARM_ECHO_BOSS_PROFILE_KEY: 'Other',
+         FARM_ECHO_COMBAT_WAIT_KEY: 0,
          FARM_ECHO_PICKUP_KEY: 'Walk',
          FARM_ECHO_REPEAT_KEY: 10000,
          FARM_ECHO_LIBERATION_KEY: True,
          FARM_ECHO_HEALER_KEY: True,
+         FARM_ECHO_SKIP_ABSORB_KEY: False,
+         TOWER_RETRY_KEY: 1,
+         ENDGAME_REHEARSAL_KEY: False,
+         TOWER_FULL_KEY: False,
+         TOWER_ONLY_KEY: '',
+         MATRIX_SUB_KEY: '奇点扩张',
+         MATRIX_BUFF_KEY: 1,
+         MATRIX_MAX_KEY: 0,
+         MATRIX_TARGET_KEY: 0,
+         MATRIX_RESIST_KEY: True,
+         MATRIX_LEVEL_KEY: 90,
+         MATRIX_LOW_KEY: '用模板角色',
+         MATRIX_TEMPLATES_KEY: '',
+         WASTES_SKIP_MAXED_KEY: True,
+         WASTES_TOKENS_KEY: True,
+         SCAN_READ_CHAINS_KEY: True,
+         SCAN_REPLACE_OWNED_KEY: True,
          REDEEM_CODES_KEY: '',
          REDEEM_SKIP_KEY: True,
          REDEEM_CLAIM_MAIL_KEY: True},
         {'任务': '选择要执行的已有任务；不同任务会展开对应的配置选项。',
          ROUTINE_PLAN_KEY: '仅对「日常一条龙」有效；留空使用该任务当前设定的计划。',
          FLOW_WAIT_STAMINA_KEY: '当自定义任务流和计划任务未指定时，为当前步骤设置等待体力恢复策略（优先级：计划任务 > 自定义任务流 > 本步骤 > 日常一条龙）。',
+         FLOW_STAMINA_GAP_KEY: '仅当体力差额不超过此值时才等待恢复。',
          FLOW_BACKUP_CRYSTAL_KEY: '当自定义任务流和计划任务未指定时，为当前步骤设置备用结晶策略（需同时开启等待体力恢复；优先级：计划任务 > 自定义任务流 > 本步骤 > 日常一条龙）。',
+         FLOW_BACKUP_CRYSTAL_MAX_KEY: '单次最多消耗的备用结晶点数；超过此点数先等待自然体力恢复。',
          USE_ECHO_BOX_KEY: '仅在「累计消耗180点结晶波片」任务已完成且活跃度仍不足 100 时，用一个声骸箱补齐活跃度后重新尝试领取。',
          NIGHTMARE_MODE_KEY: '全部刷取所有可用巢穴；仅补日常声骸则拿到 1 个声骸即停。',
          NIGHTMARE_TARGETS_KEY: '梦魇拔除 / 残象探寻；可多选，至少保留一项。',
@@ -245,12 +309,13 @@ ENTRIES = [
          SIMULATION_MATERIAL_KEY: '共鸣者经验 / 武器经验 / 贝币；一次 40 体力。',
          AUTO_LATEST_STEP_KEY: '即使未设为「自动」，开启后也会自动选择最新可直接挑战的副本（跳过未开图区域），适配不同账号开图差异。',
          STAMINA_COUNT_KEY: '刷取次数；0 表示刷到体力耗尽。',
-         GUIDE_ROLE_PARAM: '角色中文名（如 西格莉卡）；留空沿用游戏当前培养目标。',
+         GUIDE_ROLE_PARAM: '选择目标角色；留空沿用游戏当前培养目标。',
          GUIDE_BUDGET_PARAM: '本次运行总预算；0 表示不限。凝素 40 / 讨伐·战歌 60。',
          GUIDE_FORGERY_PARAM: '自动补齐武器与技能素材缺口。',
          GUIDE_BOSS_PARAM: '自动补齐共鸣者突破材料缺口。',
          GUIDE_WEEKLY_PARAM: '自动补齐技能升级材料缺口。',
          ECHO_4C_BOSS_KEY: '仅对「刷4C声骸」有效；可选讨伐强敌或战歌重奏副本 BOSS（只刷声骸不领奖励）。',
+         BOSS_LEVEL_OVERRIDE_KEY: '副本等级；选「跟随任务」则沿用「刷取声骸」任务中的 Boss Level 设置。',
          ECHO_4C_COUNT_KEY: '仅对「刷4C声骸」有效；填 0 表示持续刷取（不限次数）。',
          BOSS_CHALLENGE_NAME_KEY: '选择要讨伐的强敌 BOSS（领取奖励，一次 60 体力）。',
          BOSS_CHALLENGE_COUNT_KEY: '重复挑战并领奖次数；填 0 表示刷到体力耗尽。',
@@ -259,10 +324,29 @@ ENTRIES = [
          FARM_ECHO_TELEPORT_KEY: '从 F2 手册传送至对应副本或原地刷取当前位置 BOSS。',
          FARM_ECHO_SERIAL_KEY: 'F2 列表从上往下第几个 BOSS（从 1 开始）。',
          FARM_ECHO_LEVEL_KEY: '选择会掉落声骸的最低副本等级。',
+         FARM_ECHO_BOSS_PROFILE_KEY: '选择 BOSS 战斗模板（含战前等待等特性）。',
+         FARM_ECHO_COMBAT_WAIT_KEY: '每次开战前等待秒数（0 表示跟随 BOSS 模板）。',
          FARM_ECHO_PICKUP_KEY: '击败 BOSS 后拾取声骸的寻路方式。',
          FARM_ECHO_REPEAT_KEY: '重复击杀并拾取声骸的次数上限。',
          FARM_ECHO_LIBERATION_KEY: '关闭可节省部分简单 BOSS 的技能动画时间。',
          FARM_ECHO_HEALER_KEY: '战斗前后切治疗角色以提升生存能力。',
+         FARM_ECHO_SKIP_ABSORB_KEY: '击败 BOSS 后跳过自动吸收声骸。',
+         TOWER_RETRY_KEY: '一层打输了再打几次，用完跳过这层。',
+         ENDGAME_REHEARSAL_KEY: '只编好队就退回，不点开启挑战（先看编得对不对）。',
+         TOWER_FULL_KEY: '三个印记都拿了的层默认跳过；开启则重打。',
+         TOWER_ONLY_KEY: '留空表示配队里的层都打；例如填「深境3, 残响4」。',
+         MATRIX_SUB_KEY: '选择要挑战的终焉矩阵子模式。',
+         MATRIX_BUFF_KEY: '配队表未单独选增幅时按从左到右位置选择 (1~4)。',
+         MATRIX_MAX_KEY: '0 表示打到疲劳用完。',
+         MATRIX_TARGET_KEY: '奇点扩张总积分达到此值即停止（0 表示不限）。',
+         MATRIX_RESIST_KEY: '怪抗某个属性时，优先上主C不是该属性的队。',
+         MATRIX_LEVEL_KEY: '编队时读卡上自己练到几级，低于此值视为未练。',
+         MATRIX_LOW_KEY: '未练角色从「模板角色」里选（90级），或不上场。',
+         MATRIX_TEMPLATES_KEY: '额外点名使用模板角色的名字，如：秧秧, 桃祈。',
+         WASTES_SKIP_MAXED_KEY: '总分已达 S 的层自动跳过。',
+         WASTES_TOKENS_KEY: '按配队表自动切换信物；关闭则保留当前所带信物。',
+         SCAN_READ_CHAINS_KEY: '切换到共鸣链页签自动识别 0~6 链（会多花约 1 秒/角色）。',
+         SCAN_REPLACE_OWNED_KEY: '按本次扫描结果覆盖当前账号已勾选的可用角色。',
          REDEEM_CODES_KEY: '仅对「使用兑换码」有效；每行或用逗号/空格分隔填写多个兑换码。',
          REDEEM_SKIP_KEY: '仅对「使用兑换码」有效；自动跳过同一账号已兑换或已失效的兑换码。',
          REDEEM_CLAIM_MAIL_KEY: '仅对「使用兑换码」有效；成功兑换后自动打开邮箱领奖。'},
@@ -280,43 +364,99 @@ ENTRIES = [
                           GUIDE_ROLE_PARAM, GUIDE_BUDGET_PARAM,
                           GUIDE_FORGERY_PARAM, GUIDE_BOSS_PARAM, GUIDE_WEEKLY_PARAM,
                       ],
-                      ECHO_4C_TASK_NAME: [ECHO_4C_BOSS_KEY, ECHO_4C_COUNT_KEY],
-                      BOSS_CHALLENGE_TASK_NAME: [BOSS_CHALLENGE_NAME_KEY, BOSS_CHALLENGE_COUNT_KEY],
-                      WEEKLY_BOSS_TASK_NAME: [WEEKLY_BOSS_NAME_KEY, AUTO_LATEST_STEP_KEY, WEEKLY_BOSS_COUNT_KEY],
+                      ECHO_4C_TASK_NAME: [ECHO_4C_BOSS_KEY, BOSS_LEVEL_OVERRIDE_KEY, ECHO_4C_COUNT_KEY],
+                      BOSS_CHALLENGE_TASK_NAME: [BOSS_CHALLENGE_NAME_KEY, BOSS_LEVEL_OVERRIDE_KEY, BOSS_CHALLENGE_COUNT_KEY],
+                      WEEKLY_BOSS_TASK_NAME: [WEEKLY_BOSS_NAME_KEY, AUTO_LATEST_STEP_KEY, BOSS_LEVEL_OVERRIDE_KEY, WEEKLY_BOSS_COUNT_KEY],
                       FARM_ECHO_TASK_NAME: [
                           FARM_ECHO_TELEPORT_KEY, FARM_ECHO_SERIAL_KEY, FARM_ECHO_LEVEL_KEY,
+                          FARM_ECHO_BOSS_PROFILE_KEY, FARM_ECHO_COMBAT_WAIT_KEY,
                           FARM_ECHO_PICKUP_KEY, FARM_ECHO_REPEAT_KEY,
-                          FARM_ECHO_LIBERATION_KEY, FARM_ECHO_HEALER_KEY,
+                          FARM_ECHO_LIBERATION_KEY, FARM_ECHO_HEALER_KEY, FARM_ECHO_SKIP_ABSORB_KEY,
                       ],
                       '周度游历奖励': [],
                       REDEEM_TASK_NAME: [REDEEM_CODES_KEY, REDEEM_SKIP_KEY, REDEEM_CLAIM_MAIL_KEY],
-                      '自动深塔': [],
-                      '自动矩阵': [],
-                      '自动海墟': [],
-                      '扫描角色库': [],
+                      TOWER_TASK_NAME: [TOWER_RETRY_KEY, ENDGAME_REHEARSAL_KEY, TOWER_FULL_KEY, TOWER_ONLY_KEY],
+                      MATRIX_TASK_NAME: [
+                          MATRIX_SUB_KEY, MATRIX_BUFF_KEY, MATRIX_MAX_KEY, MATRIX_TARGET_KEY, MATRIX_RESIST_KEY,
+                          ENDGAME_REHEARSAL_KEY, MATRIX_LEVEL_KEY, MATRIX_LOW_KEY, MATRIX_TEMPLATES_KEY,
+                      ],
+                      WASTES_TASK_NAME: [ENDGAME_REHEARSAL_KEY, WASTES_SKIP_MAXED_KEY, WASTES_TOKENS_KEY],
+                      SCAN_ROSTER_TASK_NAME: [SCAN_READ_CHAINS_KEY, SCAN_REPLACE_OWNED_KEY],
                   }},
          ROUTINE_PLAN_KEY: {'type': 'line_edit'},
-         FLOW_WAIT_STAMINA_KEY: {'type': 'drop_down', 'options': list(STEP_STAMINA_POLICY_OPTIONS)},
-         FLOW_BACKUP_CRYSTAL_KEY: {'type': 'drop_down', 'options': list(STEP_STAMINA_POLICY_OPTIONS)},
+         FLOW_WAIT_STAMINA_KEY: {
+             'type': 'drop_down',
+             'options': list(STEP_STAMINA_POLICY_OPTIONS),
+             'sub_configs': {
+                 STAMINA_STEP_POLICY_FOLLOW: [],
+                 STAMINA_POLICY_OFF: [],
+                 STAMINA_POLICY_ON: [FLOW_STAMINA_GAP_KEY],
+             },
+         },
+         FLOW_STAMINA_GAP_KEY: {'min': 0, 'max': 240},
+         FLOW_BACKUP_CRYSTAL_KEY: {
+             'type': 'drop_down',
+             'options': list(STEP_STAMINA_POLICY_OPTIONS),
+             'sub_configs': {
+                 STAMINA_STEP_POLICY_FOLLOW: [],
+                 STAMINA_POLICY_OFF: [],
+                 STAMINA_POLICY_ON: [FLOW_BACKUP_CRYSTAL_MAX_KEY],
+             },
+         },
+         FLOW_BACKUP_CRYSTAL_MAX_KEY: {'min': 0, 'max': 480},
          USE_ECHO_BOX_KEY: {},
          NIGHTMARE_MODE_KEY: {'type': 'drop_down', 'options': list(NIGHTMARE_MODES)},
          NIGHTMARE_TARGETS_KEY: {'type': 'multi_selection', 'options': list(NIGHTMARE_TARGETS)},
-         TACET_ZONE_KEY: {'type': 'drop_down', 'options': [AUTO_LATEST_OPTION, *tacet_zones()]},
+         TACET_ZONE_KEY: {
+             'type': 'drop_down',
+             'options': [AUTO_LATEST_OPTION, *tacet_zones()],
+             'option_icons': tacet_zone_icons(),
+         },
          DOMAIN_REGION_KEY: {'type': 'drop_down', 'options': [AUTO_LATEST_OPTION, *forgery_region_names()]},
-         FORGERY_WEAPON_KEY: {'type': 'drop_down', 'options': forgery_weapon_types()},
-         SIMULATION_MATERIAL_KEY: {'type': 'drop_down', 'options': simulation_options()},
+         FORGERY_WEAPON_KEY: {
+             'type': 'drop_down',
+             'options': forgery_weapon_types(),
+             'option_icons': forgery_weapon_icons(),
+         },
+         SIMULATION_MATERIAL_KEY: {
+             'type': 'drop_down',
+             'options': simulation_options(),
+             'option_icons': simulation_material_icons(),
+             'option_labels': {opt: format_option_value(opt) for opt in simulation_options()},
+         },
          AUTO_LATEST_STEP_KEY: {},
          STAMINA_COUNT_KEY: {'min': 0, 'max': 99},
-         GUIDE_ROLE_PARAM: {'type': 'line_edit'},
+         GUIDE_ROLE_PARAM: {
+             'type': 'drop_down',
+             'options': training_role_options_and_icons()[0],
+             'option_labels': training_role_options_and_icons()[1],
+             'option_icons': training_role_options_and_icons()[2],
+         },
          GUIDE_BUDGET_PARAM: {'min': 0, 'max': 100000},
          GUIDE_FORGERY_PARAM: {},
          GUIDE_BOSS_PARAM: {},
          GUIDE_WEEKLY_PARAM: {},
-         ECHO_4C_BOSS_KEY: {'type': 'drop_down', 'options': echo_4c_bosses()},
+         ECHO_4C_BOSS_KEY: {
+             'type': 'drop_down',
+             'options': echo_4c_bosses(),
+             'option_icons': echo_4c_boss_icons(),
+             'option_labels': echo_4c_boss_labels(),
+         },
+         BOSS_LEVEL_OVERRIDE_KEY: {'type': 'drop_down', 'options': list(BOSS_LEVEL_OPTIONS)},
          ECHO_4C_COUNT_KEY: {'min': 0, 'max': 9999},
-         BOSS_CHALLENGE_NAME_KEY: {'type': 'drop_down', 'options': boss_challenges()},
+         BOSS_CHALLENGE_NAME_KEY: {
+             'type': 'drop_down',
+             'options': boss_challenges(),
+             'option_icons': boss_challenge_icons(),
+             'option_labels': boss_challenge_labels(),
+         },
          BOSS_CHALLENGE_COUNT_KEY: {'min': 0, 'max': 99},
-         WEEKLY_BOSS_NAME_KEY: {'type': 'drop_down', 'options': [AUTO_LATEST_OPTION, *weekly_display_names()]},
+         WEEKLY_BOSS_NAME_KEY: {
+             'type': 'drop_down',
+             'options': [AUTO_LATEST_OPTION, *weekly_display_names()],
+             'option_icons': weekly_boss_icons(),
+             'option_labels': weekly_boss_labels(),
+         },
          WEEKLY_BOSS_COUNT_KEY: {'min': 0, 'max': 3},
          FARM_ECHO_TELEPORT_KEY: {
              'type': 'drop_down',
@@ -330,10 +470,33 @@ ENTRIES = [
          },
          FARM_ECHO_SERIAL_KEY: {'min': 1, 'max': 99},
          FARM_ECHO_LEVEL_KEY: {'type': 'drop_down', 'options': ['50', '60', '70', '80', '90']},
-         FARM_ECHO_PICKUP_KEY: {'type': 'drop_down', 'options': ['Walk', 'Yolo', 'Run in Circle']},
+         FARM_ECHO_BOSS_PROFILE_KEY: {'type': 'drop_down', 'options': list(FARM_ECHO_BOSS_PROFILE_OPTIONS)},
+         FARM_ECHO_COMBAT_WAIT_KEY: {'min': 0, 'max': 30},
+         FARM_ECHO_PICKUP_KEY: {
+             'type': 'drop_down',
+             'options': ['Walk', 'Yolo', 'Run in Circle'],
+             'option_labels': {opt: format_option_value(opt) for opt in ('Walk', 'Yolo', 'Run in Circle')},
+         },
          FARM_ECHO_REPEAT_KEY: {'min': 1, 'max': 10000},
          FARM_ECHO_LIBERATION_KEY: {},
          FARM_ECHO_HEALER_KEY: {},
+         FARM_ECHO_SKIP_ABSORB_KEY: {},
+         TOWER_RETRY_KEY: {'min': 0, 'max': 5},
+         ENDGAME_REHEARSAL_KEY: {},
+         TOWER_FULL_KEY: {},
+         TOWER_ONLY_KEY: {'type': 'line_edit'},
+         MATRIX_SUB_KEY: {'type': 'drop_down', 'options': ['奇点扩张', '稳态协议']},
+         MATRIX_BUFF_KEY: {'min': 1, 'max': 4},
+         MATRIX_MAX_KEY: {'min': 0, 'max': 99},
+         MATRIX_TARGET_KEY: {'min': 0, 'max': 1000000},
+         MATRIX_RESIST_KEY: {},
+         MATRIX_LEVEL_KEY: {'min': 1, 'max': 120},
+         MATRIX_LOW_KEY: {'type': 'drop_down', 'options': ['用模板角色', '不上场']},
+         MATRIX_TEMPLATES_KEY: {'type': 'line_edit'},
+         WASTES_SKIP_MAXED_KEY: {},
+         WASTES_TOKENS_KEY: {},
+         SCAN_READ_CHAINS_KEY: {},
+         SCAN_REPLACE_OWNED_KEY: {},
          REDEEM_CODES_KEY: {'type': 'text_edit'},
          REDEEM_SKIP_KEY: {},
          REDEEM_CLAIM_MAIL_KEY: {}},
@@ -468,7 +631,14 @@ def describe_params(entry, params):
                 continue
             pairs.append(f'{key} {text}')
             continue
-        if value is None or value == '' or value == SERVER_FOLLOW or value == DEVICE_FOLLOW or value == STAMINA_STEP_POLICY_FOLLOW:
+        if (
+            value is None
+            or value == ''
+            or value == SERVER_FOLLOW
+            or value == DEVICE_FOLLOW
+            or value == STAMINA_STEP_POLICY_FOLLOW
+            or value == BOSS_LEVEL_FOLLOW_OPTION
+        ):
             continue
         pairs.append(f'{key} {format_option_value(value)}')
     return pairs
@@ -596,10 +766,19 @@ def normalize_flows(flows):
     return normalized or {DEFAULT_FLOW_NAME: default_items()}
 
 
+def _safe_nonneg_int(value, default):
+    try:
+        return max(0, int(value))
+    except (TypeError, ValueError):
+        return default
+
+
 def default_flow_settings(fallback_exit_after=False):
     return {
         FLOW_WAIT_STAMINA_KEY: STAMINA_POLICY_FOLLOW,
+        FLOW_STAMINA_GAP_KEY: 10,
         FLOW_BACKUP_CRYSTAL_KEY: STAMINA_POLICY_FOLLOW,
+        FLOW_BACKUP_CRYSTAL_MAX_KEY: 5,
         FLOW_EXIT_AFTER_KEY: bool(fallback_exit_after),
     }
 
@@ -620,6 +799,14 @@ def normalize_flow_settings(raw, flow_names=None, fallback_exit_after=False):
                     val = cfg.get(field_key)
                     if val in FLOW_STAMINA_POLICY_OPTIONS:
                         item[field_key] = val
+                if FLOW_STAMINA_GAP_KEY in cfg:
+                    item[FLOW_STAMINA_GAP_KEY] = _safe_nonneg_int(
+                        cfg.get(FLOW_STAMINA_GAP_KEY), item[FLOW_STAMINA_GAP_KEY]
+                    )
+                if FLOW_BACKUP_CRYSTAL_MAX_KEY in cfg:
+                    item[FLOW_BACKUP_CRYSTAL_MAX_KEY] = _safe_nonneg_int(
+                        cfg.get(FLOW_BACKUP_CRYSTAL_MAX_KEY), item[FLOW_BACKUP_CRYSTAL_MAX_KEY]
+                    )
                 if FLOW_EXIT_AFTER_KEY in cfg:
                     item[FLOW_EXIT_AFTER_KEY] = bool(cfg.get(FLOW_EXIT_AFTER_KEY))
             result[key] = item
@@ -630,24 +817,36 @@ def normalize_flow_settings(raw, flow_names=None, fallback_exit_after=False):
 
 
 def resolve_routine_stamina_overrides(step_params=None, flow_settings=None, schedule_overrides=None):
-    """Resolve effective boolean overrides with precedence:
+    """Resolve effective overrides with precedence:
     计划任务 > 自定义任务流 > 当前步骤 > 日常一条龙对应计划 / 具体任务 (omit).
     """
     step = step_params if isinstance(step_params, dict) else {}
     flow = flow_settings if isinstance(flow_settings, dict) else {}
     sched = schedule_overrides if isinstance(schedule_overrides, dict) else {}
     overrides = {}
-    for key in (FLOW_WAIT_STAMINA_KEY, FLOW_BACKUP_CRYSTAL_KEY):
+    pairs = (
+        (FLOW_WAIT_STAMINA_KEY, FLOW_STAMINA_GAP_KEY),
+        (FLOW_BACKUP_CRYSTAL_KEY, FLOW_BACKUP_CRYSTAL_MAX_KEY),
+    )
+    for key, num_key in pairs:
         if key in sched and sched[key] is not None:
             overrides[key] = bool(sched[key])
+            if num_key in sched and sched[num_key] is not None:
+                overrides[num_key] = _safe_nonneg_int(sched[num_key], 0)
             continue
         flow_val = flow.get(key)
         if flow_val in (STAMINA_POLICY_ON, STAMINA_POLICY_OFF):
-            overrides[key] = (flow_val == STAMINA_POLICY_ON)
+            enabled = (flow_val == STAMINA_POLICY_ON)
+            overrides[key] = enabled
+            if enabled and num_key in flow and flow[num_key] is not None:
+                overrides[num_key] = _safe_nonneg_int(flow[num_key], 0)
             continue
         step_val = step.get(key)
         if step_val in (STAMINA_POLICY_ON, STAMINA_POLICY_OFF):
-            overrides[key] = (step_val == STAMINA_POLICY_ON)
+            enabled = (step_val == STAMINA_POLICY_ON)
+            overrides[key] = enabled
+            if enabled and num_key in step and step[num_key] is not None:
+                overrides[num_key] = _safe_nonneg_int(step[num_key], 0)
     return overrides
 
 

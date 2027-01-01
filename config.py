@@ -8,6 +8,7 @@ from adb_probe import adb_config
 from Mon import Box, ConfigOption, Icon
 from Mon.util.GlobalConfig import create_basic_options
 from src.game_launcher import get_game_launch_arguments
+from src.keybar import add_settings as add_key_bar_settings
 from src.task.process_feature import process_feature
 from src.task.redeem_codes import codes_active
 from src.task.task_icons import task_icon
@@ -285,6 +286,7 @@ def blur_area(width, height):
 
 
 basic_config_option = create_basic_options(enable_blur=True)
+add_key_bar_settings(basic_config_option)
 
 # 自适应触发间隔的五个键并入 Basic Options，和 Trigger Interval 同处 Tasks 分组。
 # key 保持英文以兼容已有配置存储；界面显示由 i18n/zh_CN 提供中文翻译。
@@ -613,6 +615,7 @@ config = {
         ["src.gui.DailyReportTab", "DailyReportTab"],
         ["src.gui.EndgameTab", "EndgameTab"],
         ["src.gui.UserDataTab", "UserDataTab"],
+        ["src.gui.OtherTab", "OtherTab"],
         # 跑轴记录/复盘暂时移除：recorder.py 的嵌套 wrapper 无法 Cython 编译，
         # 保留源码会泄露实现。代码仍在仓库，需要时恢复这行和 src/recorder/。
     ],
@@ -626,6 +629,7 @@ config = {
     },
     'plugin':True,
     'my_app': ['src.globals', 'Globals'],
+    'log_export': ['src.gui.LogExport', 'open_dialog'],
     'start_timeout': 120,  # default 60
     'update_only_game_exit': True,  # if startup skipped the update check, check 10s after the game exits
     'wait_until_settle_time': 0,
@@ -701,7 +705,8 @@ config = {
     'supported_resolution': {
         'ratio': '16:9',
         'resize_to': [(2560, 1440), (1920, 1080), (1600, 900), (1280, 720)],
-        'min_size': (1280, 720)
+        'min_size': (1280, 720),
+        'hint': '推荐在游戏设置里改成 1920x1080 窗口模式',
     },
     'links': {
         'default': {

@@ -342,5 +342,38 @@ class DomainIconsAndNewFederationTest(unittest.TestCase):
         self.assertEqual(sim_cfg['材料'], 'Weapon EXP')
 
 
+class SimulationAndBossLevelParityTest(unittest.TestCase):
+    def test_simulation_default_region_matches_catalog(self):
+        from types import SimpleNamespace
+        from unittest.mock import MagicMock
+        from src.task.SimulationTask import SimulationTask
+        from src.task.routine import RoutineCatalog as catalog
+
+        dummy_exec = MagicMock()
+        dummy_exec.config_folder = 'configs'
+        dummy_exec.scene = None
+        dummy_exec.global_config.get_config.return_value = {}
+        sim = SimulationTask(executor=dummy_exec, app=SimpleNamespace(tr=lambda s: s))
+        self.assertEqual(sim.default_config['Region Selection'], catalog.simulation_regions()[0])
+
+    def test_boss_level_defaults_and_summary_omission(self):
+        from src.task.routine import RoutineCatalog as catalog
+        from src.task.routine.RoutinePlans import BOSS_LEVEL_KEY
+
+        for entry_id in ('farm_4c_echo', 'boss_challenge', 'weekly_boss'):
+            entry = ENTRIES_BY_ID[entry_id]
+            self.assertEqual(entry.default_config[BOSS_LEVEL_KEY], catalog.BOSS_LEVEL_FOLLOW_OPTION)
+            pairs_default = describe_params(entry, {BOSS_LEVEL_KEY: catalog.BOSS_LEVEL_FOLLOW_OPTION})
+            self.assertFalse(any(BOSS_LEVEL_KEY in p for p in pairs_default))
+            pairs_explicit = describe_params(entry, {BOSS_LEVEL_KEY: '50'})
+            self.assertIn(f'{BOSS_LEVEL_KEY} 50', pairs_explicit)
+
+        # Runtime config omits Boss Level when following task default
+        self.assertNotIn('Boss Level', catalog.echo_4c_runtime_config('讨伐强敌 · 罗蕾莱', 1, boss_level='跟随任务'))
+        self.assertEqual(catalog.echo_4c_runtime_config('讨伐强敌 · 罗蕾莱', 1, boss_level='50')['Boss Level'], '50')
+        self.assertNotIn('Boss Level', catalog.weekly_runtime_config('赫卡忒', boss_level='跟随任务'))
+        self.assertEqual(catalog.weekly_runtime_config('赫卡忒', boss_level='70')['Boss Level'], '70')
+
+
 if __name__ == '__main__':
     unittest.main()

@@ -1,12 +1,16 @@
 import logging
+import time
 
 from Mon import BrowserInteraction, PostMessageInteraction
 from src.task.MouseResetTask import MouseResetTask
 
 logger = logging.getLogger(__name__)
+FRONT_WAIT = 2.0  # 切前台以后最多等几秒看切过去没有
 
 
 class WWOneTimeTask:
+    # 开跑时把鸣潮切到前台: 深塔、矩阵、海墟切; 刷4C/日常不切(后台输入, 很多人挂在后面刷)
+    game_to_front = False
 
     def run(self):
         # Reset interrupted rotations on the executor before startup can sleep.
@@ -22,6 +26,8 @@ class WWOneTimeTask:
         interaction = getattr(self.executor, 'interaction', None)
         if isinstance(interaction, PostMessageInteraction):
             interaction.activate()
+        if self.game_to_front:
+            self.bring_game_to_front()
         # 若此时游戏窗口尚未附着（工作流自启动阶段或 Pynput/PyDirect 非前台），
         # 使用不受前台/截图阻塞的墙钟等待，避免死锁。
         should_cap = getattr(interaction, 'should_capture', None) if interaction is not None else None
@@ -34,6 +40,33 @@ class WWOneTimeTask:
         else:
             self.sleep(0.5)
         self._apply_scheduled_account()
+
+    def bring_game_to_front(self):
+        """开跑时把鸣潮切到前台: 后台输入能编队、点按钮, 但按住左键跨切人的队在后台可能断轴。"""
+        is_browser = getattr(self, 'is_browser', None)
+        if callable(is_browser) and is_browser():
+            return True
+        window = getattr(self, 'hwnd', None)
+        if window is None or not hasattr(window, 'is_foreground') or not hasattr(window, 'bring_to_front'):
+            return True
+        if window.is_foreground():
+            return True
+        window.bring_to_front()
+        interaction = getattr(getattr(self, 'executor', None), 'interaction', None)
+        should_cap = getattr(interaction, 'should_capture', None) if interaction is not None else None
+        use_wall_sleep = callable(should_cap) and should_cap() is False
+        deadline = time.time() + FRONT_WAIT
+        while not window.is_foreground():
+            if time.time() >= deadline:
+                if hasattr(self, 'log_info'):
+                    self.log_info('鸣潮没切到前台(Windows 没让切), 请点一下游戏窗口: 在后台打, 按住左键切人的队可能断轴')
+                return False
+            if use_wall_sleep:
+                time.sleep(0.1)
+            else:
+                self.sleep(0.1)
+        logger.info('game window brought to front')
+        return True
 
     def _apply_scheduled_account(self):
         """Log into the account chosen in the scheduled task, for any task.

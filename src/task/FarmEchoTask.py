@@ -70,6 +70,8 @@ class _CombatResumedDuringClaim(Exception):
 
 class FarmEchoTask(WWOneTimeTask, BaseCombatTask):
     owns_switch_healer_config = True
+    # 这几个的重开流程要开地图传送/走去宝箱按 F, 只在大世界里走得通; 副本里会反复弹领奖窗、找不到首领停掉
+    WORLD_RESTART_BOSSES = ('Fallacy of No Return', 'Fenrico', 'Nameless Explorer')
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -856,6 +858,8 @@ class FarmEchoTask(WWOneTimeTask, BaseCombatTask):
         if self.in_combat():
             return
         boss = self._boss_profile()
+        if boss in self.WORLD_RESTART_BOSSES and self._in_realm and not self.in_world():
+            return  # 副本里由 do_run 按 esc 点「重新挑战」
         if boss != 'Other':
             if boss in ('Lorelei'):
                 night_elapsed = time.time() - self.last_night_change

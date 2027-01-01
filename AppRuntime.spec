@@ -50,12 +50,20 @@ for name in ('__init__.py', 'identity.py', 'schedule_patch.py', 'schedule_serial
     src = root / 'src' / name
     if src.is_file():
         datas.append((str(src), 'src'))
-# Preserve Ryshcyn MIT license and nested package markers for src.cube_duel in offline builds.
+# Preserve Ryshcyn MIT license, nested package markers, and runtime JSON data in offline builds.
 for rel_path, dest_dir in (
     ('src/cube_duel/LICENSE', 'src/cube_duel'),
     ('src/cube_duel/__init__.py', 'src/cube_duel'),
     ('src/cube_duel/engine/__init__.py', 'src/cube_duel/engine'),
     ('src/cube_duel/vision/__init__.py', 'src/cube_duel/vision'),
+    ('src/mapoverlay/__init__.py', 'src/mapoverlay'),
+    ('src/keybar/__init__.py', 'src/keybar'),
+    ('src/gacha/__init__.py', 'src/gacha'),
+    ('src/endgame/__init__.py', 'src/endgame'),
+    ('src/gui/__init__.py', 'src/gui'),
+    ('src/task/account/__init__.py', 'src/task/account'),
+    ('src/endgame/axis_overrides.json', 'src/endgame'),
+    ('src/char/builtin_code_history.json', 'src/char'),
 ):
     extra = root / rel_path
     if extra.is_file():
@@ -125,6 +133,15 @@ try:
     hiddenimports += list(cg_imports)
 except Exception:
     pass
+# src/net_ssl.py is compiled to .pyd; explicitly collect truststore and certifi CA bundle.
+for ssl_pkg in ('truststore', 'certifi'):
+    try:
+        pkg_data, pkg_bin, pkg_imports = collect_all(ssl_pkg)
+        datas += pkg_data
+        binaries += pkg_bin
+        hiddenimports += list(pkg_imports)
+    except Exception:
+        pass
 
 # Qt uses the ICU ABI supplied by Windows, not a third-party copy on PATH.
 app_version = os.environ.get('APP_VERSION', 'dev')

@@ -35,22 +35,32 @@ from src.task.account.RuntimeTaskConfig import account_task_config, isolated_tas
 from src.task.routine.AKStep import AK_START, AK_STOP, resolve_server, run_ak_step
 from src.task.routine.FlowSteps import (
     BOSS_CHALLENGE_COUNT_KEY, BOSS_CHALLENGE_NAME_KEY, BOSS_CHALLENGE_TASK_NAME,
+    BOSS_LEVEL_OVERRIDE_KEY,
     CLAIM_DAILY_TASK_NAME, DEFAULT_FLOW_NAME, DEVICE_CLOUD, DEVICE_FOLLOW,
     DEVICE_KEEP, DEVICE_KEY, DEVICE_PC, DOMAIN_REGION_KEY,
     ECHO_4C_BOSS_KEY, ECHO_4C_COUNT_KEY, ECHO_4C_TASK_NAME,
-    EDIT_FLOWS, ENTRIES_BY_ID,
+    EDIT_FLOWS, ENDGAME_REHEARSAL_KEY, ENTRIES_BY_ID,
+    FARM_ECHO_BOSS_PROFILE_KEY, FARM_ECHO_COMBAT_WAIT_KEY,
     FARM_ECHO_HEALER_KEY, FARM_ECHO_LEVEL_KEY, FARM_ECHO_LIBERATION_KEY,
     FARM_ECHO_PICKUP_KEY, FARM_ECHO_REPEAT_KEY, FARM_ECHO_SERIAL_KEY,
+    FARM_ECHO_SKIP_ABSORB_KEY,
     FARM_ECHO_TASK_NAME, FARM_ECHO_TELEPORT_KEY, FARM_ECHO_TELEPORT_NONE,
     FLOW_EXIT_AFTER_KEY, FLOW_SELECTOR, FORGERY_TASK_NAME, FORGERY_WEAPON_KEY,
     GUIDE_BOSS_PARAM, GUIDE_BUDGET_PARAM, GUIDE_FORGERY_PARAM,
     GUIDE_ROLE_PARAM, GUIDE_WEEKLY_PARAM,
+    MATRIX_BUFF_KEY, MATRIX_LEVEL_KEY, MATRIX_LOW_KEY, MATRIX_MAX_KEY,
+    MATRIX_RESIST_KEY, MATRIX_SUB_KEY, MATRIX_TEMPLATES_KEY,
     NIGHTMARE_TASK_NAME,
     REDEEM_CLAIM_MAIL_KEY, REDEEM_CODES_KEY, REDEEM_SKIP_KEY, REDEEM_TASK_NAME,
-    ROUTINE_PLAN_KEY, ROUTINE_TASK_NAME, SERVER_CN, SERVER_FOLLOW, SERVER_GLOBAL,
+    ROUTINE_PLAN_KEY, ROUTINE_TASK_NAME,
+    SCAN_READ_CHAINS_KEY, SCAN_REPLACE_OWNED_KEY,
+    SERVER_CN, SERVER_FOLLOW, SERVER_GLOBAL,
     SIMULATION_MATERIAL_KEY, SIMULATION_TASK_NAME, STAMINA_COUNT_KEY,
     SWITCH_BACK_DEVICE_KEY,
-    TACET_TASK_NAME, TACET_ZONE_KEY, TRAINING_GUIDE_TASK_NAME,
+    TACET_TASK_NAME, TACET_ZONE_KEY,
+    TOWER_FULL_KEY, TOWER_ONLY_KEY, TOWER_RETRY_KEY,
+    TRAINING_GUIDE_TASK_NAME,
+    WASTES_SKIP_MAXED_KEY, WASTES_TOKENS_KEY,
     WEEKLY_BOSS_COUNT_KEY, WEEKLY_BOSS_NAME_KEY, WEEKLY_BOSS_TASK_NAME,
     FlowStepStore, describe_params, entry_config_type, normalize_items,
     resolve_flow_account, resolve_routine_stamina_overrides, task_reference,
@@ -1881,18 +1891,23 @@ class CustomFlowTask(WWOneTimeTask, BaseCombatTask):
                 from src.task.routine import RoutineCatalog as catalog
                 boss = params.get(ECHO_4C_BOSS_KEY) or catalog.echo_4c_bosses()[0]
                 repeat = int(params.get(ECHO_4C_COUNT_KEY, 1) or 0)
-                echo_config = catalog.echo_4c_runtime_config(boss, repeat)
+                echo_config = catalog.echo_4c_runtime_config(
+                    boss, repeat, boss_level=params.get(BOSS_LEVEL_OVERRIDE_KEY))
                 with account_task_config(task, echo_config):
                     self.run_task_by_class(task_class)
             elif task_name == BOSS_CHALLENGE_TASK_NAME and class_name == 'FarmEchoTask':
                 from src.task.routine import RoutineCatalog as catalog
                 boss = params.get(BOSS_CHALLENGE_NAME_KEY) or catalog.boss_challenges()[0]
                 max_runs = int(params.get(BOSS_CHALLENGE_COUNT_KEY, 1) or 0)
-                with account_task_config(task, {
+                boss_cfg = {
                     'Teleport to Boss': 'Boss Challenge',
                     'Which Boss Challenge to Teleport': catalog.boss_challenge_serial(boss),
                     'Boss': catalog.boss_challenge_profile(boss),
-                }), self._with_stamina_overrides(task, params, max_runs):
+                }
+                level = str(params.get(BOSS_LEVEL_OVERRIDE_KEY) or '').strip()
+                if level and level != catalog.BOSS_LEVEL_FOLLOW_OPTION:
+                    boss_cfg['Boss Level'] = level
+                with account_task_config(task, boss_cfg), self._with_stamina_overrides(task, params, max_runs):
                     self._run_with_shared_info(task, lambda: task.farm_and_claim(max_runs=max_runs, weekly=False))
             elif task_name == WEEKLY_BOSS_TASK_NAME and class_name == 'FarmEchoTask':
                 from src.task.routine import RoutineCatalog as catalog
@@ -1901,6 +1916,7 @@ class CustomFlowTask(WWOneTimeTask, BaseCombatTask):
                 cfg = catalog.weekly_runtime_config(
                     params.get(WEEKLY_BOSS_NAME_KEY),
                     auto_latest=bool(params.get(AUTO_LATEST_STEP_KEY, False)),
+                    boss_level=params.get(BOSS_LEVEL_OVERRIDE_KEY),
                 )
                 with account_task_config(task, cfg), self._with_stamina_overrides(task, params, max_runs):
                     self._run_with_shared_info(task, lambda: task.farm_and_claim(max_runs=max_runs, weekly=True))
@@ -1916,12 +1932,16 @@ class CustomFlowTask(WWOneTimeTask, BaseCombatTask):
                 serial = max(1, int(params.get(FARM_ECHO_SERIAL_KEY, 1) or 1))
                 echo_config = {
                     'Teleport to Boss': teleport_mode,
-                    'Boss Level': str(params.get(FARM_ECHO_LEVEL_KEY, '80')),
+                    'Boss': str(params.get(FARM_ECHO_BOSS_PROFILE_KEY, 'Other') or 'Other'),
+                    'Combat Wait Time': max(0, int(params.get(FARM_ECHO_COMBAT_WAIT_KEY, 0) or 0)),
                     'Echo Pickup Method': params.get(FARM_ECHO_PICKUP_KEY, 'Walk'),
                     'Repeat Farm Count': max(1, int(params.get(FARM_ECHO_REPEAT_KEY, 10000) or 1)),
                     'Use Liberation': bool(params.get(FARM_ECHO_LIBERATION_KEY, True)),
                     'Switch to Healer before and after Combat': bool(params.get(FARM_ECHO_HEALER_KEY, True)),
+                    'Skip Echo Absorb': bool(params.get(FARM_ECHO_SKIP_ABSORB_KEY, False)),
                 }
+                if teleport_mode != 'No':
+                    echo_config['Boss Level'] = str(params.get(FARM_ECHO_LEVEL_KEY, '80'))
                 if teleport_mode == 'Boss Challenge':
                     echo_config['Which Boss Challenge to Teleport'] = serial
                 elif teleport_mode == 'Weekly Challenge':
@@ -1942,7 +1962,38 @@ class CustomFlowTask(WWOneTimeTask, BaseCombatTask):
             elif class_name in ('TowerTask', 'MatrixTask', 'WastesTask', 'ScanRosterTask'):
                 from src.endgame.accounts import resolve_task_account, use_endgame_account
                 account = target or resolve_task_account(self)
-                with use_endgame_account(task, account):
+                cfg = {}
+                if class_name == 'TowerTask':
+                    cfg = {
+                        TOWER_RETRY_KEY: max(0, int(params.get(TOWER_RETRY_KEY, 1) or 0)),
+                        ENDGAME_REHEARSAL_KEY: bool(params.get(ENDGAME_REHEARSAL_KEY, False)),
+                        TOWER_FULL_KEY: bool(params.get(TOWER_FULL_KEY, False)),
+                        TOWER_ONLY_KEY: str(params.get(TOWER_ONLY_KEY, '') or ''),
+                    }
+                elif class_name == 'MatrixTask':
+                    cfg = {
+                        MATRIX_SUB_KEY: str(params.get(MATRIX_SUB_KEY, '奇点扩张') or '奇点扩张'),
+                        MATRIX_BUFF_KEY: max(1, min(4, int(params.get(MATRIX_BUFF_KEY, 1) or 1))),
+                        MATRIX_MAX_KEY: max(0, int(params.get(MATRIX_MAX_KEY, 0) or 0)),
+                        '总积分到多少就停': max(0, int(params.get('总积分到多少就停', 0) or 0)),
+                        MATRIX_RESIST_KEY: bool(params.get(MATRIX_RESIST_KEY, True)),
+                        ENDGAME_REHEARSAL_KEY: bool(params.get(ENDGAME_REHEARSAL_KEY, False)),
+                        MATRIX_LEVEL_KEY: max(1, min(120, int(params.get(MATRIX_LEVEL_KEY, 90) or 90))),
+                        MATRIX_LOW_KEY: str(params.get(MATRIX_LOW_KEY, '用模板角色') or '用模板角色'),
+                        MATRIX_TEMPLATES_KEY: str(params.get(MATRIX_TEMPLATES_KEY, '') or ''),
+                    }
+                elif class_name == 'WastesTask':
+                    cfg = {
+                        ENDGAME_REHEARSAL_KEY: bool(params.get(ENDGAME_REHEARSAL_KEY, False)),
+                        WASTES_SKIP_MAXED_KEY: bool(params.get(WASTES_SKIP_MAXED_KEY, True)),
+                        WASTES_TOKENS_KEY: bool(params.get(WASTES_TOKENS_KEY, True)),
+                    }
+                elif class_name == 'ScanRosterTask':
+                    cfg = {
+                        SCAN_READ_CHAINS_KEY: bool(params.get(SCAN_READ_CHAINS_KEY, True)),
+                        SCAN_REPLACE_OWNED_KEY: bool(params.get(SCAN_REPLACE_OWNED_KEY, True)),
+                    }
+                with use_endgame_account(task, account), account_task_config(task, cfg):
                     self.run_task_by_class(task_class)
             else:
                 self.run_task_by_class(task_class)

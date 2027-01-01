@@ -10,8 +10,10 @@
 """
 import hashlib
 import json
+import os
 import re
 import shutil
+import stat
 from pathlib import Path
 
 from Mon import Logger
@@ -172,6 +174,21 @@ def list_variants(team):
     return result
 
 
+def _remove_work_folder(folder):
+    """Delete a temporary directory even when files/dirs carry the Windows read-only attribute."""
+    if not Path(folder).exists():
+        return
+
+    def clear_readonly(func, path, _exc):
+        try:
+            os.chmod(path, stat.S_IWRITE)
+            func(path)
+        except OSError as e:
+            logger.warning(f"remove work folder failed: {e}")
+
+    shutil.rmtree(folder, onexc=clear_readonly)
+
+
 def stash_current(team):
     """把队伍目录现在的样子收进库里(覆盖同 id 的旧副本), 返回存档 id。"""
     class_names = normalize_team(team)
@@ -184,11 +201,17 @@ def stash_current(team):
     try:
         shutil.copytree(live, temp / "copy", ignore=COPY_IGNORE)
         target = root / active
+        # 旧副本挪走再换, 不能直接删: 目录带「只读」属性时会先删光里面的文件, 再在删目录那步报 WinError 5
         if target.exists():
-            shutil.rmtree(target)
-        (temp / "copy").rename(target)
+            target.rename(temp / "old")
+        try:
+            (temp / "copy").rename(target)
+        except Exception:
+            if (temp / "old").exists():
+                (temp / "old").rename(target)
+            raise
     finally:
-        shutil.rmtree(temp, ignore_errors=True)
+        _remove_work_folder(temp)
     return active
 
 
@@ -215,7 +238,7 @@ def activate_variant(team, variant_id):
                 (temp / "old").rename(live)
             raise
     finally:
-        shutil.rmtree(temp, ignore_errors=True)
+        _remove_work_folder(temp)
     _write_state(class_names, {"active": variant_id})
     clear_team_char_cache(class_names)
     logger.info(f"team {class_names} switched to variant {variant_id}")

@@ -20,18 +20,26 @@ import numpy as np  # noqa: E402
 
 from src.char.BaseChar import Elements  # noqa: E402
 from src.endgame.formation import (  # noqa: E402
+    BOOST_ARROW_BOX, BOOST_ARROW_SHAPE, BUFF_TAB_NORMAL, BUFF_TAB_SPECIAL, BUFF_TAB_SPOTS, TEAM_CIRCLE_BACK, buff_tab,
+    card_boosted,
     BUFF_CARD_LEFTS, BUFF_CARD_WIDTH, BUFF_CONFIRM_REF, BUFF_SLOT_BOX, CARD_COLUMNS, ELEMENT_HUES, HEAD_FOLDER, MATRIX_FATIGUE_BOX, MODE_CARD_LEFTS, MODE_SIDE_XS,
-    MODE_SIDE_Y, PREVIEW_CENTERS, TEAM_CIRCLES, UNKNOWN_MEMBER, VARIANT_FOLDER, HeadLibrary, Recognized, badge_box,
+    AID_CIRCLES, AID_CONFIRM_REF, AID_LIST, AID_SCROLLBAR_SPAN, aid_in_slot, MODE_SIDE_Y, PREVIEW_CENTERS, RECORD_XS, RECORD_YS, TEAM_CIRCLES, UNKNOWN_MEMBER, VARIANT_FOLDER, HeadLibrary,
+    Recognized, badge_box,
     buff_confirm_enabled, buff_pending, buff_slot_filled, card_at, card_click_point, card_crop, card_element, card_exhausted, circle_filled,
-    fatigue_box, fatigue_mask_image, fatigue_ocr_image, find_card, list_cards, list_scrollbar, list_signature,
+    fatigue_box, fatigue_mask_image, fatigue_ocr_image, fatigue_readers, find_card, identify_card_at, list_cards, list_scrollbar, list_signature,
     mode_icon_point, mode_label_box, mode_selected_side, parse_fatigue, parse_mode_label, plan_team_changes,
-    preview_names, read_preview, read_team_circles, same_list, scan_cards, scrollbar_page_down, selected_cards,
+    preview_names, read_preview, read_record_team, read_team_circles, same_list, scan_cards, scrollbar_page_down,
+    selected_cards,
     unknown_cards,
 )
 from src.endgame.formation import (  # noqa: E402
     LIST_TAB_CENTERS, MATRIX_LEVEL_BOX, TAB_OWN, TAB_PRESET, TAB_TEMPLATE, level_box, list_tab, parse_level,
 )
-from src.endgame.formation import CARD_FOLDER, FACE_MIN_SCORE, _rank, _Template, match_scale  # noqa: E402
+from src.endgame.formation import MATRIX_MODE_BUTTON, matrix_mode_button_shown  # noqa: E402
+from src.endgame.formation import (  # noqa: E402
+    TOWER_ARROW_BOX, TOWER_FATIGUE_BOXES, parse_tower_fatigue, tower_fatigue_arrow, tower_fatigue_boxes,
+)
+from src.endgame.formation import CARD_FOLDER, CARD_MIN_MARGIN, FACE_MIN_SCORE, _rank, _Template, match_scale  # noqa: E402
 
 GOLD_BGR =tuple(int(value) for value in cv2.cvtColor(np.uint8([[[25, 110, 240]]]), cv2.COLOR_HSV2BGR)[0, 0])
 
@@ -121,6 +129,23 @@ class CardTest(unittest.TestCase):
                 paste_head(frame, self.library, name, cx - 72, cy - 72, 144)
         self.assertEqual(preview_names(read_preview(frame, self.names, self.library)), ('Hsin', 'Lily', None))
 
+    def test_record_team(self):
+        """深塔层列表每层的三个小圆头像: 只露出头像中间一块, 大小、偏多少每人不一样。空位不算人。"""
+        page = blank(value=90)
+        for floor, slot, name, size, shift in ((1, 0, 'Hsin', 124, 3), (1, 2, 'Lily', 134, -10), (3, 1, 'Hsin', 116, 0)):
+            cx, cy = RECORD_XS[slot], RECORD_YS[floor]
+            plain = page.copy()
+            paste_head(page, self.library, name, cx + shift - size // 2, cy - size // 2, size)
+            shown = cv2.circle(np.zeros(page.shape[:2], np.uint8), (cx, cy), 46, 255, -1)
+            page[shown == 0] = plain[shown == 0]
+            cv2.circle(page, (cx, cy), 58, (220, 220, 220), 3)
+        for width in (2560, 1920, 1280):
+            frame = cv2.resize(page, (width, width * 9 // 16), interpolation=cv2.INTER_AREA)
+            for floor, team in {1: ('Hsin', 'Lily'), 2: (), 3: ('Hsin',), 4: ()}.items():
+                with self.subTest(width=width, floor=floor):
+                    self.assertEqual(read_record_team(frame, floor, self.names, self.library), team)
+        self.assertEqual(read_record_team(page, 1, ['Suisui', 'Lily'], self.library), ('Lily',))  # 没给的人不猜
+
 
 class ElementTest(unittest.TestCase):
     def card(self, frame, hue, saturation=200, left=354, top=522):
@@ -185,6 +210,25 @@ class ModePanelTest(unittest.TestCase):
         self.assertIsNone(parse_mode_label('无法切换', choices))
         self.assertIsNone(parse_mode_label('', choices))
 
+    def test_matrix_button(self):
+        """矩阵编队页的 ✦ 挨着「前往」: 白圈在才算有, 只有「前往」那条白的不算(1080p 一样)。"""
+        for width in (2560, 1920):
+            k = width / 2560
+
+            def point(x, y):
+                return round(x * k), round(y * k)
+
+            with self.subTest(width=width):
+                frame = blank(width)
+                cv2.rectangle(frame, point(1846, 1262), point(2430, 1336), (255, 250, 245), -1)  # 「前往」
+                self.assertFalse(matrix_mode_button_shown(frame))
+                x, y = MATRIX_MODE_BUTTON
+                cv2.circle(frame, point(x, y), round(36 * k), (255, 255, 255), -1)
+                star = np.array([point(x, y - 26), point(x + 8, y - 8), point(x + 26, y), point(x + 8, y + 8),
+                                 point(x, y + 26), point(x - 8, y + 8), point(x - 26, y), point(x - 8, y - 8)])
+                cv2.fillPoly(frame, [star], (50, 50, 50))
+                self.assertTrue(matrix_mode_button_shown(frame))
+
 
 class VariantLibraryTest(unittest.TestCase):
     """皮肤头像(assets/char_heads/variants, 随程序发)和学到的卡面: 列表里的卡拿默认 + 皮肤一起比。"""
@@ -206,8 +250,24 @@ class VariantLibraryTest(unittest.TestCase):
             floors = [template.floor for template in self.library.templates(name, 90, 'card')]
             self.assertEqual(floors, [-1.0] * (1 + variants) + [FACE_MIN_SCORE] * cards)  # 截的卡面带分数下限
 
+    def test_face_on_a_borderline_card(self):
+        # 爱弥斯没换皮肤, 头像素材和列表卡面也只有 0.72 分、比第二像高 0.07(差 0.01 没认出, 12-30 矩阵换成了凑数队)
+        path = CARD_FOLDER / 'Aemeath__card.png'
+        if not path.is_file():
+            self.skipTest('没有爱弥斯的卡面')
+        frame = blank()
+        frame[522:702, 354:534] = cv2.resize(read_bgra(path)[:, :, :3], (180, 180), interpolation=cv2.INTER_CUBIC)
+        for width in (2560, 1920):
+            shot = frame if width == 2560 else cv2.resize(frame, (width, width * 9 // 16), interpolation=cv2.INTER_AREA)
+            with self.subTest(width=width):
+                hit = find_card(shot, 'Aemeath', self.names, self.library)
+                self.assertIsNotNone(hit)
+                self.assertGreater(hit.score, 0.9)
+                self.assertGreater(hit.margin, 0.2)
+
     def test_shipped_card_faces(self):
-        # 今汐皮肤的头像素材和列表卡面只有 0.75 分, 1080p 下和第二像分不开: cards 里放 2K 截的卡面, 各分辨率都认得
+        # 今汐皮肤只拿抠出来的头像比只有 0.75 分, 1080p 下和第二像分不开: 有 2K 截的卡面认得;
+        # 没截过卡面的(玩家没有的角色、别的皮肤)靠头像贴卡底色, 也要认得
         path = CARD_FOLDER / 'Jinhsi__skin1.png'
         if not path.is_file():
             self.skipTest('没有今汐的卡面')
@@ -223,8 +283,36 @@ class VariantLibraryTest(unittest.TestCase):
                     self.assertIsNotNone(hit)
                     self.assertGreater(hit.score, 0.9)
                     self.assertAlmostEqual(hit.card_left / (width / 2560), 354, delta=4)
-                    old = find_card(shot, 'Jinhsi', plain.all_names(), plain)
-                    self.assertTrue(old is None or old.score < 0.9)
+                    bare = find_card(shot, 'Jinhsi', plain.all_names(), plain)
+                    self.assertIsNotNone(bare)
+                    self.assertGreater(bare.score, 0.85)
+                    self.assertGreater(bare.margin, 0.15)
+
+    def test_cards_never_photographed(self):
+        # 12-30: 作者没有的角色截不到卡面, 模板角色里的莫宁(默认外观)也没截过: 头像画在卡上(底色和代码里的差一点、
+        # 左上元素图标、右下疲劳牌子和金箭头都盖着), 1080p 下每个都得认准
+        missing = [name for name in self.names if not list(CARD_FOLDER.glob(f'{name}__card.png'))]
+        self.assertIn('Mornye', missing)
+        spots = [(x, y) for y in (268, 522, 776) for x in CARD_COLUMNS]
+        for start in range(0, len(missing), len(spots)):
+            part = missing[start:start + len(spots)]
+            frame = blank()
+            for name, (x, y) in zip(part, spots):
+                head = cv2.resize(read_bgra(HEAD_FOLDER / f'{name}.png'), (180, 180), interpolation=cv2.INTER_CUBIC)
+                alpha = head[:, :, 3:].astype(np.float32) / 255
+                back = np.linspace(38, 70, 180, dtype=np.float32)[:, None, None]  # 上暗下亮的卡底
+                card = (head[:, :, :3] * alpha + back * (1 - alpha)).astype(np.uint8)
+                cv2.circle(card, (26, 26), 24, (30, 30, 30), -1)
+                card[132:] = card[132:] // 2
+                card[90:134, 140:178] = (60, 200, 250)
+                frame[y:y + 180, x:x + 180] = card
+            shot = cv2.resize(frame, (1920, 1080), interpolation=cv2.INTER_AREA)
+            for name, (x, y) in zip(part, spots):
+                with self.subTest(name=name):
+                    hit = identify_card_at(shot, x, y, self.names, self.library)
+                    self.assertEqual(hit.name, name)
+                    self.assertGreater(hit.score, 0.85)
+                    self.assertGreater(hit.margin, 0.12)
 
     def test_face_floor(self):
         # 截的卡面连卡底一起截的, 比别人的卡也有 0.7 分: 低于 FACE_MIN_SCORE 当没比, 不顶成第二像、不吃掉差距
@@ -260,8 +348,13 @@ class VariantLibraryTest(unittest.TestCase):
         self.assertIsNotNone(hit)
         self.assertEqual((round(hit.card_left), round(hit.card_top)), (566, 522))
         with tempfile.TemporaryDirectory() as empty:
-            plain = HeadLibrary(variant_folder=empty)  # 只有默认头像: 认不出穿皮肤的琳奈
-            self.assertIsNone(find_card(frame, 'Linnai', plain.all_names(), plain))
+            # 只有默认头像: 差别大的皮肤(今汐)认不出, 也不能认成别人
+            plain = HeadLibrary(variant_folder=empty, card_folder=empty)
+            frame = blank()
+            paste_image(frame, read_bgra(VARIANT_FOLDER / 'Jinhsi__skin1.png'), 566, 522, 180)
+            self.assertIsNone(find_card(frame, 'Jinhsi', plain.all_names(), plain))
+            found = identify_card_at(frame, 566, 522, plain.all_names(), plain)
+            self.assertLess(found.margin, CARD_MIN_MARGIN)
 
     def test_female_rover_preview(self):
         path = VARIANT_FOLDER / 'Rover__female.png'
@@ -404,6 +497,9 @@ class UnknownCardsTest(unittest.TestCase):
         ice = unknown_cards(frame, self.names, self.library, element=Elements.ICE)
         self.assertEqual(where(ice), [(354, 522)])
         self.assertEqual((ice[0].x, ice[0].y), card_click_point(frame, 354, 522))
+        # 正在找的人: 这会儿分够了也要给出来(找的时候差一点没认出, 回到顶偏几个像素又认得了)
+        hsin = unknown_cards(frame, self.names, self.library, target='Hsin')
+        self.assertEqual(where(hsin), [(142, 522), (354, 522), (778, 522)])
 
 
 class ListSignatureTest(unittest.TestCase):
@@ -486,6 +582,15 @@ class BuffPageTest(unittest.TestCase):
         self.assertIsNone(buff_pending(self.frame(hover=4)))  # 鼠标停着的那张亮一点, 不算点中
         self.assertIsNone(buff_pending(blank(value=45)))
 
+    def test_tabs(self):
+        """12-29(S3)增幅回路页多了「通常回路」「特殊回路」页签: 选着的底色亮; 没有页签的老版式 None。"""
+        self.assertIsNone(buff_tab(self.frame()))
+        for tab in (BUFF_TAB_NORMAL, BUFF_TAB_SPECIAL):
+            frame = self.frame()
+            for name, (x1, y1, x2, y2) in BUFF_TAB_SPOTS.items():
+                cv2.rectangle(frame, (x1 - 10, y1 - 10), (x2 + 10, y2 + 10), (240,) * 3 if name == tab else (80,) * 3, -1)
+            self.assertEqual(buff_tab(frame), tab)
+
     def test_confirm_button(self):
         self.assertTrue(buff_confirm_enabled(self.frame(pending=2, confirm_on=True)))
         self.assertFalse(buff_confirm_enabled(self.frame()))
@@ -514,6 +619,42 @@ class MatrixFormationTest(unittest.TestCase):
         self.assertFalse(card_exhausted(frame, 566, 522))
         self.assertEqual(fatigue_box(354, 522), (354 + 112, 522 + 128, 354 + 186, 522 + 180))
 
+    def test_tower_fatigue(self):
+        """深塔卡上「⚡10 ❯ ⚡6」(12-17 实机, 这层扣 4 点): 左右各读两遍的原文。"""
+        cases = [
+            (['10', '110'], ['16', '16'], 10), (['+10', '10'], ['46', '16'], 10), (['y1ō', '110'], ['46', '16'], 10),
+            (['10', ''], ['46', 'F6'], 10), (['', '17'], ['43', '13'], 7), (['7', '47'], ['13', '3'], 7),
+            (['4', '24'], ['10', '40'], 4), (['94', '4'], ['40', '10'], 4), (['44', '14'], ['10', '10'], 4),
+            (['', ''], ['2', '42'], 2), (['-', ''], ['72', '\\2'], 2),  # 记录里的人只写一个数
+            (['', ''], ['', ''], None), ([], [], None),
+        ]
+        for lefts, rights, left in cases:
+            with self.subTest(lefts=lefts, rights=rights):
+                self.assertEqual(parse_tower_fatigue(lefts, rights, 4), left)
+        self.assertEqual(parse_tower_fatigue(['1'], ['0'], 1), 1)  # 扣 1 点的层
+        # 左边没读出来但中间有箭头: 写的是两个数(菲比 1080p 实读), 别当成只剩 5
+        self.assertEqual(parse_tower_fatigue(['', ''], ['45', '$F5r'], 5, arrow=True), 10)
+        self.assertEqual(parse_tower_fatigue(['', ''], ['45', '$F5r'], 5), 5)
+        boxes = tower_fatigue_boxes(354, 522)
+        self.assertEqual(boxes[0], tuple(value + (354, 522)[index % 2]
+                                         for index, value in enumerate(TOWER_FATIGUE_BOXES[0])))
+        self.assertLess(boxes[0][2], boxes[1][0])
+
+    def test_tower_fatigue_arrow(self):
+        """两个数中间的白箭头: 三种分辨率都认得; 没箭头、盖着暗带的白头发、黄字都不算。"""
+        x1, y1, x2, y2 = TOWER_ARROW_BOX
+        for width in (2560, 1920, 1280):
+            with self.subTest(width=width):
+                k = width / 2560
+                frame = blank(width, 60)
+                self.assertFalse(tower_fatigue_arrow(frame, 354, 522))
+                frame[int((522 + y1) * k):int((522 + y2) * k), int((354 + x1) * k):int((354 + x2) * k)] = (170, 175, 180)
+                self.assertFalse(tower_fatigue_arrow(frame, 354, 522))
+                points = np.array([(110, 140), (122, 154), (110, 168)], np.float32) + (354, 522)
+                cv2.polylines(frame, [np.int32(points * k)], False, (255, 255, 255), max(1, round(5 * k)))
+                self.assertTrue(tower_fatigue_arrow(frame, 354, 522))
+        self.assertFalse(tower_fatigue_arrow(blank(), 354, 1440))  # 出了画面
+
     def test_parse_fatigue_and_ocr_image(self):
         self.assertEqual([parse_fatigue(text) for text in ('42', '⚡1', '12', '40', '', None)], [2, 1, 2, 0, None, None])
         image = np.zeros((52, 74, 3), np.uint8)
@@ -527,6 +668,13 @@ class MatrixFormationTest(unittest.TestCase):
         self.assertEqual(int(mask[30 + 3 * 3, 30 + 61 * 3, 0]), 255)  # 黄点去掉了
         self.assertEqual(int(mask[30 + 5 * 3, 30 + 5 * 3, 0]), 255)  # 底
         self.assertEqual(int(mask[5, 5, 0]), 255)  # 补的边
+
+    def test_fatigue_readers(self):
+        # 1080p 的疲劳牌子先放到 2560 下的大小再读(直接读 159 张卡漏 4 张); 2560 和 4K 原样
+        self.assertEqual(fatigue_readers(1), (fatigue_ocr_image, fatigue_mask_image))
+        self.assertEqual(fatigue_readers(1.5), (fatigue_ocr_image, fatigue_mask_image))
+        small = np.zeros((39, 56, 3), np.uint8)
+        self.assertEqual([reader(small).shape for reader in fatigue_readers(0.75)], [(52 * 3 + 60, 75 * 3 + 60, 3)] * 2)
 
     def test_level_and_list_tabs(self):
         # 卡底下等级: 放大了读多半是「Lv.90」, 偶尔丢字(12-09 实机 OCR 出来的样子)
@@ -549,7 +697,7 @@ class MatrixFormationTest(unittest.TestCase):
     def test_team_circles(self):
         frame = blank(value=210)  # 编队页那一条是浅色底
         (x1, y1), (x2, y2), (x3, y3) = TEAM_CIRCLES
-        paste_head(frame, self.library, 'Hsin', x1 - 72, y1 - 72, 144)
+        paste_head(frame, self.library, 'Hsin', x1 - 90, y1 - 90, 180)
         blocks = np.kron(np.random.default_rng(5).integers(0, 255, (18, 18)), np.ones((8, 8))).astype(np.uint8)
         frame[y2 - 72:y2 + 72, x2 - 72:x2 + 72] = cv2.merge([blocks, blocks, blocks])  # 有人, 素材里没有
         cv2.line(frame, (x3 - 20, y3), (x3 + 20, y3), (90, 90, 90), 4)  # 空圆圈中间的「+」
@@ -558,6 +706,68 @@ class MatrixFormationTest(unittest.TestCase):
         self.assertEqual(read_team_circles(frame, self.names, self.library), ('Hsin', UNKNOWN_MEMBER, None))
         small = cv2.resize(frame, (1920, 1080), interpolation=cv2.INTER_AREA)
         self.assertEqual(read_team_circles(small, self.names, self.library), ('Hsin', UNKNOWN_MEMBER, None))
+
+    def test_aid_list_first_row(self):
+        """选献祭的列表没有页签, 高出 92: 第一行照编队的范围看不到(12-30 实机漏了洛可可), 照 AID_LIST 认得到。"""
+        frame = blank()
+        paste_head(frame, self.library, 'Roccia', CARD_COLUMNS[3], 185, 180)
+        self.assertIsNone(find_card(frame, 'Roccia', self.names, self.library))
+        hit = find_card(frame, 'Roccia', self.names, self.library, layout=AID_LIST)
+        self.assertEqual(hit.card_left, CARD_COLUMNS[3])
+        self.assertAlmostEqual(hit.card_top, 185, delta=2)
+        frame[177:1197, 997:1001] = 226  # 细线
+        frame[177:716, 994:1004] = 190  # 滑块在顶上
+        self.assertEqual(list_scrollbar(frame, span=AID_SCROLLBAR_SPAN), (177, 715))
+
+    def test_aid_circles(self):
+        """特殊回路页: 献祭的三个圆圈照编队页的认法, 选满「确认」才从灰变白。"""
+        frame = blank(value=210)
+        for (x, y), name in zip(AID_CIRCLES, ('Roccia', 'Xiangliyao', 'Rebecca')):
+            cv2.circle(frame, (x, y), 76, TEAM_CIRCLE_BACK, -1)  # 头像透明的地方露出圆圈的深底色
+            paste_head(frame, self.library, name, x - 84, y - 84, 168)
+        self.assertEqual(read_team_circles(frame, self.names, self.library, AID_CIRCLES),
+                         ('Roccia', 'Xiangliyao', 'Rebecca'))
+        x1, y1, x2, y2 = AID_CONFIRM_REF
+        frame[y1:y2, x1:x2] = 26
+        self.assertFalse(buff_confirm_enabled(frame, AID_CONFIRM_REF))
+        frame[y1:y2, x1:x2] = 254
+        self.assertTrue(buff_confirm_enabled(frame, AID_CONFIRM_REF))
+        x1, y1, x2, y2 = BUFF_SLOT_BOX
+        for color, aid in (((140, 140, 141), False), ((84, 77, 64), False), ((138, 137, 189), True)):  # 普通 / 空 / 算力支援
+            frame[y1:y2, x1:x2] = color
+            self.assertEqual(aid_in_slot(frame), aid)
+
+    def test_team_circle_off_centre(self):
+        """圆圈里的头像比 12-14 量的大、还会偏(12-29 莉莉偏左 14 像素): 照样认对; 皮肤、补的圆头像(白芷)也认。"""
+        frame = blank(value=210)
+        (x1, y1), (x2, y2), (x3, y3) = TEAM_CIRCLES
+        for center in TEAM_CIRCLES:
+            cv2.circle(frame, center, 76, TEAM_CIRCLE_BACK, -1)  # 头像透明的地方露出圆圈的深底色
+        paste_head(frame, self.library, 'Lily', x1 - 84 - 14, y1 - 84, 168)
+        paste_head(frame, self.library, 'Suoming', x2 - 90 + 8, y2 - 90 + 6, 180)
+        circle = read_bgra(HEAD_FOLDER / 'circles' / 'Baizhi.png')
+        if circle.shape[2] == 3:
+            circle = cv2.cvtColor(circle, cv2.COLOR_BGR2BGRA)
+        paste_image(frame, circle, x3 - 80, y3 - 80, 160)
+        want = 'Lily', 'Suoming', 'Baizhi'
+        self.assertEqual(read_team_circles(frame, self.names, self.library), want)
+        small = cv2.resize(frame, (1920, 1080), interpolation=cv2.INTER_AREA)
+        self.assertEqual(read_team_circles(small, self.names, self.library), want)
+
+    def test_card_boosted(self):
+        """疲劳牌子上面的金箭头 = 这期共鸣者强化有他; 整片金发(12-29 维里奈)不算。"""
+        gold = (60, 200, 250)
+        frame = blank(value=60)
+        x1, y1, x2, y2 = BOOST_ARROW_BOX
+        for column, shape in ((142, True), (354, False)):
+            if shape:
+                points = np.array(BOOST_ARROW_SHAPE, np.int32) + (column + x1, 522 + y1)
+                cv2.fillPoly(frame, [points], gold)
+            else:
+                cv2.rectangle(frame, (column + x1, 522 + y1), (column + x2, 522 + y2), gold, -1)
+        small = cv2.resize(frame, (1920, 1080), interpolation=cv2.INTER_AREA)
+        for image, k in ((frame, 1), (small, 0.75)):
+            self.assertEqual([card_boosted(image, column * k, 522 * k) for column in (142, 354, 566)], [True, False, False])
 
     def test_buff_slot(self):
         frame = blank()

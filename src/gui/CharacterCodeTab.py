@@ -3,11 +3,12 @@ import json
 import re
 import threading
 from datetime import datetime
+from functools import cmp_to_key
 from pathlib import Path
 
-from PySide6.QtCore import QPointF, Qt, QSize, QUrl, Signal
+from PySide6.QtCore import QCollator, QLocale, QPointF, QRect, Qt, QSize, QUrl, Signal
 from PySide6.QtGui import (
-    QColor, QDesktopServices, QFontMetricsF, QPainter, QPixmap, QTextCursor, QTextFormat, QTextLayout,
+    QColor, QDesktopServices, QFont, QFontMetrics, QPainter, QPalette, QPixmap, QTextCursor, QTextFormat,
 )
 from PySide6.QtWidgets import (
     QApplication, QFileDialog, QAbstractItemView, QGridLayout, QHBoxLayout, QHeaderView, QLabel,
@@ -46,7 +47,7 @@ from src.char.CharFactory import apply_team_char_classes, char_dict
 from src.char.CustomCharLoader import (
     TEAM_CODE_MODE_BUILTIN, TEAM_CODE_MODE_IMPORT, TEAM_CODE_STATE_NONE,
     changed_import_members, create_custom_team, delete_custom_team, drifted_team_members,
-    export_custom_team, get_english_char_name,
+    export_custom_team, get_custom_team_folder, get_english_char_name,
     import_custom_team, inspect_team_archive, keep_drifted_code_as_import, list_custom_teams, normalize_custom_teams,
     normalize_team, read_builtin_char_code, read_team_char_code, read_team_manifest,
     save_team_code_as_import, switch_all_teams_code_mode, switch_team_code_mode, team_code_state,
@@ -78,6 +79,17 @@ STATE_DOT_SIZE = 14
 STATE_DOT_CORE_SIZE = 8
 STATE_DOT_HALO_ALPHA = 60
 TEAM_CODE_STATE_ROLE = Qt.UserRole + 1
+TEAM_ORDER_ROLE = Qt.UserRole + 2  # 三个类名, 主C在最前
+TEAM_NAMES_ROLE = Qt.UserRole + 3  # 和上面一一对应的界面语言名字
+TEAM_GROUP_START_ROLE = Qt.UserRole + 4  # 这一行换了主C, 上面画一条分隔线
+TEAM_RECOMMENDED_ROLE = Qt.UserRole + 5
+
+# 队伍列表一行的尺寸: 圆点 | 主C头像(大一号) 队友头像 x2 | 主C名 / 队友名
+TEAM_ROW_HEIGHT = 44
+TEAM_DIVIDER_HEIGHT = 9
+TEAM_MAIN_HEAD_SIZE = 38
+TEAM_MATE_HEAD_SIZE = 32
+TEAM_HEAD_GAP = 3
 
 
 TEAM_DOT_CUSTOM = "custom"
@@ -95,58 +107,170 @@ def team_state_color(state):
     return QColor(dark if theme.is_dark() else light)
 
 
-def _text_middle_y(option, text_rect):
-    """Y of the middle of a full height glyph, laid out the way QCommonStyle lays out a
-    single line of item text: the line box is centered with integer math."""
-    layout = QTextLayout(option.text, option.font)
-    layout.beginLayout()
-    line = layout.createLine()
-    layout.endLayout()
-    top = text_rect.y() + int((text_rect.height() - int(line.height())) / 2)
-    glyph = QFontMetricsF(option.font).tightBoundingRect("中")
-    return top + line.ascent() + glyph.center().y()
+ROLE_RANK = {"MainDps": 0, "SubDps": 1, "Healer": 2}
+ROLE_RANK_OVERRIDES = {
+    "Rover": 1.5,
+    **{name: 2.5 for name in (
+        "ShoreKeeper", "Verina", "Mornye", "Suisui", "Baizhi", "Youhu", "Lily", "Jianxin", "Taoqi")},
+}
+
+
+def _char_roles():
+    """{类名: 排序档位}, 同时认英文显示名(工坊索引里写的是显示名)。"""
+    roles = {}
+    for info in char_dict.values():
+        class_name = info["cls"].__name__
+        rank = ROLE_RANK_OVERRIDES.get(class_name)
+        if rank is None:
+            rank = ROLE_RANK.get(str(getattr(info.get("char_type"), "value", "")), 3)
+        roles[class_name.casefold()] = rank
+        roles[get_english_char_name(class_name).casefold()] = rank
+    return roles
+
+
+def team_display_order(names, team=None):
+    """把三个角色排成 主C、副C、辅助。"""
+    roles = _char_roles()
+    sizes = {}
+    if team is not None:
+        try:
+            folder = get_custom_team_folder(team)
+            for name in names:
+                path = folder / f"{name}.py"
+                sizes[name] = path.stat().st_size if path.is_file() else 0
+        except (OSError, ValueError):
+            sizes = {}
+    return sorted(names, key=lambda name: (
+        roles.get(str(name).strip().casefold(), 3),
+        -sizes.get(name, 0),
+        get_english_char_name(str(name).strip()).casefold(),
+    ))
+
+
+def _pinyin_sort_name(name):
+    # 系统的拼音排序把「长离」的长读成 zhang, 会排到最后去
+    return name.replace("长", "常").replace("長", "常")
+
+
+def team_list_rows(teams, name_of):
+    """队伍列表的顺序: 同一个主C的队挨在一起, 主C按拼音(其他语言按字母)排, 组里再按队友排。"""
+    collator = QCollator(QLocale(QLocale.Chinese, QLocale.China))
+    collator.setCaseSensitivity(Qt.CaseInsensitive)
+
+    def compare(left, right):
+        for left_name, right_name in zip(left[2], right[2]):
+            result = collator.compare(_pinyin_sort_name(left_name), _pinyin_sort_name(right_name))
+            if result:
+                return result
+        return (left[1] > right[1]) - (left[1] < right[1])
+
+    rows = []
+    for team in teams:
+        order = team_display_order(team, team)
+        rows.append((team, order, [name_of(class_name) for class_name in order]))
+    return sorted(rows, key=cmp_to_key(compare))
+
+
+def team_matches_search(query, class_names, names):
+    """搜索框: 空格或逗号隔开的几个词都要能在这队的角色名里找到, 中英文名都认。"""
+    text = "\n".join([*names, *class_names, *(get_english_char_name(name) for name in class_names)]).casefold()
+    return all(word in text for word in re.split(r"[\s,，、]+", query.casefold()) if word)
+
+
+def team_head_pixmap(class_name, size, form=None, widget=None):
+    """assets/char_heads 的头像(和自动打本页同一套); 漂泊者带形态角标。"""
+    from src.gui.EndgameTab import head_pixmap, screen_ratio
+    from src.char.TeamDetails import rover_form_element
+    return head_pixmap(class_name, size, screen_ratio(widget), rover_form_element(form) if form else None)
 
 
 class TeamListDelegate(QStyledItemDelegate):
-    """Paints the code state dot of a team level with the middle of its name.
+    """队伍列表的一行: 代码状态圆点、三个头像、主C名(粗)和队友名(小灰字); 换主C的地方上面留一条分隔线。"""
 
-    An icon would be centered on the row, while the text lands up to two pixels lower
-    depending on the font and the scale factor, so the dot is painted here instead.
-    """
-
-    def initStyleOption(self, option, index):
-        super().initStyleOption(option, index)
-        if index.data(TEAM_CODE_STATE_ROLE) is not None:
-            # keep the room of an icon in front of the name, paint() fills it
-            option.features |= QStyleOptionViewItem.HasDecoration
-            option.decorationSize = QSize(STATE_DOT_SIZE, STATE_DOT_SIZE)
+    def sizeHint(self, option, index):
+        divider = TEAM_DIVIDER_HEIGHT if index.data(TEAM_GROUP_START_ROLE) else 0
+        return QSize(100, TEAM_ROW_HEIGHT + divider)
 
     def paint(self, painter, option, index):
         opt = QStyleOptionViewItem(option)
-        super().paint(painter, option, index)
-        state = index.data(TEAM_CODE_STATE_ROLE)
+        self.initStyleOption(opt, index)
+        opt.text = ""
+        text_color = opt.palette.color(QPalette.Text)
+        painter.save()
+        painter.setRenderHint(QPainter.Antialiasing)
+        painter.setRenderHint(QPainter.SmoothPixmapTransform)
+        if index.data(TEAM_GROUP_START_ROLE):
+            line = QColor(text_color)
+            line.setAlpha(40)
+            painter.fillRect(QRect(opt.rect.left() + 8, opt.rect.top() + TEAM_DIVIDER_HEIGHT // 2,
+                                   opt.rect.width() - 16, 1), line)
+            opt.rect.setTop(opt.rect.top() + TEAM_DIVIDER_HEIGHT)
+        style = opt.widget.style() if opt.widget else QApplication.style()
+        style.drawControl(QStyle.CE_ItemViewItem, opt, painter, opt.widget)
+        rect = opt.rect
+        if index.data(TEAM_RECOMMENDED_ROLE):
+            rec_bg = QColor(46, 160, 67, 45) if theme.is_dark() else QColor(46, 160, 67, 36)
+            painter.setPen(Qt.NoPen)
+            painter.setBrush(rec_bg)
+            painter.drawRoundedRect(rect.adjusted(2, 1, -2, -1), 6, 6)
+        if opt.state & QStyle.State_Selected:
+            selected = team_state_color(TEAM_CODE_MODE_IMPORT)
+            selected.setAlpha(45)
+            painter.setPen(Qt.NoPen)
+            painter.setBrush(selected)
+            painter.drawRoundedRect(rect.adjusted(2, 1, -2, -1), 6, 6)
+        self._paint_dot(painter, rect, index.data(TEAM_CODE_STATE_ROLE))
+        x = rect.left() + 13 + STATE_DOT_SIZE
+        for position, class_name in enumerate(index.data(TEAM_ORDER_ROLE) or ()):
+            size = TEAM_MATE_HEAD_SIZE if position else TEAM_MAIN_HEAD_SIZE
+            painter.drawPixmap(QPointF(x, rect.top() + (rect.height() - size) / 2),
+                               team_head_pixmap(class_name, size, widget=opt.widget))
+            x += size + TEAM_HEAD_GAP
+        self._paint_names(painter, opt, x + 6, text_color, index.data(TEAM_NAMES_ROLE) or (),
+                          recommended=bool(index.data(TEAM_RECOMMENDED_ROLE)))
+        painter.restore()
+
+    @staticmethod
+    def _paint_dot(painter, rect, state):
         if state is None:
             return
-        self.initStyleOption(opt, index)
-        style = opt.widget.style() if opt.widget else QApplication.style()
-        icon_rect = style.subElementRect(QStyle.SE_ItemViewItemDecoration, opt, opt.widget)
-        text_rect = style.subElementRect(QStyle.SE_ItemViewItemText, opt, opt.widget)
-        # snap the core onto device pixels so it stays crisp at any scale factor
         ratio = painter.device().devicePixelRatioF()
         radius = STATE_DOT_CORE_SIZE / 2
-        x = round((icon_rect.x() + icon_rect.width() / 2 - radius) * ratio) / ratio + radius
-        y = round((_text_middle_y(opt, text_rect) - radius) * ratio) / ratio + radius
+        x = round((rect.left() + 7 + STATE_DOT_SIZE / 2 - radius) * ratio) / ratio + radius
+        y = round((rect.top() + rect.height() / 2 - radius) * ratio) / ratio + radius
         color = team_state_color(state)
         halo = QColor(color)
         halo.setAlpha(STATE_DOT_HALO_ALPHA)
-        painter.save()
-        painter.setRenderHint(QPainter.Antialiasing)
         painter.setPen(Qt.NoPen)
         painter.setBrush(halo)
         painter.drawEllipse(QPointF(x, y), STATE_DOT_SIZE / 2, STATE_DOT_SIZE / 2)
         painter.setBrush(color)
         painter.drawEllipse(QPointF(x, y), radius, radius)
-        painter.restore()
+
+    @staticmethod
+    def _paint_names(painter, opt, x, color, names, recommended=False):
+        main_font = QFont(opt.font)
+        main_font.setBold(True)
+        mate_font = QFont(opt.font)
+        if mate_font.pixelSize() > 0:
+            mate_font.setPixelSize(max(10, mate_font.pixelSize() - 1))
+        else:
+            mate_font.setPointSizeF(max(7.0, mate_font.pointSizeF() - 0.75))
+        mate_color = QColor(color)
+        mate_color.setAlpha(160)
+        main_text = names[0] if names else ""
+        if recommended:
+            main_text = format_recommended_label(main_text)
+        lines = [(main_text, main_font, color), (" · ".join(names[1:]), mate_font, mate_color)]
+        heights = [QFontMetrics(font).height() for _text, font, _color in lines]
+        width = opt.rect.right() - x - 4
+        y = opt.rect.top() + (opt.rect.height() - sum(heights)) // 2
+        for (text, font, line_color), height in zip(lines, heights):
+            painter.setFont(font)
+            painter.setPen(line_color)
+            painter.drawText(QRect(x, y, width, height), Qt.AlignLeft | Qt.AlignVCenter | Qt.TextSingleLine,
+                             QFontMetrics(font).elidedText(text, Qt.ElideRight, width))
+            y += height
 
 
 def team_dot_state(team, state):
@@ -576,15 +700,44 @@ def translate_ui(message):
 
     # Prefer exact locale match before falling back to 2-letter language prefix
     # so zh_TW does not get shadowed by zh_CN.
-    if locale_str in _locale_fallbacks and message in _locale_fallbacks[locale_str]:
-        return _locale_fallbacks[locale_str][message]
-    for loc_key, d in _locale_fallbacks.items():
-        if locale_str and loc_key.startswith(locale_str[:2]):
-            if message in d:
+    from src.gui.team_details_i18n import TEAM_DETAILS_TRANSLATIONS
+    for table in (_locale_fallbacks, TEAM_DETAILS_TRANSLATIONS):
+        if locale_str in table and message in table[locale_str]:
+            return table[locale_str][message]
+    for table in (_locale_fallbacks, TEAM_DETAILS_TRANSLATIONS):
+        for loc_key, d in table.items():
+            if locale_str and loc_key.startswith(locale_str[:2]) and message in d:
                 return d[message]
 
     # Default to English (source text)
     return message
+
+
+def team_head_uri(class_name):
+    """富文本(悬停卡片)里用的头像地址; 没有图返回 None。"""
+    path = (Path("assets") / "char_heads" / f"{class_name}.png").resolve()
+    return QUrl.fromLocalFile(str(path)).toString() if path.is_file() else None
+
+
+def details_member_name(member):
+    """界面语言里的名字, 漂泊者写形态(暗主 / Havoc Rover)。"""
+    from src.char.TeamDetails import ROVER_FORMS, ROVER_FORM_TEXT
+    if member.get("char") == "Rover" and member.get("form") in ROVER_FORMS:
+        return translate_ui(ROVER_FORM_TEXT[member["form"]])
+    return translate_ui(get_english_char_name(member.get("char")))
+
+
+def details_card_text(details, notes_limit=None):
+    from src.char.TeamDetails import card_html
+    return card_html(details, translate_ui, details_member_name, team_head_uri, notes_limit=notes_limit)
+
+
+def self_named(text):
+    """队伍说明第一行是否已经写了角色名/自命名。"""
+    from src.char.TeamDetails import _notes_lines
+    if isinstance(text, dict):
+        return bool(_notes_lines(text))
+    return bool(str(text or "").strip())
 
 
 def confirmation_dialog(title, content, parent):
@@ -1180,6 +1333,11 @@ class CharacterCodeTab(CustomTab):
         self.current_team_label.setWordWrap(True)
         self.current_team_label.setStyleSheet("color: gray; font-size: 11px;")
         left_layout.addWidget(self.current_team_label)
+        self.team_search_edit = QLineEdit(left)
+        self.team_search_edit.setPlaceholderText("搜索角色（中/英文）")
+        self.team_search_edit.setClearButtonEnabled(True)
+        self.team_search_edit.textChanged.connect(self._apply_team_filter)
+        left_layout.addWidget(self.team_search_edit)
         self.team_list = QListWidget(left)
         self.team_list.setMinimumWidth(210)
         self.team_list.setMaximumWidth(300)
@@ -1378,28 +1536,32 @@ class CharacterCodeTab(CustomTab):
             teams = [recommended_team] + [t for t in teams if t != recommended_team]
         self.team_list.blockSignals(True)
         self.team_list.clear()
-        rec_bg = QColor(46, 160, 67, 45) if theme.is_dark() else QColor(46, 160, 67, 36)
-        selected_row = -1
-        for row, team in enumerate(teams):
-            display_team = sorted(team, key=lambda name: get_english_char_name(name).casefold())
-            label = ", ".join(self.tr(get_english_char_name(name)) for name in display_team)
+        rows = team_list_rows(teams, lambda name: self.tr(get_english_char_name(name)))
+        if recommended_team is not None:
+            rows = [r for r in rows if r[0] == recommended_team] + [r for r in rows if r[0] != recommended_team]
+        for team, order, names in rows:
             is_recommended = recommended_team is not None and team == recommended_team
+            label = ", ".join(names)
             if is_recommended:
                 label = format_recommended_label(label)
             item = QListWidgetItem(label)
             item.setData(Qt.UserRole, list(team))
+            item.setData(TEAM_ORDER_ROLE, order)
+            item.setData(TEAM_NAMES_ROLE, names)
+            item.setData(TEAM_RECOMMENDED_ROLE, is_recommended)
             self._mark_team_state(item, team_dot_state(team, states[team]))
-            if is_recommended:
-                item.setBackground(rec_bg)
-                font = item.font()
-                font.setBold(True)
-                item.setFont(font)
             self.team_list.addItem(item)
-            if team == selected_team:
-                selected_row = row
+        self._apply_team_filter()
+        selected_row = self._team_row(selected_team)
+        if selected_row >= 0:
+            if selected_team != self.current_team and self.team_list.item(selected_row).isHidden():
+                self.team_search_edit.clear()
+        elif teams:
+            visible = [row for row in range(self.team_list.count()) if not self.team_list.item(row).isHidden()]
+            if not visible:
+                self.team_search_edit.clear()
+            selected_row = visible[0] if visible else 0
         self.team_list.blockSignals(False)
-        if selected_row < 0 and teams:
-            selected_row = 0
         if selected_row >= 0:
             self.team_list.setCurrentRow(selected_row)
         else:
@@ -1415,21 +1577,42 @@ class CharacterCodeTab(CustomTab):
     def _mark_team_state(item, state):
         """TeamListDelegate paints the dot of the state in front of the team name."""
         item.setData(TEAM_CODE_STATE_ROLE, state)
-        item.setToolTip(team_state_tooltip(state))
+        item.setToolTip(f"{item.text()}\n{team_state_tooltip(state)}")
+
+    def _team_row(self, team):
+        """队伍在列表里的行号, 没有就是 -1。"""
+        for row in range(self.team_list.count() if team else 0):
+            if normalize_team(self.team_list.item(row).data(Qt.UserRole)) == team:
+                return row
+        return -1
+
+    def _apply_team_filter(self, *_args):
+        """按搜索框藏掉对不上的队, 分隔线按剩下的重画; 正在编辑的队伍不受影响。"""
+        query = self.team_search_edit.text() if hasattr(self, "team_search_edit") else ""
+        previous_main = None
+        for row in range(self.team_list.count()):
+            item = self.team_list.item(row)
+            order = item.data(TEAM_ORDER_ROLE)
+            matched = team_matches_search(query, order, item.data(TEAM_NAMES_ROLE))
+            item.setHidden(not matched)
+            if matched and order:
+                item.setData(TEAM_GROUP_START_ROLE, previous_main not in (None, order[0]))
+                previous_main = order[0]
+        self.team_list.scheduleDelayedItemsLayout()
+        current = self.team_list.currentItem()
+        if current is not None and not current.isHidden():
+            self.team_list.scrollToItem(current)
+        else:
+            self.team_list.scrollToTop()
 
     def _refresh_team_state_marker(self):
-        """Patch the marker of the current row after a single team switch.
-
-        Rebuilding the whole list would drop the scroll position and re-run
-        every team on disk, while this only re-reads the states once."""
+        """Patch the marker of the current row after a single team switch."""
         teams = list_custom_teams()
         states = {team: team_code_state(team) for team in teams}
         team = self.current_team
-        for row in range(self.team_list.count()):
-            item = self.team_list.item(row)
-            if item is not None and normalize_team(item.data(Qt.UserRole)) == team:
-                self._mark_team_state(item, team_dot_state(team, states.get(team, TEAM_CODE_STATE_NONE)))
-                break
+        row = self._team_row(team) if team in states else -1
+        if row >= 0:
+            self._mark_team_state(self.team_list.item(row), team_dot_state(team, states[team]))
         self._update_switch_all_button(states)
 
     def _team_selected(self, row):
@@ -2119,6 +2302,11 @@ class CharacterCodeTab(CustomTab):
             pass
         try:
             WorkshopSource.save_index_cache(payload, WORKSHOP_CACHE_INDEX)
+        except OSError:
+            pass
+        try:
+            from src.endgame.axis_catalog import save_workshop_codes
+            save_workshop_codes(codes)
         except OSError:
             pass
         dialog.set_codes(codes)

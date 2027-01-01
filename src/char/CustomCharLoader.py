@@ -184,16 +184,38 @@ def read_team_char_code(team, char_cls):
     return read_folder_char_code(path.parent, team, char_cls)
 
 
-def read_folder_char_code(folder, team, char_cls):
+def read_folder_char_code(folder, team, char_cls, as_axis=False):
     """目录(队伍目录, 或者打本覆盖用的存档目录)里 char_cls 跑起来是哪份代码: 没有文件,
-    或者是内置模式下的内置代码副本, 就是现在的内置代码; 否则是文件里写的。"""
+    或者是内置模式下的内置代码副本, 就是现在的内置代码; 否则是文件里写的。
+    as_axis: 打本挑中了这个目录里的轴, 目录切在内置也按导入的那份(见 axis_switched_off)。"""
     class_names = normalize_team(team)
+    if as_axis and axis_switched_off(folder, class_names):
+        return (Path(folder) / f"{char_cls.__name__}{TEAM_IMPORT_SUFFIX}").read_text(encoding="utf-8")
     path = Path(folder) / f"{char_cls.__name__}.py"
     if path.is_file():
         code = path.read_text(encoding="utf-8")
         if not _runs_builtin_code(path.parent, class_names, char_cls, code):
             return code
     return read_builtin_char_code(char_cls)
+
+
+def axis_switched_off(folder, team):
+    """目录里有导入的轴, 但切在「内置代码」: 三个人都有导入副本、没写导入模式, .py 全是内置代码副本, 轴在 .import.py 里。
+    这个切换只管平时的自动战斗; 打本挑中这份轴时照样要跑它。"""
+    class_names = normalize_team(team)
+    folder = Path(folder)
+    if (_read_manifest_in(folder) or {}).get("code_mode") == TEAM_CODE_MODE_IMPORT:
+        return False
+    if not all((folder / f"{name}{TEAM_IMPORT_SUFFIX}").is_file() for name in class_names):
+        return False
+    differs = False
+    for class_name, char_cls in _team_char_classes(class_names).items():
+        path = folder / f"{class_name}.py"
+        if path.is_file() and not _runs_builtin_code(folder, class_names, char_cls, path.read_text(encoding="utf-8")):
+            return False
+        imported = (folder / f"{class_name}{TEAM_IMPORT_SUFFIX}").read_text(encoding="utf-8")
+        differs = differs or not _is_builtin_copy(imported, char_cls, {})
+    return differs
 
 
 def _normalize_code(code):
@@ -685,9 +707,15 @@ def load_team_char_class(char_cls, team, folder=None):
         return char_cls
     base = Path(folder) if folder else get_custom_team_folder(class_names)
     path = base / f"{char_cls.__name__}.py"
-    if not path.exists():
-        return char_cls
     try:
+        if folder and axis_switched_off(base, class_names):
+            return _load_team_char_class_from_file(
+                char_cls, class_names,
+                base / f"{char_cls.__name__}{TEAM_IMPORT_SUFFIX}",
+                from_override=True,
+            )
+        if not path.exists():
+            return char_cls
         if _runs_builtin_code(base, class_names, char_cls, path.read_text(encoding="utf-8")):
             return char_cls
         return _load_team_char_class_from_file(char_cls, class_names, path, from_override=bool(folder))
@@ -716,7 +744,7 @@ def _load_team_char_class_from_file(char_cls, team, path, from_override=False):
     return custom_cls
 
 
-def export_custom_team(team, destination, name, description, author, version, allow_builtin=False):
+def export_custom_team(team, destination, name, description, author, version, allow_builtin=False, details=None):
     class_names = normalize_team(team)
     values = {"name": name, "description": description, "author": author, "version": version}
     for field, value in values.items():
@@ -732,6 +760,9 @@ def export_custom_team(team, destination, name, description, author, version, al
     manifest["team"] = ", ".join(sorted(
         (get_english_char_name(class_name) for class_name in class_names), key=str.casefold
     ))
+    if details is not None:
+        from src.char.TeamDetails import DETAILS_KEY, clean_details
+        manifest[DETAILS_KEY] = clean_details(details, class_names)
     destination = Path(destination)
     destination.mkdir(parents=True, exist_ok=True)
     safe_name = re.sub(r'[<>:"/\\|?*]+', "_", normalized_name).strip(" .") or "team"
@@ -784,6 +815,13 @@ def inspect_team_archive(archive_path):
         except KeyError as e:
             raise ValueError(f"Unknown character: {e.args[0]}") from e
         class_names = normalize_team(char_classes)
+        from src.char.TeamDetails import DETAILS_KEY, read_details
+        if DETAILS_KEY in manifest:
+            cleaned_details = read_details(manifest, class_names)
+            if cleaned_details is None:
+                manifest.pop(DETAILS_KEY, None)
+            else:
+                manifest[DETAILS_KEY] = cleaned_details
         codes = {}
         expected = {TEAM_MANIFEST_FILE, *(f"{name}.py" for name in class_names)}
         if set(names) != expected:

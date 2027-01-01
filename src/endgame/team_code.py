@@ -18,7 +18,9 @@ from pathlib import Path
 
 from Mon import Logger
 
-from src.char.CustomCharLoader import TEAM_CODE_OVERRIDE_BUILTIN, get_custom_team_folder, inspect_team_archive, normalize_team
+from src.char.CustomCharLoader import (
+    TEAM_CODE_OVERRIDE_BUILTIN, axis_switched_off, get_custom_team_folder, inspect_team_archive, normalize_team,
+)
 from src.combat.AxisWatch import f_settings
 from src.endgame.characters import team_zh
 from src.endgame.paths import WORKSHOP_BUNDLE_DIR, cache_dir
@@ -73,17 +75,22 @@ def ensure_local_copy(entry):
         raise ValueError(f'工坊代码缺少有效文件名: {entry.filename}')
     bundle_archive = WORKSHOP_BUNDLE_DIR / 'codes' / filename
     if bundle_archive.is_file() and bundle_archive.stat().st_size > 0:
-        archive_path = bundle_archive
+        info = inspect_team_archive(bundle_archive)
     else:
         archive_path = download_archive(entry.code, cache_dir() / 'archives')
-        if archive_path is None:
-            raise ValueError(f'下载工坊代码失败: {entry.filename}')
-    info = inspect_team_archive(archive_path)
+        if archive_path is not None:
+            info = inspect_team_archive(archive_path)
+        else:
+            from src.char.Workshop import download_workshop_archive
+            info = download_workshop_archive(entry.code)
     if tuple(normalize_team(info['team'])) != tuple(entry.members):
         raise ValueError(f'工坊包里的队伍和索引对不上: {entry.filename}')
     variant_id, added = add_variant_from_archive(info)
     live = get_custom_team_folder(entry.members)
     if live.is_dir() and variant_id == active_variant_id(entry.members):
+        if axis_switched_off(live, entry.members):
+            logger.info(f'endgame: {entry.filename} is in {entry.team_key} but switched to built in, use its imported code')
+            return replace(entry, local_folder=str(live), is_live=False, variant_id=variant_id)
         logger.info(f'endgame: {entry.filename} is the live code of {entry.team_key}')
         return replace(entry, local_folder=str(live), is_live=True, variant_id=variant_id)
     folder = get_variant_root(entry.members) / variant_id
@@ -106,7 +113,8 @@ def code_tag(entry):
         digest = hashlib.md5()
         for name in sorted(entry.members):
             text = read_builtin_char_code(classes[name]) if status == CODE_BUILTIN \
-                else read_folder_char_code(entry.local_folder, entry.members, classes[name])
+                else read_folder_char_code(entry.local_folder, entry.members, classes[name],
+                                           as_axis=status == CODE_VARIANT)
             digest.update(f'{name}\n{text.replace(chr(13) + chr(10), chr(10))}\n'.encode('utf-8'))
     except Exception as e:  # noqa: BLE001 算不出来就当不知道
         logger.warning(f'endgame: code tag of {entry.team_key} failed: {e}')
