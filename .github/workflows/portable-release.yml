@@ -361,7 +361,10 @@ jobs:
                          'CHANGELOG.ko.md', '.upstream-anchor', 'mkdocs.yml', 'setup.py')
           $skipExt = @('.png', '.jpg', '.jpeg', '.gif', '.ico', '.webp', '.bmp',
                        '.onnx', '.npz', '.zip', '.7z', '.exe', '.dll', '.pdb',
-                       '.ttf', '.otf', '.woff', '.woff2')
+                       '.ttf', '.otf', '.woff', '.woff2',
+                       # Cython / MSVC build intermediates: generated in the CI
+                       # workspace, .gitignore'd and never part of the slim tag.
+                       '.cpp', '.c', '.h', '.obj', '.exp', '.lib')
           $files = @()
           Get-ChildItem -LiteralPath . -Force -ErrorAction SilentlyContinue | ForEach-Object {
             if ($_.PSIsContainer) {
