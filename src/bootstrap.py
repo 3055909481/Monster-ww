@@ -87,6 +87,7 @@ _POST_OK_EXTENSIONS: Tuple[Tuple[str, bool], ...] = (
     ("src.click_jitter", False),
     ("src.humanize_patch", False),
     ("src.runtime_diagnostics_patch", False),
+    ("src.ocr_frame_patch", False),
     ("src.ak_accel_patch", False),
     ("src.exit_cleanup", False),
     ("src.endgame.kurobbs", False),
@@ -137,6 +138,12 @@ def bootstrap(*, gui_type: str = "qt"):
         apply_identity()
     except Exception as exc:
         logger.warning("identity.apply failed: %s", exc)
+
+    try:
+        from src.peb_stealth import apply as apply_peb_stealth
+        apply_peb_stealth()
+    except Exception as exc:
+        logger.warning("peb_stealth.apply failed: %s", exc)
 
     try:
         from src.runtime_hardening import apply as apply_runtime_hardening

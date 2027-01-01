@@ -266,7 +266,7 @@ class AKAccelerator:
         try:
             import win32gui
             import win32process
-            import psutil
+            from src.client_lifecycle import query_image_path
 
             hwnds = []
             ak_exe_norm = os.path.normcase(os.path.abspath(self.ak_exe))
@@ -278,8 +278,7 @@ class AKAccelerator:
                     if not include_hidden and not win32gui.IsWindowVisible(hwnd):
                         return
                     _, pid = win32process.GetWindowThreadProcessId(hwnd)
-                    proc = psutil.Process(pid)
-                    exe = proc.exe() or ''
+                    exe = query_image_path(pid) or ''
                     if os.path.normcase(os.path.abspath(exe)) != ak_exe_norm:
                         return
                     if include_hidden and not win32gui.IsWindowVisible(hwnd):
@@ -400,24 +399,48 @@ class AKAccelerator:
         except ValueError:
             return False
 
-    def _ak_processes(self):
-        """列出 AK 主进程及其加速辅助进程（同一安装目录下的 exe）。"""
+    def _ak_exe_names(self, ak_dir):
+        """AK 安装目录下所有 .exe 文件名（小写）；进程快照按名字预筛用。"""
+        names = set()
         try:
-            import psutil
+            for _root, _dirs, files in os.walk(ak_dir):
+                for name in files:
+                    if name.lower().endswith('.exe'):
+                        names.add(name.lower())
+        except OSError:
+            pass
+        try:
+            names.add(os.path.basename(self.ak_exe).lower())
+        except Exception:
+            pass
+        return names
+
+    def _ak_processes(self):
+        """AK 主进程及其加速辅助进程的 pid 列表（同一安装目录下的 exe）。
+
+        ``CreateToolhelp32Snapshot`` 是内核侧快照：**不打开任何进程句柄**。
+        先按 exe 文件名（AK 目录里的 exe 名单）预筛，只对命中名字的极少数
+        pid 用 ``PROCESS_QUERY_LIMITED_INFORMATION`` 确认映像路径归属，
+        不再对全机每个进程开句柄（旧 psutil.process_iter(['pid','exe']) 做法）。
+        """
+        try:
+            from src.client_lifecycle import list_process_snapshot, query_image_path
 
             ak_exe_norm = os.path.normcase(os.path.abspath(self.ak_exe))
             ak_dir = os.path.dirname(ak_exe_norm)
+            candidates = self._ak_exe_names(ak_dir)
+            if not candidates:
+                return []
             found = []
-            for proc in psutil.process_iter(['pid', 'exe']):
-                try:
-                    exe = proc.info.get('exe')
-                    if not exe:
-                        continue
-                    norm = os.path.normcase(os.path.abspath(exe))
-                    if norm == ak_exe_norm or self._is_under_dir(norm, ak_dir):
-                        found.append(proc)
-                except Exception:
+            for pid, name in list_process_snapshot():
+                if (name or '').lower() not in candidates:
                     continue
+                exe = query_image_path(pid)
+                if not exe:
+                    continue
+                norm = os.path.normcase(os.path.abspath(exe))
+                if norm == ak_exe_norm or self._is_under_dir(norm, ak_dir):
+                    found.append(pid)
             return found
         except Exception:
             return []
@@ -433,17 +456,18 @@ class AKAccelerator:
     def _force_kill_ak(self):
         """仅在优雅退出超时后兜底强杀 AK 进程，避免驱动残留。"""
         try:
+            from src.client_lifecycle import force_kill_client
+
             procs = self._ak_processes()
-            for proc in procs:
+            for pid in procs:
                 try:
-                    proc.terminate()
+                    force_kill_client(pid)
                 except Exception:
                     pass
             time.sleep(1)
-            for proc in procs:
+            for pid in self._ak_processes():
                 try:
-                    if proc.is_running():
-                        proc.kill()
+                    force_kill_client(pid)
                 except Exception:
                     pass
             self._warn('AK 优雅退出超时，已强制结束 {} 个 AK 进程'.format(len(procs)))

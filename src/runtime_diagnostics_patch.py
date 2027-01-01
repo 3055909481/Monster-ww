@@ -79,12 +79,13 @@ def _foreground_description():
     try:
         import win32gui
         import win32process
-        import psutil
+        from src.client_lifecycle import query_image_path
 
         hwnd = win32gui.GetForegroundWindow()
         title = win32gui.GetWindowText(hwnd)
         _, pid = win32process.GetWindowThreadProcessId(hwnd)
-        name = psutil.Process(pid).name() if pid else '?'
+        path = query_image_path(pid) if pid else ''
+        name = os.path.basename(path) if path else '?'
         return 'hwnd={} title={!r} process={}'.format(hwnd, title, name)
     except Exception as error:
         return 'unavailable ({})'.format(error)

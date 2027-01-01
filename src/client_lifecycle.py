@@ -224,6 +224,48 @@ def list_client_processes():
     return rows
 
 
+def list_process_snapshot():
+    """``[(pid, exe_basename)]`` for every running process.
+
+    ``CreateToolhelp32Snapshot`` is a kernel-side snapshot: **no handle is
+    opened against any process**. Callers that only need the image name use
+    this directly; callers that need the full image path must filter by
+    basename first and then call :func:`query_image_path` for the few
+    candidates.
+    """
+    kernel32 = _kernel32()
+    try:
+        snapshot = kernel32.CreateToolhelp32Snapshot(_TH32CS_SNAPPROCESS, 0)
+    except Exception as error:
+        logger.debug('CreateToolhelp32Snapshot failed: %s', error)
+        return []
+    if not snapshot or snapshot == _INVALID_HANDLE_VALUE:
+        return []
+    rows = []
+    try:
+        entry = _PROCESSENTRY32W()
+        entry.dwSize = ctypes.sizeof(_PROCESSENTRY32W)
+        if not kernel32.Process32FirstW(snapshot, ctypes.byref(entry)):
+            return []
+        while True:
+            rows.append((int(entry.th32ProcessID), entry.szExeFile or ''))
+            if not kernel32.Process32NextW(snapshot, ctypes.byref(entry)):
+                break
+    except Exception as error:
+        logger.debug('toolhelp scan failed: %s', error)
+    finally:
+        try:
+            kernel32.CloseHandle(snapshot)
+        except Exception:
+            pass
+    return rows
+
+
+def query_image_path(pid):
+    """Public wrapper for the least-privilege image-path query."""
+    return _query_image_path(pid)
+
+
 def _is_pid_running(pid):
     """Whether ``pid`` is still present in the kernel process snapshot.
 

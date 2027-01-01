@@ -2458,16 +2458,12 @@ class BaseWWTask(BaseTask):
         if not names:
             return False
         try:
-            import psutil
-        except ImportError:
+            from src.client_lifecycle import list_process_snapshot
+        except Exception:
             return False
         try:
-            for process in psutil.process_iter(['name']):
-                try:
-                    name = (process.info.get('name') or '').lower()
-                except Exception:
-                    continue
-                if name in names:
+            for _pid, name in list_process_snapshot():
+                if (name or '').lower() in names:
                     return True
         except Exception as error:
             logger.debug(f'game process check failed: {error}')

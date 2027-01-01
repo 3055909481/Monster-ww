@@ -499,6 +499,18 @@ _basic_desc.update({
     'Randomize Startup Identity': '开启后每次启动随机生成窗口标题与 overlay 窗口类名（并加载构建级身份配置）；关闭（默认）时全程使用固定标识。进程身份在多次启动之间变化属于规避行为，仅在需要做对照排查时开启。修改后需重启应用生效',
 })
 
+# 影子运行时层（opt-in）：PEB 命令行/环境块清洗 + 模块链表摘链 + 线程名中性化。
+# 改的是本进程元数据，且摘链后可被内核态枚举发现「链表与映射不一致」，
+# 属于规避行为，默认关闭。
+_PEB_STEALTH_KEYS = {
+    'PEB Scrubbing And Module Unlinking': False,
+}
+basic_config_option.default_config.update(_PEB_STEALTH_KEYS)
+_basic_type['PEB Scrubbing And Module Unlinking'] = {'group': 'Game'}
+_basic_desc.update({
+    'PEB Scrubbing And Module Unlinking': '开启后启动时清洗本进程 PEB 中的命令行与环境块，把 CPython 运行库从模块链表摘除，并把线程名中性化（进程内可回滚，不改任务逻辑）。默认关闭；该行为会改变进程元数据，仅在需要对照排查时开启。修改后需重启应用生效',
+})
+
 key_config_option = ConfigOption('Game Hotkey', {
     'Echo Key': 'q',
     'Liberation Key': 'r',

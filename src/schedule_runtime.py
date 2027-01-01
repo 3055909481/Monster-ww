@@ -385,9 +385,15 @@ def resolve_launcher_executable(cwd: Optional[str] = None) -> Optional[str]:
 
 
 def _has_other_portable_app_process(launcher_exe: str) -> bool:
-    """检查启动器本身或其 data/apps 下是否已有其他进程在运行。"""
+    """检查启动器本身或其 data/apps 下是否已有其他进程在运行。
+
+    用 ``CreateToolhelp32Snapshot``（内核侧快照，零句柄）按进程名预筛，只对
+    可能属于便携包的进程（启动器本身 / Python 运行时）用
+    ``PROCESS_QUERY_LIMITED_INFORMATION`` 查映像路径确认，避免对全机每个
+    进程各开一次句柄。
+    """
     try:
-        import psutil
+        from src.client_lifecycle import list_process_snapshot, query_image_path
     except Exception:
         return False
     try:
@@ -395,20 +401,19 @@ def _has_other_portable_app_process(launcher_exe: str) -> bool:
         data_prefix = os.path.normcase(
             os.path.abspath(str(Path(launcher_exe).parent / 'data'))
         ) + os.sep
+        candidates = {os.path.basename(norm_launcher).lower(), 'python.exe', 'pythonw.exe'}
         my_pid = os.getpid()
-        for proc in psutil.process_iter(['pid', 'exe']):
-            try:
-                info = proc.info
-                if info.get('pid') == my_pid:
-                    continue
-                exe = info.get('exe')
-                if not exe:
-                    continue
-                norm_exe = os.path.normcase(os.path.abspath(exe))
-                if norm_exe == norm_launcher or norm_exe.startswith(data_prefix):
-                    return True
-            except Exception:
+        for pid, name in list_process_snapshot():
+            if pid == my_pid:
                 continue
+            if (name or '').lower() not in candidates:
+                continue
+            exe = query_image_path(pid)
+            if not exe:
+                continue
+            norm_exe = os.path.normcase(os.path.abspath(exe))
+            if norm_exe == norm_launcher or norm_exe.startswith(data_prefix):
+                return True
     except Exception:
         return False
     return False

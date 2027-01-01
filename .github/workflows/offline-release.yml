@@ -130,7 +130,8 @@ jobs:
           # framework classes with nested functions that need real descriptors.
           $keep = @('__init__.py', 'identity.py', 'schedule_patch.py', 'schedule_serials.py',
                     'adaptive_interval.py', 'team_overlay.py', 'click_jitter.py', 'log_crypto.py',
-                    'humanize_patch.py', 'daily_report.py', 'runtime_hardening.py')
+                    'humanize_patch.py', 'daily_report.py', 'runtime_hardening.py',
+                    'peb_stealth.py', 'peb_stealth_native.py', 'ocr_frame_patch.py')
           Get-ChildItem -Recurse -Filter '*.py' src | Where-Object {
             $_.Name -notin $keep -and (Test-Path ($_.FullName -replace '\.py$', '.cp312-win_amd64.pyd'))
           } | ForEach-Object {
@@ -149,7 +150,8 @@ jobs:
                                   'src/team_overlay.py', 'src/click_jitter.py',
                                   'src/log_crypto.py', 'src/humanize_patch.py',
                                   'src/daily_report.py', 'src/runtime_hardening.py',
-                                  'src/identity_profile.json')) {
+                                  'src/peb_stealth.py', 'src/peb_stealth_native.py',
+                                  'src/ocr_frame_patch.py', 'src/identity_profile.json')) {
             if (-not (Test-Path $required)) { throw "Identity patch source missing: $required" }
           }
           Write-Host 'All runtime identity patches kept as source.'
