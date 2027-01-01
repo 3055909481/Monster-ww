@@ -304,5 +304,86 @@ class TestScheduleLauncherRelay(unittest.TestCase):
             self.assertFalse(schedule_runtime._pending_launch_path(tmp).exists())
 
 
+class TestScheduleRunningStatusNormalization(unittest.TestCase):
+    def setUp(self):
+        schedule_runtime.reset_launch_consumption()
+
+    def tearDown(self):
+        schedule_runtime.reset_launch_consumption()
+
+    def test_launch_task_finished_flag_and_signature(self):
+        launched = SimpleNamespace(name='flow')
+        mon = types.ModuleType('Mon')
+        mon.og = SimpleNamespace(
+            ok=SimpleNamespace(args={'task': 1}, get_onetime_task=None),
+            executor=SimpleNamespace(onetime_tasks=[launched]),
+        )
+        argv = ['main.py', '-t', '1', PLAN_ARG, '流程B']
+        with patch.dict(sys.modules, {'Mon': mon}), patch.object(sys, 'argv', argv):
+            self.assertFalse(schedule_runtime.is_launch_task_finished())
+            self.assertEqual(schedule_runtime.launch_task_signature(), ('1', '流程B'))
+            schedule_runtime.mark_launch_task_finished(launched)
+            self.assertTrue(schedule_runtime.is_launch_task_finished())
+            schedule_runtime.reset_launch_consumption()
+            self.assertFalse(schedule_runtime.is_launch_task_finished())
+
+    def test_normalize_status_when_app_idle_or_launch_done(self):
+        import threading
+        from src import schedule_patch
+
+        def make_info(**kw):
+            defaults = dict(
+                name='自定义任务流', path='\\AppRuntime\\T0001', enabled=True,
+                status='Running', task_index=1,
+                task_identifier='src.task.CustomFlowTask.CustomFlowTask',
+                actions='main.py -t src.task.CustomFlowTask.CustomFlowTask --routine-plan "日常"',
+                xml_config='', read_only=False,
+            )
+            defaults.update(kw)
+            return SimpleNamespace(**defaults)
+
+        # Idle executor -> Running becomes Ready
+        idle_mon = types.ModuleType('Mon')
+        idle_mon.og = SimpleNamespace(
+            executor=SimpleNamespace(current_task=None, trigger_tasks=[], onetime_tasks=[]),
+            app=SimpleNamespace(start_controller=SimpleNamespace(
+                starting=False, _pending=(threading.Lock(), set()))),
+        )
+        with patch.dict(sys.modules, {'Mon': idle_mon}):
+            self.assertEqual(schedule_patch.normalize_schedule_task_status(make_info()).status, 'Ready')
+            self.assertEqual(
+                schedule_patch.normalize_schedule_task_status(make_info(enabled=False)).status, 'Disabled'
+            )
+            self.assertEqual(
+                schedule_patch.normalize_schedule_task_status(make_info(read_only=True)).status, 'Running'
+            )
+
+        # Active task -> stays Running unless this launch task finished and matches
+        active_task = SimpleNamespace(running=True, enabled=True)
+        busy_mon = types.ModuleType('Mon')
+        busy_mon.og = SimpleNamespace(
+            executor=SimpleNamespace(current_task=active_task, trigger_tasks=[], onetime_tasks=[active_task]),
+            app=SimpleNamespace(start_controller=SimpleNamespace(
+                starting=False, _pending=(threading.Lock(), set()))),
+        )
+        with patch.dict(sys.modules, {'Mon': busy_mon}), \
+                patch.object(sys, 'argv', ['main.py', '-t', 'CustomFlowTask', PLAN_ARG, '日常']):
+            self.assertEqual(schedule_patch.normalize_schedule_task_status(make_info()).status, 'Running')
+            with patch.object(schedule_runtime, 'is_launch_task_finished', return_value=True):
+                self.assertEqual(schedule_patch.normalize_schedule_task_status(make_info()).status, 'Ready')
+                self.assertEqual(
+                    schedule_patch.normalize_schedule_task_status(
+                        make_info(actions='main.py -t src.task.CustomFlowTask.CustomFlowTask --routine-plan "其他"')
+                    ).status,
+                    'Running',
+                )
+
+        # No executor (standalone unit test) -> conservative, stays Running
+        no_exec_mon = types.ModuleType('Mon')
+        no_exec_mon.og = SimpleNamespace(executor=None, app=None)
+        with patch.dict(sys.modules, {'Mon': no_exec_mon}):
+            self.assertEqual(schedule_patch.normalize_schedule_task_status(make_info()).status, 'Running')
+
+
 if __name__ == '__main__':
     unittest.main()

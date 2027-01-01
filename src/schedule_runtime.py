@@ -46,31 +46,45 @@ _launch_account_used = False
 _launch_server_used = False
 _launch_stamina_used = False
 _launch_device_used = False
+_launch_task_finished = False
 _LAUNCH_PLAN_LOCK = threading.Lock()
 
 
 def reset_launch_consumption():
     """测试辅助：重置一次性启动参数消费标记。"""
-    global _launch_plan_used, _launch_account_used, _launch_server_used, _launch_stamina_used, _launch_device_used
+    global _launch_plan_used, _launch_account_used, _launch_server_used, _launch_stamina_used, _launch_device_used, _launch_task_finished
     with _LAUNCH_PLAN_LOCK:
         _launch_plan_used = False
         _launch_account_used = False
         _launch_server_used = False
         _launch_stamina_used = False
         _launch_device_used = False
+        _launch_task_finished = False
 
 
 def mark_launch_task_finished(task):
     """由启动任务结束时调用：标记本次 -t 计划参数全部失效，防止污染后续手动任务。"""
     if not _is_launch_task(task):
         return
-    global _launch_plan_used, _launch_account_used, _launch_server_used, _launch_stamina_used, _launch_device_used
+    global _launch_plan_used, _launch_account_used, _launch_server_used, _launch_stamina_used, _launch_device_used, _launch_task_finished
     with _LAUNCH_PLAN_LOCK:
         _launch_plan_used = True
         _launch_account_used = True
         _launch_server_used = True
         _launch_stamina_used = True
         _launch_device_used = True
+        _launch_task_finished = True
+
+
+def is_launch_task_finished() -> bool:
+    """本次由 -t 自动启动的任务是否已经结束。"""
+    with _LAUNCH_PLAN_LOCK:
+        return bool(_launch_task_finished)
+
+
+def launch_task_signature() -> tuple[Optional[str], Optional[str]]:
+    """返回本次进程的 ``(-t 目标, --routine-plan 计划名)``。"""
+    return _read_task_arg(), scheduled_plan()
 
 
 def set_current_account(account):
@@ -235,7 +249,7 @@ def scheduled_use_backup_crystal() -> Optional[bool]:
 
 def _normalize_device(value: Optional[str]) -> Optional[str]:
     text = str(value or '').strip().lower()
-    if text in ('pc', 'windows', 'pc 客户端', 'pc客户端'):
+    if text in ('pc', 'windows', 'pc 客户端', 'pc客户端', 'pc鸣潮', 'pc 鸣潮'):
         return 'pc'
     if text in ('browser', 'cloud', '云鸣潮', '云游戏'):
         return 'browser'

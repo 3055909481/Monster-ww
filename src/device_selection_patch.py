@@ -34,10 +34,12 @@ _PATCHED = None
 _PATCHED_UPDATE = None
 _PATCHED_START = None
 _PATCHED_INIT = None
+_PATCHED_DM_DO_START = None
 _original_init = None
 _original_set_preferred = None
 _original_update_pc_device = None
 _original_do_start = None
+_original_dm_do_start = None
 
 # 与 config.py 的 Basic Options 开关同名；这里只读取，不写。
 CLOSE_EXTRA_CLIENTS_KEY = 'Close Extra Wuthering Waves Clients'
@@ -584,8 +586,140 @@ def _ensure_target_client(task):
         logger.debug('target client health check failed: %s', error)
 
 
+def _normalize_device_kind(value):
+    text = str(value or '').strip().lower()
+    if text in ('pc', 'windows', 'pc 客户端', 'pc客户端', 'pc鸣潮', 'pc 鸣潮'):
+        return 'pc'
+    if text in ('browser', 'cloud', '云鸣潮', '云游戏'):
+        return 'browser'
+    return None
+
+
+def _task_desired_device(task):
+    """Return 'pc', 'browser', or None for the device explicitly required by ``task``."""
+    try:
+        from src.schedule_runtime import scheduled_device
+        sched_dev = _normalize_device_kind(scheduled_device())
+        if sched_dev in ('pc', 'browser'):
+            return sched_dev
+    except Exception:
+        pass
+    if task is None:
+        return None
+    if type(task).__name__ == 'CustomFlowTask':
+        folder = getattr(getattr(task, 'executor', None), 'config_folder', None)
+        if folder:
+            try:
+                from src.task.routine.FlowSteps import (
+                    DEFAULT_FLOW_NAME, DEVICE_KEY, FLOW_SELECTOR, FlowStepStore, normalize_items,
+                )
+                from src.schedule_runtime import scheduled_plan_for
+                flows = FlowStepStore(folder).load()
+                name = scheduled_plan_for(task) or task.config.get(FLOW_SELECTOR, DEFAULT_FLOW_NAME)
+                if name not in flows:
+                    name = DEFAULT_FLOW_NAME
+                for step in normalize_items(flows.get(name, [])):
+                    if not step.get('enabled') or step.get('id') != 'start_game':
+                        continue
+                    return _normalize_device_kind((step.get('params') or {}).get(DEVICE_KEY))
+            except Exception as error:
+                logger.debug('custom flow device detection failed: %s', error)
+    return None
+
+
+def _prepare_task_device(task):
+    """If ``task`` explicitly targets PC, drop any stale Cloud browser lock before do_refresh."""
+    if _task_desired_device(task) != 'pc':
+        return
+    try:
+        from Mon import og
+        dm = getattr(og, 'device_manager', None)
+    except Exception:
+        return
+    if dm is None:
+        return
+    pref = dm.get_preferred_device() if callable(getattr(dm, 'get_preferred_device', None)) else None
+    pref_kind = pref.get('device') if isinstance(pref, dict) else None
+    cm = getattr(dm, 'capture_method', None)
+    is_browser_cm = cm is not None and (
+        type(cm).__name__ == 'BrowserCaptureMethod'
+        or hasattr(cm, 'cdp')
+        or getattr(cm, 'page', None) is not None
+    )
+    if pref_kind != 'browser' and not is_browser_cm:
+        return
+    try:
+        from src.cloud_compat import close_cloud_browser
+        close_cloud_browser(dm)
+    except Exception as error:
+        logger.debug('pre-task close_cloud_browser failed: %s', error)
+    devices = getattr(dm, 'device_dict', None) or {}
+    pc_dev = next((d for d in devices.values() if isinstance(d, dict) and d.get('device') == 'windows'), None)
+    if pc_dev is None and callable(getattr(dm, 'update_pc_device', None)):
+        try:
+            dm.update_pc_device()
+        except Exception as error:
+            logger.debug('pre-task update_pc_device failed: %s', error)
+        devices = getattr(dm, 'device_dict', None) or {}
+        pc_dev = next((d for d in devices.values() if isinstance(d, dict) and d.get('device') == 'windows'), None)
+    if pc_dev is not None and isinstance(getattr(dm, 'config', None), dict):
+        dm.config['preferred'] = pc_dev['imei']
+        logger.info('pre-switched preferred device from browser to PC (%s) for task %s',
+                    pc_dev['imei'], type(task).__name__)
+
+
+def _device_manager_do_start(self, notify=True):
+    """Suppress eager ``start_browser()`` during pre-launch refresh when the task owns start_game."""
+    preferred = self.get_preferred_device() if callable(getattr(self, 'get_preferred_device', None)) else None
+    if isinstance(preferred, dict) and preferred.get('device') == 'browser':
+        active_task = None
+        try:
+            from Mon import og
+            controller = getattr(getattr(og, 'app', None), 'start_controller', None)
+            if controller is not None:
+                active_task = controller.__dict__.get('_active_task')
+        except Exception:
+            active_task = None
+        skip_reason = None
+        if active_task is not None:
+            try:
+                from src.flow_start_patch import _should_skip_start_device
+                skip_reason = _should_skip_start_device(active_task)
+            except Exception:
+                skip_reason = None
+        if skip_reason:
+            logger.info('skipping eager cloud browser launch during pre-refresh (%s)', skip_reason)
+            if callable(getattr(self, '_leave_child_session', None)):
+                self._leave_child_session()
+            try:
+                from Mon import BrowserInteraction, communicate
+                from Mon.device.capture_methods.browser import BrowserCaptureMethod
+                if not isinstance(self.capture_method, BrowserCaptureMethod):
+                    if self.capture_method is not None:
+                        self.capture_method.close()
+                    self.capture_method = BrowserCaptureMethod(
+                        self.browser_config, self.exit_event, global_config=self.global_config)
+                    if getattr(self, 'cloud_automation_active', False):
+                        self.capture_method._automation_active = True
+                    communicate.overlay_source_changed.emit()
+                if (not isinstance(self.interaction, BrowserInteraction)
+                        or getattr(self.interaction, 'capture', None) is not self.capture_method):
+                    self.interaction = BrowserInteraction(self.capture_method)
+                preferred['connected'] = bool(self.capture_method.connected())
+                if notify:
+                    communicate.adb_devices.emit(True)
+            except Exception as error:
+                logger.debug('deferred browser setup failed: %s', error)
+            return
+    return _original_dm_do_start(self, notify=notify)
+
+
 def _before_start_hook(controller, task=None):
-    """任务启动前钩子：按需清理多余客户端；仅在框架需要自动启动游戏时校验目标客户端。"""
+    """任务启动前钩子：按需切换设备并清理多余客户端；仅在框架需要自动启动游戏时校验目标客户端。"""
+    try:
+        _prepare_task_device(task)
+    except Exception as error:
+        logger.debug('pre-task device switch failed: %s', error)
     try:
         # 关闭其他客户端是可选行为，完全由 Basic Options 开关控制。
         if _wants_extra_client_cleanup():
@@ -615,7 +749,8 @@ def _do_start(self, task=None, *args, **kwargs):
 def install():
     """包装 DeviceManager 的排序与默认选择。失败静默降级。"""
     global _INSTALLED, _PATCHED, _PATCHED_UPDATE, _PATCHED_START, _PATCHED_INIT, \
-        _original_init, _original_set_preferred, _original_update_pc_device, _original_do_start
+        _PATCHED_DM_DO_START, _original_init, _original_set_preferred, \
+        _original_update_pc_device, _original_do_start, _original_dm_do_start
     if _INSTALLED:
         return
     try:
@@ -630,6 +765,7 @@ def install():
         _original_init = DeviceManager.__init__
         _original_set_preferred = DeviceManager.set_preferred_device
         _original_update_pc_device = DeviceManager.update_pc_device
+        _original_dm_do_start = getattr(DeviceManager, 'do_start', None)
 
         patched_init = _BoundMethod(_init_device_manager)
         patched_get = _BoundMethod(_sorted_devices)
@@ -643,6 +779,10 @@ def install():
         _PATCHED_INIT = patched_init
         _PATCHED = patched_get
         _PATCHED_UPDATE = patched_update
+        if _original_dm_do_start is not None:
+            patched_dm_do_start = _BoundMethod(_device_manager_do_start)
+            DeviceManager.do_start = patched_dm_do_start
+            _PATCHED_DM_DO_START = patched_dm_do_start
 
         # 任务启动钩子：优先通过 Mon.hooks 注册，旧框架回退补丁。
         registered_hook = False

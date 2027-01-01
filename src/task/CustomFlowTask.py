@@ -94,7 +94,7 @@ def _flow_diag(event, level=logging.INFO, **fields):
 
 def _normalize_flow_device(device):
     text = str(device or '').strip().lower()
-    if text in ('pc', 'windows', 'pc 客户端', 'pc客户端'):
+    if text in ('pc', 'windows', 'pc 客户端', 'pc客户端', 'pc鸣潮', 'pc 鸣潮'):
         return 'pc'
     if text in ('browser', 'cloud', '云鸣潮', '云游戏'):
         return 'browser'
@@ -565,6 +565,10 @@ class CustomFlowTask(WWOneTimeTask, BaseCombatTask):
         desired = 'browser' if target_kind == 'browser' else 'windows'
         devices = list((getattr(device_manager, 'device_dict', None) or {}).values())
         matched = next((d for d in devices if d.get('device') == desired), None)
+        if matched is None and desired == 'windows' and callable(getattr(device_manager, 'update_pc_device', None)):
+            device_manager.update_pc_device()
+            devices = list((getattr(device_manager, 'device_dict', None) or {}).values())
+            matched = next((d for d in devices if d.get('device') == desired), None)
         if matched is None:
             if target_kind == 'browser':
                 raise RuntimeError(self.tr('云鸣潮设备未启用或不可用，请在设置中确认已开启云游戏。'))
@@ -574,7 +578,8 @@ class CustomFlowTask(WWOneTimeTask, BaseCombatTask):
         if hasattr(device_manager, 'get_preferred_device'):
             pref = device_manager.get_preferred_device() or {}
             current_kind = pref.get('device')
-        if current_kind == 'browser' and desired != 'browser':
+        is_browser_cm = type(getattr(device_manager, 'capture_method', None)).__name__ == 'BrowserCaptureMethod'
+        if (current_kind == 'browser' or is_browser_cm) and desired != 'browser':
             from src.cloud_compat import close_cloud_browser
             close_cloud_browser(device_manager)
 
@@ -582,6 +587,11 @@ class CustomFlowTask(WWOneTimeTask, BaseCombatTask):
             device_manager.config['preferred'] = matched['imei']
         if callable(getattr(device_manager, 'do_start', None)):
             device_manager.do_start()
+        try:
+            from Mon import communicate
+            communicate.adb_devices.emit(True)
+        except Exception:
+            pass
 
     def _wait_for_cloud_ready(self, account_key=None, time_out=600):
         """Wait for cloud game page -> queue -> game world, extending timeout while queued."""

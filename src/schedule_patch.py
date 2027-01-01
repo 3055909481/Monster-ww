@@ -51,7 +51,7 @@ _SCHEDULE_DEVICE_OPTIONS = ('跟随默认', 'PC 客户端', '云鸣潮')
 
 def _device_to_cli(value):
     text = str(value or '').strip().lower()
-    if text in ('pc 客户端', 'pc客户端', 'pc', 'windows'):
+    if text in ('pc 客户端', 'pc客户端', 'pc鸣潮', 'pc 鸣潮', 'pc', 'windows'):
         return 'pc'
     if text in ('云鸣潮', '云游戏', 'browser', 'cloud'):
         return 'browser'
@@ -60,7 +60,7 @@ def _device_to_cli(value):
 
 def _cli_to_device(value):
     norm = str(value or '').strip().lower()
-    if norm in ('pc', 'windows', 'pc 客户端', 'pc客户端'):
+    if norm in ('pc', 'windows', 'pc 客户端', 'pc客户端', 'pc鸣潮', 'pc 鸣潮'):
         return 'PC 客户端'
     if norm in ('browser', 'cloud', '云鸣潮', '云游戏'):
         return '云鸣潮'
@@ -409,7 +409,8 @@ def install():
                   _patch_create_dialog, _patch_modify_dialog, _patch_task_created,
                   _patch_task_modified, _patch_create_task,
                   _patch_serialized_task_name, _patch_description,
-                  _patch_com_parse, _patch_delete_task):
+                  _patch_com_parse, _patch_query_all_tasks, _patch_delete_task,
+                  _patch_schedule_tab_auto_refresh):
         try:
             patch()
         except Exception:
@@ -1028,6 +1029,97 @@ def _safe_com_datetime(value):
             return ''
 
 
+def _is_app_idle_for_schedule():
+    """Return True when the app executor/start controller has no active or queued onetime task."""
+    try:
+        from Mon import og
+        executor = getattr(og, 'executor', None)
+        if executor is None:
+            return False
+        current = getattr(executor, 'current_task', None)
+        if current is not None and getattr(current, 'running', False):
+            trigger_tasks = getattr(executor, 'trigger_tasks', None) or ()
+            if current not in trigger_tasks:
+                return False
+        for task in getattr(executor, 'onetime_tasks', None) or ():
+            if getattr(task, 'running', False) or getattr(task, 'enabled', False):
+                return False
+        controller = getattr(getattr(og, 'app', None), 'start_controller', None)
+        if controller is not None:
+            if getattr(controller, 'starting', False):
+                return False
+            pending_pair = getattr(controller, '__dict__', {}).get('_pending')
+            if isinstance(pending_pair, tuple) and len(pending_pair) == 2:
+                lock, pending_items = pending_pair
+                try:
+                    with lock:
+                        if pending_items:
+                            return False
+                except Exception:
+                    if pending_items:
+                        return False
+        return True
+    except Exception:
+        return False
+
+
+def _matches_launch_task_info(task_info):
+    """Return True when ``task_info`` corresponds to this process's ``-t`` launch task."""
+    try:
+        from Mon.util.windows_schedule import extract_task_target
+        from src.schedule_runtime import launch_task_signature, parse_task_args
+
+        launch_target, launch_plan = launch_task_signature()
+        if not launch_target:
+            return False
+        target_low = str(launch_target).strip().lower()
+        candidates = set()
+        ident = str(getattr(task_info, 'task_identifier', '') or '').strip().lower()
+        if ident:
+            candidates.add(ident)
+            candidates.add(ident.rsplit('.', 1)[-1])
+        idx = getattr(task_info, 'task_index', -1)
+        if isinstance(idx, int) and idx >= 0:
+            candidates.add(str(idx))
+        actions = str(getattr(task_info, 'actions', '') or '')
+        xml = str(getattr(task_info, 'xml_config', '') or '')
+        extracted = extract_task_target(actions, xml)
+        if extracted:
+            ext_low = str(extracted).strip().lower()
+            candidates.add(ext_low)
+            candidates.add(ext_low.rsplit('.', 1)[-1])
+        if target_low not in candidates and target_low.rsplit('.', 1)[-1] not in candidates:
+            return False
+        if launch_plan:
+            parsed = parse_task_args(actions or xml)
+            if parsed.get('plan') != launch_plan:
+                return False
+        return True
+    except Exception:
+        return False
+
+
+def normalize_schedule_task_status(task_info):
+    """Normalize stale Windows Task Scheduler 'Running' status after the app task has finished.
+
+    Windows Task Scheduler keeps State=4 (Running) for as long as the launched
+    process stays alive even after the internal task finishes.
+    """
+    if task_info is None or getattr(task_info, 'read_only', False):
+        return task_info
+    status = str(getattr(task_info, 'status', '') or '').strip().lower()
+    if status not in ('running', '正在运行'):
+        return task_info
+    try:
+        from src.schedule_runtime import is_launch_task_finished
+        launch_done = is_launch_task_finished()
+    except Exception:
+        launch_done = False
+    if _is_app_idle_for_schedule() or (launch_done and _matches_launch_task_info(task_info)):
+        task_info.status = 'Ready' if getattr(task_info, 'enabled', False) else 'Disabled'
+    return task_info
+
+
 def _patch_com_parse():
     """让 COM 任务解析对时间字段的缺失datetime模块免疫。"""
     from Mon.util import windows_schedule as mod
@@ -1062,12 +1154,92 @@ def _patch_com_parse():
 
     def patched(self, com_task, schedule_root_path=""):
         try:
-            return original(self, _SafeTask(com_task), schedule_root_path)
+            return normalize_schedule_task_status(
+                original(self, _SafeTask(com_task), schedule_root_path)
+            )
         except Exception:
             logger.exception('COM task parse failed even with safe time proxy')
             return mod.ScheduleTaskInfo(name="", status="Unknown")
 
     mod.WindowsScheduleManager._parse_task_from_com = patched
+
+
+def _patch_query_all_tasks():
+    """Normalize task status on both cached and freshly synced query_all_tasks results."""
+    from Mon.util import windows_schedule as mod
+
+    original = mod.WindowsScheduleManager.query_all_tasks
+    if getattr(original, '_status_normalized', False):
+        return
+
+    def patched(self, force_sync=False):
+        tasks = original(self, force_sync=force_sync)
+        for info in tasks or ():
+            normalize_schedule_task_status(info)
+        return tasks
+
+    patched._status_normalized = True
+    mod.WindowsScheduleManager.query_all_tasks = patched
+
+
+def _refresh_live_schedule_tabs():
+    """Refresh any live ScheduleTaskTab instances on the Qt main thread."""
+    try:
+        from PySide6.QtWidgets import QApplication
+        from shiboken6 import isValid
+        from Mon.ui.qt.tasks import ScheduleTaskTab as mod
+        tab_cls = getattr(mod, 'ScheduleTaskTab', None)
+        if tab_cls is None:
+            return
+        for widget in QApplication.allWidgets():
+            if isinstance(widget, tab_cls) and isValid(widget) and not getattr(widget, 'refreshing', False):
+                widget.on_refresh(notify=False)
+    except Exception:
+        logger.debug('auto refresh live schedule tabs skipped', exc_info=True)
+
+
+def _on_task_finish_refresh_schedule(executor, task, is_trigger_task):
+    if is_trigger_task:
+        return
+    try:
+        from PySide6.QtCore import QTimer
+        QTimer.singleShot(0, _refresh_live_schedule_tabs)
+    except Exception:
+        logger.debug('schedule tab refresh timer failed', exc_info=True)
+
+
+def _patch_schedule_tab_auto_refresh():
+    """Refresh ScheduleTaskTab when shown or when a one-time task finishes."""
+    import time
+    from Mon.ui.qt.tasks import ScheduleTaskTab as mod
+
+    tab_cls = getattr(mod, 'ScheduleTaskTab', None)
+    if tab_cls is not None and not getattr(tab_cls, '_auto_refresh_patched', False):
+        original_show = tab_cls.showEvent
+
+        def patched_show(self, event):
+            original_show(self, event)
+            try:
+                now = time.monotonic()
+                last = float(getattr(self, '_last_auto_refresh_ts', 0.0) or 0.0)
+                if not getattr(self, 'refreshing', False) and (now - last) >= 3.0:
+                    self._last_auto_refresh_ts = now
+                    self.on_refresh(notify=False)
+            except Exception:
+                logger.debug('schedule tab showEvent auto refresh skipped', exc_info=True)
+
+        tab_cls.showEvent = patched_show
+        tab_cls._auto_refresh_patched = True
+
+    try:
+        from Mon.hooks import hooks
+        hooks.register_task_finish(
+            _on_task_finish_refresh_schedule,
+            name='appruntime.schedule_tab_refresh',
+            order=95,
+        )
+    except Exception:
+        logger.debug('schedule tab task_finish hook skipped', exc_info=True)
 
 
 def _patch_delete_task():

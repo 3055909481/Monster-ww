@@ -475,5 +475,122 @@ class TestInstall(unittest.TestCase):
         self.assertIn("'url': 'https://mc.kurogames.com/cloud/#/'", src)
 
 
+class TestCustomFlowPreSwitchFromBrowser(unittest.TestCase):
+    """强停云鸣潮后窗口仍锁在 browser 时，PC 自定义任务流不得误拉起云鸣潮。"""
+
+    def _make_flow_task(self, folder, steps, flow_name='默认流程'):
+        import json
+        Path(folder, 'CustomFlows.json').write_text(
+            json.dumps({flow_name: steps}, ensure_ascii=False), encoding='utf-8'
+        )
+
+        class CustomFlowTask:
+            pass
+
+        task = CustomFlowTask()
+        task.executor = MagicMock(config_folder=folder)
+        task.config = {'Custom Flow': flow_name}
+        return task
+
+    def test_task_desired_device_variants(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as folder:
+            for raw, expected in (
+                ('PC 客户端', 'pc'),
+                ('PC鸣潮', 'pc'),
+                ('云鸣潮', 'browser'),
+                ('跟随默认', None),
+            ):
+                task = self._make_flow_task(folder, [
+                    {'id': 'start_game', 'enabled': True, 'params': {'服务器': '国服', '运行设备': raw}},
+                ])
+                with patch('src.schedule_runtime.scheduled_device', return_value=None):
+                    self.assertEqual(dsp._task_desired_device(task), expected, raw)
+
+            # Scheduled override wins over flow step
+            task = self._make_flow_task(folder, [
+                {'id': 'start_game', 'enabled': True, 'params': {'服务器': '国服', '运行设备': 'PC 客户端'}},
+            ])
+            with patch('src.schedule_runtime.scheduled_device', return_value='browser'):
+                self.assertEqual(dsp._task_desired_device(task), 'browser')
+
+    def test_before_start_hook_switches_browser_to_pc(self):
+        import tempfile
+        from types import SimpleNamespace
+        with tempfile.TemporaryDirectory() as folder:
+            task = self._make_flow_task(folder, [
+                {'id': 'start_game', 'enabled': True, 'params': {'服务器': '国服', '运行设备': 'PC 客户端'}},
+            ])
+            dm = SimpleNamespace(
+                config={'preferred': 'browser'},
+                device_dict={'browser': browser(), 'pc_1': pc('pc_1')},
+                capture_method=None,
+                get_preferred_device=lambda: dm.device_dict.get(dm.config['preferred']),
+            )
+            fake_mon = MagicMock()
+            fake_mon.og = SimpleNamespace(device_manager=dm)
+            fake_cloud = MagicMock()
+            with patch.dict('sys.modules', {'Mon': fake_mon, 'src.cloud_compat': fake_cloud}), \
+                    patch('src.schedule_runtime.scheduled_device', return_value=None), \
+                    patch.object(dsp, '_wants_extra_client_cleanup', return_value=False), \
+                    patch('src.flow_start_patch._should_skip_start_device', return_value='custom flow owns game start'):
+                dsp._before_start_hook(None, task)
+            self.assertEqual(dm.config['preferred'], 'pc_1')
+            fake_cloud.close_cloud_browser.assert_called_once_with(dm)
+
+    def test_device_manager_do_start_suppresses_eager_browser_launch(self):
+        from types import SimpleNamespace
+
+        class FakeBrowserCM:
+            def __init__(self, *args, **kwargs):
+                self.started = False
+                self._automation_active = False
+
+            def start_browser(self):
+                self.started = True
+
+            def connected(self):
+                return False
+
+        class FakeBrowserInteraction:
+            def __init__(self, capture):
+                self.capture = capture
+
+        dm = SimpleNamespace(
+            config={'preferred': 'browser'},
+            device_dict={'browser': browser()},
+            capture_method=None,
+            interaction=None,
+            browser_config={},
+            exit_event=MagicMock(),
+            global_config=MagicMock(),
+            _leave_child_session=MagicMock(),
+            get_preferred_device=lambda: dm.device_dict.get(dm.config['preferred']),
+        )
+        ctrl = SimpleNamespace()
+        ctrl.__dict__['_active_task'] = object()
+        fake_mon = MagicMock()
+        fake_mon.og = SimpleNamespace(app=SimpleNamespace(start_controller=ctrl))
+        fake_mon.BrowserInteraction = FakeBrowserInteraction
+        fake_browser_mod = MagicMock(BrowserCaptureMethod=FakeBrowserCM)
+
+        with patch.dict('sys.modules', {
+            'Mon': fake_mon,
+            'Mon.device.capture_methods.browser': fake_browser_mod,
+        }), \
+                patch('src.flow_start_patch._should_skip_start_device', return_value='custom flow owns game start'), \
+                patch.object(dsp, '_original_dm_do_start') as orig_do_start:
+            dsp._device_manager_do_start(dm, notify=True)
+            orig_do_start.assert_not_called()
+            self.assertIsInstance(dm.capture_method, FakeBrowserCM)
+            self.assertFalse(dm.capture_method.started)
+            fake_mon.communicate.adb_devices.emit.assert_called_once_with(True)
+
+            # When no active task is in pre-launch, delegate normally
+            ctrl.__dict__['_active_task'] = None
+            dsp._device_manager_do_start(dm, notify=False)
+            orig_do_start.assert_called_once_with(dm, notify=False)
+
+
 if __name__ == '__main__':
     unittest.main()
