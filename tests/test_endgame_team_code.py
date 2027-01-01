@@ -215,10 +215,12 @@ class EnsureLocalCopyTest(TempConfigCase):
             download.assert_not_called()
 
     def test_download_equal_to_live_counts_as_live(self):
+        archive = self.archive('live')
+        (self.live / 'team.json').write_text(json.dumps(archive['manifest'], ensure_ascii=False), encoding='utf-8')
         wanted = entry(code={'filename': 'Hsin_Lily_Suoming_楽山_1.0.3.zip'})
         with mock.patch.object(team_code, 'WORKSHOP_BUNDLE_DIR', Path(self.temp.name) / 'no_bundle'), \
                 mock.patch('src.gui.WorkshopSource.download_archive', return_value=None), \
-                mock.patch('src.char.Workshop.download_workshop_archive', return_value=self.archive('live')):
+                mock.patch('src.char.Workshop.download_workshop_archive', return_value=archive):
             local = team_code.ensure_local_copy(wanted)
         self.assertEqual(team_code.code_status(local), team_code.CODE_LIVE)
         self.assertIsNone(team_code.override_for(local))

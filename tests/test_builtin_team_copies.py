@@ -172,11 +172,20 @@ class StaleCopyTest(TempTeamCase):
         self.assertEqual(self.marks(), ['builtin'] * 3)
 
     def test_builtin_mode_variant_folder(self):
-        # 内置模式时收进存档库的那份(TeamVariants.stash_current 整个目录复制), 打本覆盖从它加载也跑现在的内置类
+        # 内置模式时收进存档库的那份(TeamVariants.stash_current 整个目录复制): 打本挑中它(覆盖)跑里面导入的轴
+        # (用户 12-30: 挑中哪份轴就跑哪份, 和平时的内置切换不冲突), 平时照旧跑现在的内置类
         variant = Path(self.temp.name) / 'custom_team_variants' / loader.get_team_key(TEAM) / 'stashed'
         shutil.copytree(self.folder, variant)
         for name in TEAM:
-            self.assertIs(loader.load_team_char_class(CLASSES[name], TEAM, str(variant)), CLASSES[name])
+            self.assertEqual(loader.load_team_char_class(CLASSES[name], TEAM, str(variant)).MARK, 'imported')
+        self.assertEqual(self.marks(), ['builtin'] * 3)
+        # 导入副本被内置代码盖过(以前出过的版本也算): 没有另一份轴, 跑现在的内置类
+        older = old_builtin('Hsin')
+        for name in TEAM:
+            (variant / f'{name}.import.py').write_text(older if name == 'Hsin' else builtin_code(name), encoding='utf-8')
+        with history(older):
+            for name in TEAM:
+                self.assertIs(loader.load_team_char_class(CLASSES[name], TEAM, str(variant)), CLASSES[name])
 
 
 class HandEditedTest(TempTeamCase):

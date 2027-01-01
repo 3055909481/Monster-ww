@@ -732,12 +732,14 @@ def details_card_text(details, notes_limit=None):
     return card_html(details, translate_ui, details_member_name, team_head_uri, notes_limit=notes_limit)
 
 
-def self_named(text):
-    """队伍说明第一行是否已经写了角色名/自命名。"""
-    from src.char.TeamDetails import _notes_lines
-    if isinstance(text, dict):
-        return bool(_notes_lines(text))
-    return bool(str(text or "").strip())
+def self_named(name, team):
+    """包名不是默认队伍名(英文名逗号/下划线拼接)时返回原名, 否则返回空字符串。"""
+    text = str(name or "").strip()
+    if not text:
+        return ""
+    english = sorted((get_english_char_name(c) for c in team), key=str.casefold)
+    defaults = {", ".join(english).casefold(), "_".join(english).casefold()}
+    return "" if text.casefold() in defaults else text
 
 
 def confirmation_dialog(title, content, parent):
