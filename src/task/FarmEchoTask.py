@@ -1513,6 +1513,11 @@ class FarmEchoTask(WWOneTimeTask, BaseCombatTask):
         recovery_retries = 0
         stamina_waited = False
 
+        target = boss_picker.selected(self.config)
+        if target and getattr(self, 'game_lang', None) != 'zh_CN':
+            raise RuntimeError('F2 portrait matching requires a Simplified Chinese game client')
+        self._portrait_target = target
+
         try:
             self.realm_entry_at_heal_point = False
             self._in_realm = False
@@ -1681,6 +1686,7 @@ class FarmEchoTask(WWOneTimeTask, BaseCombatTask):
                         break
         finally:
             self._claim_rewards = False
+            self._portrait_target = None
 
 from Mon import run_task
 from config import config

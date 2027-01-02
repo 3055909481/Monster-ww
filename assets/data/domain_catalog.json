@@ -176,7 +176,7 @@
       "玄幽东岳无音区",
       "落日堤屿无音区",
       "冰原运输港无音区",
-      "加拉尔冠无音区",
+      "加拉尔冠阶无音区",
       "隐喙深腹无音区",
       "陷足流川无音区",
       "哀恸谷无音区",
@@ -221,7 +221,7 @@
         "echo_set/T_IconElementAttriFireA1.png",
         "echo_set/T_IconElementAttriWindVision.png"
       ],
-      "加拉尔冠无音区": [
+      "加拉尔冠阶无音区": [
         "echo_set/T_IconElementAttriFireA1.png",
         "echo_set/T_IconElementAttriFireA2.png"
       ],

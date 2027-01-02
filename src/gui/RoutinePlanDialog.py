@@ -27,9 +27,12 @@ from Mon.ui.qt.kit.theme import theme
 from Mon.ui.qt.tasks.config_form import ConfigForm
 
 from src.task.routine.RoutinePlans import (
-    DEFAULT_PLAN_NAME, ENTRIES, ENTRIES_BY_ID, PLAN_SELECTOR, PlanItemConfig,
-    RoutinePlanStore, default_items, default_plan_settings, describe_params,
-    new_item, normalize_items, stamina_text,
+    BOSS_PORTRAIT_KEY, BOSS_SERIAL_KEY, DEFAULT_PLAN_NAME, ENTRIES,
+    ENTRIES_BY_ID, NIGHTMARE_NEST_TARGETS_KEY, PLAN_SELECTOR,
+    TACET_SERIAL_KEY, WEEKLY_PORTRAIT_KEY, WEEKLY_SERIAL_KEY,
+    PlanItemConfig, RoutinePlanStore, default_items, default_plan_settings,
+    describe_params, new_item, normalize_items, stamina_text,
+    visible_param_keys,
 )
 
 ID_ROLE = Qt.UserRole
@@ -198,6 +201,30 @@ def _dispose_widget(widget):
     QCoreApplication.removePostedEvents(widget, 0)
     widget.setParent(None)
     widget.deleteLater()
+
+
+def _attach_target_pickers(config_type, nest_cat_key, nest_targets_key,
+                           tacet_serial_key, boss_serial_key, boss_portrait_key,
+                           weekly_serial_key, weekly_portrait_key):
+    """Attach reusable F2 portrait/nest pickers when available."""
+    try:
+        from src.gui.GuideTargetPicker import make_nest_picker, make_tacet_picker
+        if nest_cat_key in config_type and isinstance(config_type[nest_cat_key], dict):
+            config_type[nest_cat_key]['editor_factory'] = make_nest_picker(nest_cat_key, nest_targets_key)
+        if tacet_serial_key in config_type and isinstance(config_type[tacet_serial_key], dict):
+            config_type[tacet_serial_key]['editor_factory'] = make_tacet_picker(tacet_serial_key)
+    except Exception:
+        pass
+    try:
+        from src.task import boss_picker
+        if boss_serial_key in config_type and isinstance(config_type[boss_serial_key], dict):
+            config_type[boss_serial_key]['editor_factory'] = boss_picker.make_picker_factory(
+                boss_picker.FIELD, boss_serial_key, boss_portrait_key)
+        if weekly_serial_key in config_type and isinstance(config_type[weekly_serial_key], dict):
+            config_type[weekly_serial_key]['editor_factory'] = boss_picker.make_picker_factory(
+                boss_picker.WEEKLY, weekly_serial_key, weekly_portrait_key)
+    except Exception:
+        pass
 
 
 class RoutinePlanDialog(Dialog):
@@ -551,9 +578,15 @@ class RoutinePlanDialog(Dialog):
             def on_change(new_values):
                 widget_item.setData(PARAMS_ROLE, deepcopy(new_values))
 
+            config_type = deepcopy(entry.config_type)
+            _attach_target_pickers(config_type, '刷取目标', NIGHTMARE_NEST_TARGETS_KEY,
+                                   TACET_SERIAL_KEY, BOSS_SERIAL_KEY, BOSS_PORTRAIT_KEY,
+                                   WEEKLY_SERIAL_KEY, WEEKLY_PORTRAIT_KEY)
             config = PlanItemConfig(params, entry.default_config, on_change)
-            self._form = ConfigForm(_PlanItemStub(entry), config, entry.default_config,
-                                    entry.config_description, entry.config_type, self.form_scroll)
+            stub = _PlanItemStub(entry)
+            stub.config_type = config_type
+            self._form = ConfigForm(stub, config, entry.default_config,
+                                    entry.config_description, config_type, self.form_scroll)
             self.form_scroll.setWidget(self._form)
         else:
             self._form = QWidget(self.form_scroll)
@@ -580,7 +613,8 @@ class RoutinePlanDialog(Dialog):
         stamina = stamina_text(entry)
         if stamina:
             settings.append((self.task.tr('体力消耗'), self.task.tr('每执行一次副本消耗的体力。'), stamina))
-        for key, default in entry.default_config.items():
+        for key in visible_param_keys(entry, params):
+            default = entry.default_config[key]
             current = params.get(key, default)
             description = entry.config_description.get(key, '')
             # Keep the read-only page on one line per row: the full hint lives

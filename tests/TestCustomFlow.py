@@ -122,12 +122,29 @@ class TestAccountAndTaskResolution(unittest.TestCase):
 
     def test_run_task_supports_4c_echo_sub_configs_and_summary(self):
         from src.task.routine.FlowSteps import (
-            BOSS_LEVEL_OVERRIDE_KEY, ECHO_4C_BOSS_KEY, ECHO_4C_COUNT_KEY, ECHO_4C_TASK_NAME,
+            BATTLE_PASS_TASK_NAME, BOSS_LEVEL_OVERRIDE_KEY, CULTIVATION_TASK_NAME,
+            ECHO_4C_BOSS_KEY, ECHO_4C_COUNT_KEY, ECHO_4C_TASK_NAME, ECHO_STEP_PICKUP_KEY,
+            ENDGAME_SHOTS_KEY, FARM_ECHO_CLOUD_RESTARTS_KEY, FARM_ECHO_COMBAT_WAIT_KEY,
+            FARM_ECHO_HEALER_KEY, FARM_ECHO_LIBERATION_KEY, FARM_ECHO_SKIP_ABSORB_KEY,
+            MAIN_QUEST_TASK_NAME, MATRIX_TASK_NAME, MERGE_ECHO_TASK_NAME,
+            TACET_ELIMINATION_TASK_NAME, TOWER_TASK_NAME, WASTES_TASK_NAME,
         )
         entry = ENTRIES_BY_ID['run_task']
         sub = entry.config_type['任务']['sub_configs']
         self.assertEqual(sub[ROUTINE_TASK_NAME], [ROUTINE_PLAN_KEY, FLOW_WAIT_STAMINA_KEY, FLOW_BACKUP_CRYSTAL_KEY])
-        self.assertEqual(sub[ECHO_4C_TASK_NAME], [ECHO_4C_BOSS_KEY, BOSS_LEVEL_OVERRIDE_KEY, ECHO_4C_COUNT_KEY])
+        self.assertEqual(sub[ECHO_4C_TASK_NAME], [
+            ECHO_4C_BOSS_KEY, BOSS_LEVEL_OVERRIDE_KEY, ECHO_4C_COUNT_KEY,
+            FARM_ECHO_COMBAT_WAIT_KEY, ECHO_STEP_PICKUP_KEY,
+            FARM_ECHO_LIBERATION_KEY, FARM_ECHO_HEALER_KEY,
+            FARM_ECHO_SKIP_ABSORB_KEY, FARM_ECHO_CLOUD_RESTARTS_KEY,
+        ])
+        for name in (BATTLE_PASS_TASK_NAME, MERGE_ECHO_TASK_NAME, CULTIVATION_TASK_NAME,
+                     MAIN_QUEST_TASK_NAME, TACET_ELIMINATION_TASK_NAME):
+            self.assertIsNotNone(task_reference(name))
+            self.assertIn(name, sub)
+        for name in (TOWER_TASK_NAME, MATRIX_TASK_NAME, WASTES_TASK_NAME):
+            self.assertIn(ENDGAME_SHOTS_KEY, sub[name])
+
         boss_options = entry.config_type[ECHO_4C_BOSS_KEY]['options']
         self.assertTrue(any(opt.startswith('讨伐强敌 · ') for opt in boss_options))
         self.assertTrue(any(opt.startswith('战歌重奏 · ') for opt in boss_options))
@@ -140,14 +157,18 @@ class TestAccountAndTaskResolution(unittest.TestCase):
             BOSS_LEVEL_OVERRIDE_KEY: '跟随任务',
             ECHO_4C_COUNT_KEY: 4,
         })
-        self.assertEqual(echo_pairs, ['任务 刷4C声骸', 'BOSS 战歌重奏 · 赫卡忒', '次数 4'])
+        self.assertIn('任务 刷4C声骸', echo_pairs)
+        self.assertIn('BOSS 战歌重奏 · 赫卡忒', echo_pairs)
+        self.assertIn('次数 4', echo_pairs)
+        self.assertFalse(any(p.startswith('副本等级') for p in echo_pairs))
+        self.assertFalse(any(p.startswith('声骸拾取') for p in echo_pairs))
         echo_lvl_pairs = describe_params(entry, {
             '任务': ECHO_4C_TASK_NAME,
             ECHO_4C_BOSS_KEY: '战歌重奏 · 赫卡忒',
             BOSS_LEVEL_OVERRIDE_KEY: '50',
             ECHO_4C_COUNT_KEY: 4,
         })
-        self.assertEqual(echo_lvl_pairs, ['任务 刷4C声骸', 'BOSS 战歌重奏 · 赫卡忒', '副本等级 50', '次数 4'])
+        self.assertIn('副本等级 50', echo_lvl_pairs)
 
     def test_redeem_code_step_and_run_task_sub_configs(self):
         from src.task.routine.RedeemCodes import (

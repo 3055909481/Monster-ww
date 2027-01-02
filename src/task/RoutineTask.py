@@ -24,12 +24,16 @@ from src.task.DailyTask import DailyTask
 from src.task.DomainTask import DomainNotFoundException
 from src.task.FarmEchoTask import FarmEchoTask
 from src.task.ForgeryTask import ForgeryTask
+from src.task.MainQuestTask import MainQuestTask
 from src.task.MatrixTask import MatrixTask
+from src.task.MergeEchoTask import MANUAL_STANDARD_FUSION, MergeEchoTask
 from src.task.ScanRosterTask import ScanRosterTask
 from src.task.SimulationTask import SimulationTask
+from src.task.TacetEliminationTask import TacetEliminationTask
 from src.task.TacetTask import TacetTask
 from src.task.TowerTask import TowerTask
 from src.task.WastesTask import WastesTask
+from src.task.CultivationTask import CultivationTask
 from src.task.TrainingGuideTask import (
     BUDGET_KEY as GUIDE_BUDGET_KEY,
     ROLE_KEY as GUIDE_ROLE_KEY,
@@ -49,9 +53,18 @@ from src.task.account.RuntimeTaskConfig import account_task_config
 from src.task.routine import RoutineCatalog as catalog
 from src.task.routine.AKStep import AK_START, AK_STOP, resolve_server, run_ak_step
 from src.task.routine.RoutinePlans import (
-    AUTO_LATEST_STEP_KEY, BOSS_LEVEL_KEY, DEFAULT_PLAN_NAME, EDIT_PLANS, ENTRIES_BY_ID,
+    AUTO_LATEST_STEP_KEY, BOSS_LEVEL_KEY, BOSS_PORTRAIT_KEY, BOSS_SERIAL_KEY,
+    CULTIVATION_ASCENSION_KEY, CULTIVATION_NIGHTMARE_KEY,
+    CULTIVATION_SKILL_KEY, CULTIVATION_TACET_KEY,
+    DEFAULT_PLAN_NAME, EDIT_PLANS, ENDGAME_SHOTS_KEY, ENTRIES_BY_ID,
+    FORGERY_SERIAL_KEY,
+    MAIN_QUEST_AUTO_COMBAT_KEY, MAIN_QUEST_FAST_TRAVEL_KEY,
+    MAIN_QUEST_NON_WORLD_TIMEOUT_KEY, MAIN_QUEST_SKIP_DIALOG_KEY,
+    MAIN_QUEST_STUCK_TIMEOUT_KEY, MERGE_STANDARD_FUSION_KEY,
     NIGHTMARE_MODE_ALL, PLAN_EXIT_AFTER_KEY, PLAN_SELECTOR,
-    USE_ECHO_BOX_KEY, RoutinePlanAccountStore, RoutinePlanStore, describe_params,
+    TACET_SERIAL_KEY, USE_ECHO_BOX_KEY,
+    WEEKLY_PORTRAIT_KEY, WEEKLY_SERIAL_KEY,
+    RoutinePlanAccountStore, RoutinePlanStore, describe_params,
     is_scheduled_today, nightmare_nest_runtime_config, normalize_items,
 )
 from src.task.task_icons import task_icon
@@ -916,6 +929,7 @@ class RoutineTask(WWOneTimeTask, BaseCombatTask):
                     params.get('地区'),
                     params.get('武器类型'),
                     auto_latest=bool(params.get(AUTO_LATEST_STEP_KEY, False)),
+                    serial=params.get(FORGERY_SERIAL_KEY, 1),
                 )
                 with account_task_config(task, cfg):
                     task.farm_forgery(max_runs=max_runs)
@@ -929,6 +943,7 @@ class RoutineTask(WWOneTimeTask, BaseCombatTask):
                 cfg = catalog.tacet_runtime_config(
                     params.get('无音区'),
                     auto_latest=bool(params.get(AUTO_LATEST_STEP_KEY, False)),
+                    serial=params.get(TACET_SERIAL_KEY, 1),
                 )
                 with account_task_config(task, cfg):
                     task.farm_tacet(max_runs=max_runs)
@@ -945,22 +960,23 @@ class RoutineTask(WWOneTimeTask, BaseCombatTask):
         elif entry_id == 'farm_4c_echo':
             selection = params.get('BOSS', catalog.echo_4c_bosses()[0])
             repeat = int(params.get('次数', 1) or 0)
-            self._farm_echo(catalog.echo_4c_runtime_config(
-                selection, repeat, boss_level=params.get(BOSS_LEVEL_KEY)))
+            cfg = catalog.echo_4c_runtime_config(
+                selection, repeat, boss_level=params.get(BOSS_LEVEL_KEY))
+            catalog.apply_farm_echo_advanced_config(cfg, params)
+            self._farm_echo(cfg)
         elif entry_id == 'boss_challenge':
             boss = params.get('BOSS', catalog.boss_challenges()[0])
             max_runs = int(params.get('次数', 1) or 0)
             task = self.get_task_by_class(FarmEchoTask)
             prev_wait = self._configure_stamina_wait(task, max_runs)
             try:
-                cfg = {
-                    'Teleport to Boss': 'Boss Challenge',
-                    'Which Boss Challenge to Teleport': catalog.boss_challenge_serial(boss),
-                    'Boss': catalog.boss_challenge_profile(boss),
-                }
-                level = str(params.get(BOSS_LEVEL_KEY) or '').strip()
-                if level and level != catalog.BOSS_LEVEL_FOLLOW_OPTION:
-                    cfg['Boss Level'] = level
+                cfg = catalog.boss_challenge_runtime_config(
+                    boss,
+                    boss_level=params.get(BOSS_LEVEL_KEY),
+                    serial=params.get(BOSS_SERIAL_KEY, 1),
+                    portrait_id=params.get(BOSS_PORTRAIT_KEY, 0),
+                )
+                catalog.apply_farm_echo_advanced_config(cfg, params)
                 with account_task_config(task, cfg):
                     task.farm_and_claim(max_runs=max_runs, weekly=False)
             finally:
@@ -975,7 +991,10 @@ class RoutineTask(WWOneTimeTask, BaseCombatTask):
                     params.get('周本'),
                     auto_latest=bool(params.get(AUTO_LATEST_STEP_KEY, False)),
                     boss_level=params.get(BOSS_LEVEL_KEY),
+                    serial=params.get(WEEKLY_SERIAL_KEY, 1),
+                    portrait_id=params.get(WEEKLY_PORTRAIT_KEY, 0),
                 )
+                catalog.apply_farm_echo_advanced_config(cfg, params)
                 with account_task_config(task, cfg):
                     task.farm_and_claim(max_runs=max_runs, weekly=True)
             finally:
@@ -1003,6 +1022,7 @@ class RoutineTask(WWOneTimeTask, BaseCombatTask):
                 TowerTask.CONFIG_REHEARSAL: bool(params.get(TowerTask.CONFIG_REHEARSAL, False)),
                 TowerTask.CONFIG_FULL: bool(params.get(TowerTask.CONFIG_FULL, False)),
                 TowerTask.CONFIG_ONLY: str(params.get(TowerTask.CONFIG_ONLY, '') or ''),
+                TowerTask.CONFIG_SHOTS: bool(params.get(ENDGAME_SHOTS_KEY, False)),
             }
             account = getattr(self, '_active_account_key', None) or resolve_task_account(self)
             with use_endgame_account(task, account), account_task_config(task, cfg):
@@ -1020,6 +1040,7 @@ class RoutineTask(WWOneTimeTask, BaseCombatTask):
                 MatrixTask.CONFIG_LEVEL: max(1, min(120, int(params.get(MatrixTask.CONFIG_LEVEL, 90) or 90))),
                 MatrixTask.CONFIG_LOW: str(params.get(MatrixTask.CONFIG_LOW, '用模板角色') or '用模板角色'),
                 MatrixTask.CONFIG_TEMPLATES: str(params.get(MatrixTask.CONFIG_TEMPLATES, '') or ''),
+                MatrixTask.CONFIG_SHOTS: bool(params.get(ENDGAME_SHOTS_KEY, False)),
             }
             account = getattr(self, '_active_account_key', None) or resolve_task_account(self)
             with use_endgame_account(task, account), account_task_config(task, cfg):
@@ -1031,6 +1052,7 @@ class RoutineTask(WWOneTimeTask, BaseCombatTask):
                 WastesTask.CONFIG_REHEARSAL: bool(params.get(WastesTask.CONFIG_REHEARSAL, False)),
                 WastesTask.CONFIG_SKIP_MAXED: bool(params.get(WastesTask.CONFIG_SKIP_MAXED, True)),
                 WastesTask.CONFIG_TOKENS: bool(params.get(WastesTask.CONFIG_TOKENS, True)),
+                WastesTask.CONFIG_SHOTS: bool(params.get(ENDGAME_SHOTS_KEY, False)),
             }
             account = getattr(self, '_active_account_key', None) or resolve_task_account(self)
             with use_endgame_account(task, account), account_task_config(task, cfg):
@@ -1045,6 +1067,38 @@ class RoutineTask(WWOneTimeTask, BaseCombatTask):
             account = getattr(self, '_active_account_key', None) or resolve_task_account(self)
             with use_endgame_account(task, account), account_task_config(task, cfg):
                 task.run()
+        elif entry_id == 'merge_echo':
+            task = self.get_task_by_class(MergeEchoTask)
+            cfg = {MANUAL_STANDARD_FUSION: bool(params.get(MERGE_STANDARD_FUSION_KEY, False))}
+            with account_task_config(task, cfg):
+                task.run()
+        elif entry_id == 'cultivation':
+            task = self.get_task_by_class(CultivationTask)
+            prev_wait = self._configure_stamina_wait(task, 0)
+            try:
+                cfg = {
+                    'Ascension Materials': bool(params.get(CULTIVATION_ASCENSION_KEY, True)),
+                    'Skill Materials': bool(params.get(CULTIVATION_SKILL_KEY, True)),
+                    CultivationTask.TACET_OPTION: bool(params.get(CULTIVATION_TACET_KEY, True)),
+                    CultivationTask.NIGHTMARE_OPTION: bool(params.get(CULTIVATION_NIGHTMARE_KEY, True)),
+                }
+                with account_task_config(task, cfg):
+                    task.run()
+            finally:
+                self._restore_stamina_wait(task, prev_wait)
+        elif entry_id == 'main_quest':
+            task = self.get_task_by_class(MainQuestTask)
+            cfg = {
+                'Skip Dialog': bool(params.get(MAIN_QUEST_SKIP_DIALOG_KEY, True)),
+                'Auto Combat': bool(params.get(MAIN_QUEST_AUTO_COMBAT_KEY, True)),
+                'Auto Fast Travel': bool(params.get(MAIN_QUEST_FAST_TRAVEL_KEY, True)),
+                'Stuck Timeout (s)': max(5, int(params.get(MAIN_QUEST_STUCK_TIMEOUT_KEY, 20) or 20)),
+                'Non-World Stuck Timeout (s)': max(5, int(params.get(MAIN_QUEST_NON_WORLD_TIMEOUT_KEY, 30) or 30)),
+            }
+            with account_task_config(task, cfg):
+                task.run()
+        elif entry_id == 'tacet_elimination':
+            self.get_task_by_class(TacetEliminationTask).run()
         else:
             raise ValueError(self.tr('未知流水线步骤：{id}').format(id=entry_id))
         self.ensure_main()

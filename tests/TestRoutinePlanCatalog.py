@@ -322,7 +322,7 @@ class DomainIconsAndNewFederationTest(unittest.TestCase):
             option_icons=tacet_type['option_icons'],
         )
         self.assertEqual(tacet_editor.combo_box.iconSize(), QSize(48, 22))
-        self.assertFalse(tacet_editor.combo_box.itemIcon(1).isNull())
+        self.assertFalse(tacet_editor.combo_box.itemIcon(2).isNull())
 
         sim_type = ENTRIES_BY_ID['simulation'].config_type['材料']
         sim_cfg = _Cfg({'材料': 'Shell Credit'})
@@ -373,6 +373,104 @@ class SimulationAndBossLevelParityTest(unittest.TestCase):
         self.assertEqual(catalog.echo_4c_runtime_config('讨伐强敌 · 罗蕾莱', 1, boss_level='50')['Boss Level'], '50')
         self.assertNotIn('Boss Level', catalog.weekly_runtime_config('赫卡忒', boss_level='跟随任务'))
         self.assertEqual(catalog.weekly_runtime_config('赫卡忒', boss_level='70')['Boss Level'], '70')
+
+
+class OrchestrationFullSyncTest(unittest.TestCase):
+    def test_catalog_naming_fixes_and_legacy_alias(self):
+        from src.task.routine import RoutineCatalog as catalog
+        from src.task import guide_targets as guide
+        from src.task import boss_picker
+
+        self.assertIn('加拉尔冠阶无音区', catalog.tacet_zones())
+        self.assertNotIn('加拉尔冠无音区', catalog.tacet_zones())
+        self.assertIn('加拉尔冠阶无音区', guide.NAMES[guide.TACET])
+        self.assertEqual(
+            catalog.tacet_serial('加拉尔冠无音区'),
+            catalog.tacet_serial('加拉尔冠阶无音区'),
+        )
+        cfg = catalog.tacet_runtime_config('加拉尔冠无音区')
+        self.assertEqual(cfg['Tacet Suppression Selection'], '加拉尔冠阶无音区')
+        items = normalize_items([{'id': 'tacet', 'enabled': True, 'params': {'无音区': '加拉尔冠无音区'}}])
+        self.assertEqual(items[0]['params']['无音区'], '加拉尔冠阶无音区')
+
+        self.assertIn('梦魇亚当·重锤', catalog.boss_challenges())
+        self.assertIn('梦魇亚当·重锤', boss_picker.NAMES[boss_picker.FIELD])
+        self.assertNotIn('梦魔亚当·重锤', boss_picker.NAMES[boss_picker.FIELD])
+
+    def test_nightmare_nest_fine_grained_targets(self):
+        from src.task.routine.RoutinePlans import NIGHTMARE_NEST_TARGETS_KEY
+
+        cfg, mode = nightmare_nest_runtime_config({
+            '模式': NIGHTMARE_MODE_ALL,
+            '刷取目标': ['Nightmare Purification', 'Tacet Discord Nest'],
+            NIGHTMARE_NEST_TARGETS_KEY: {
+                'Tacet Discord Nest': [1, 3, 99],
+                'Nightmare Purification': [2, 5],
+            },
+        })
+        self.assertEqual(mode, NIGHTMARE_MODE_ALL)
+        self.assertEqual(cfg['_nest_targets'], {
+            'Tacet Discord Nest': [1, 3],
+            'Nightmare Purification': [2, 5],
+        })
+        summary = describe_params(ENTRIES_BY_ID['nightmare_nest'], {
+            NIGHTMARE_NEST_TARGETS_KEY: {'Tacet Discord Nest': [1, 3]},
+        })
+        self.assertIn(f'{NIGHTMARE_NEST_TARGETS_KEY} 残像聚落 2 项', summary)
+
+    def test_by_serial_and_portrait_runtime_configs(self):
+        from src.task.routine import RoutineCatalog as catalog
+
+        tacet_cfg = catalog.tacet_runtime_config(catalog.BY_SERIAL_OPTION, serial=5)
+        self.assertEqual(tacet_cfg['Tacet Suppression Selection'], catalog.BY_SERIAL_OPTION)
+        self.assertEqual(tacet_cfg['Which Tacet Suppression to Farm'], 5)
+
+        forgery_cfg = catalog.forgery_runtime_config(catalog.BY_SERIAL_OPTION, '长刃', serial=9)
+        self.assertEqual(forgery_cfg['Region Selection'], catalog.BY_SERIAL_OPTION)
+        self.assertEqual(forgery_cfg['Which Forgery Challenge to Farm'], 9)
+
+        boss_cfg = catalog.boss_challenge_runtime_config(
+            catalog.BY_SERIAL_OPTION, boss_level='80', serial=4, portrait_id=12)
+        self.assertEqual(boss_cfg['Teleport to Boss'], 'Boss Challenge')
+        self.assertEqual(boss_cfg['Which Boss Challenge to Teleport'], 4)
+        self.assertEqual(boss_cfg['_field_portrait'], 12)
+        self.assertEqual(boss_cfg['Boss Level'], '80')
+
+        weekly_cfg = catalog.weekly_runtime_config(
+            catalog.BY_SERIAL_OPTION, boss_level='90', serial=2, portrait_id=7)
+        self.assertEqual(weekly_cfg['Weekly Boss Selection'], catalog.BY_SERIAL_OPTION)
+        self.assertEqual(weekly_cfg['Which Weekly Boss to Teleport'], 2)
+        self.assertEqual(weekly_cfg['_weekly_portrait'], 7)
+        self.assertEqual(weekly_cfg['Boss Level'], '90')
+
+    def test_advanced_farm_echo_config_and_new_entries(self):
+        from src.task.routine import RoutineCatalog as catalog
+        from src.task.routine.RoutinePlans import (
+            ENDGAME_SHOTS_KEY, FARM_ECHO_CLOUD_RESTARTS_KEY, FARM_ECHO_PICKUP_KEY,
+            FARM_ECHO_SKIP_ABSORB_KEY,
+        )
+
+        cfg = catalog.apply_farm_echo_advanced_config({}, {
+            '战前等待(秒)': 3,
+            FARM_ECHO_PICKUP_KEY: 'Yolo',
+            '使用大招': False,
+            '战斗前后切换治疗': False,
+            FARM_ECHO_SKIP_ABSORB_KEY: True,
+            FARM_ECHO_CLOUD_RESTARTS_KEY: '3',
+        })
+        self.assertEqual(cfg, {
+            'Combat Wait Time': 3,
+            'Echo Pickup Method': 'Yolo',
+            'Use Liberation': False,
+            'Switch to Healer before and after Combat': False,
+            'Skip Echo Absorb': True,
+            'Cloud Error Restarts': '3',
+        })
+
+        for new_id in ('merge_echo', 'cultivation', 'main_quest', 'tacet_elimination'):
+            self.assertIn(new_id, ENTRIES_BY_ID)
+        for endgame_id in ('endgame_tower', 'endgame_matrix', 'endgame_wastes'):
+            self.assertIn(ENDGAME_SHOTS_KEY, ENTRIES_BY_ID[endgame_id].default_config)
 
 
 if __name__ == '__main__':

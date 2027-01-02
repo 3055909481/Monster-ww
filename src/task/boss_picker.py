@@ -18,7 +18,7 @@ NAMES = {
     WEEKLY: ('划定时代之锚', '定序诸理之律', '失坠困咎之庭', '虚妄诞生之种', '星海迷途之扉',
              '烬夜天启之章', '命途断章之轮', '彼世猩红之幕', '时序命定之争', '无冠巨像之心',
              '无序边境之火', '昔日咏叹之钟'),
-    FIELD: ('刻托', '波莱莫斯', '天傀劫煞', '万囮牢·朽躯', '梦魔亚当·重锤', '无铭探索者',
+    FIELD: ('刻托', '波莱莫斯', '天傀劫煞', '万囮牢·朽躯', '梦魇亚当·重锤', '无铭探索者',
             '海维夏', '炉芯机骸', '海之女', '伪作的神王', '芬莱克', '荣耀狮像', '叹息古龙',
             '罗蕾莱', '异构武装', '无归的谬误', '无冠者', '朔雷之鳞', '云闪之鳞', '燎照之骑',
             '飞廉之猩', '哀声鸷', '无常凶鹭', '辉萤军势', '聚械机偶')
@@ -409,3 +409,115 @@ def install_ui(task):
 
     for mode, key in KEYS.items():
         install_editor(task, key, LABELS[mode] + ' · 头像或序号', make, (key, IDS[mode]))
+
+
+def make_picker_factory(mode, serial_key=None, portrait_key=None):
+    """Return a ConfigForm editor_factory for ``mode`` bound to custom config keys."""
+    resolved_serial = serial_key or KEYS[mode]
+    resolved_portrait = portrait_key or IDS[mode]
+
+    def _factory(form, _key, _value):
+        from PySide6.QtCore import QSignalBlocker, QSize
+        from PySide6.QtGui import QIcon, QPixmap
+        from PySide6.QtWidgets import (QDialog, QDialogButtonBox, QFileDialog, QHBoxLayout,
+                                       QLabel, QLineEdit, QMessageBox, QSpinBox, QVBoxLayout, QWidget)
+        from Mon.ui.qt.kit.buttons import Button
+        from Mon.ui.qt.kit.inputs import ComboBox
+        from Mon.ui.qt.tasks.config_editors import ConfigEditor
+
+        def icon(image):
+            pixmap = QPixmap()
+            pixmap.loadFromData(cv2.imencode('.png', image)[1].tobytes())
+            return QIcon(pixmap)
+
+        class _BoundPicker(ConfigEditor):
+            def __init__(self, config):
+                holder = QWidget()
+                layout = QHBoxLayout(holder)
+                layout.setContentsMargins(0, 0, 0, 0)
+                layout.setSpacing(6)
+                combo = ComboBox()
+                combo.setIconSize(QSize(30, 30))
+                combo.view().setIconSize(QSize(32, 32))
+                combo.setMinimumHeight(40)
+                combo.setMaxVisibleItems(9)
+                combo.setMinimumWidth(0)
+                combo.setSizeAdjustPolicy(ComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+                layout.addWidget(combo, 1)
+                self.number = QSpinBox()
+                self.number.setRange(1, 99999999)
+                layout.addWidget(self.number)
+                add = Button('补录', size='small')
+                add.setToolTip('从 F2 完整截图补录新 Boss')
+                layout.addWidget(add)
+                super().__init__(form.config_description, config, resolved_serial, holder, control_width=324)
+                self.title_label.setText(LABELS[mode] + '目标')
+                self.combo = combo
+                self.reload()
+                self.number.valueChanged.connect(self.update_config)
+                combo.currentIndexChanged.connect(self.change)
+                add.clicked.connect(self.import_one)
+
+            def reload(self):
+                with QSignalBlocker(self.combo):
+                    self.combo.clear()
+                    self.combo.addItem('按序号 / By number', 0)
+                    for code, (label, image) in catalog(mode).items():
+                        self.combo.addItem(icon(portrait_icon(image, label)), DISPLAY.get(label, label), code)
+                self.update_value()
+
+            def update_value(self):
+                with QSignalBlocker(self.combo):
+                    self.combo.setPlaceholderText('请选择目标')
+                    code = self.config.get(resolved_portrait, 0)
+                    self.combo.setCurrentIndex(self.combo.findData(code))
+                    self.number.setVisible(not code)
+                    with QSignalBlocker(self.number):
+                        self.number.setValue(self.config.get(self.key, 1))
+
+            def change(self, index):
+                if index >= 0:
+                    code = self.combo.itemData(index)
+                    self.config[resolved_portrait] = code
+                    self.number.setVisible(not code)
+                    self.value_changed.emit(self.config.get(self.key, 1))
+
+            def import_one(self):
+                path, _ = QFileDialog.getOpenFileName(
+                    self, '选择' + LABELS[mode] + '完整截图', '', '截图 (*.png *.jpg *.jpeg)')
+                if not path:
+                    return
+                try:
+                    samples = import_rows(path)
+                    if not samples:
+                        raise ValueError('没有识别到完整的挑战行，请检查截图')
+                    dialog = QDialog(self)
+                    dialog.setWindowTitle('补录 · ' + LABELS[mode])
+                    layout = QVBoxLayout(dialog)
+                    layout.addWidget(QLabel('选择新目标，输入图中名称。保存后自动选中。'))
+                    rows = ComboBox()
+                    rows.setIconSize(QSize(336, 84))
+                    rows.view().setIconSize(QSize(336, 84))
+                    rows.setMinimumSize(396, 96)
+                    for sample in samples:
+                        rows.addItem(icon(sample), '')
+                    layout.addWidget(rows)
+                    edit = QLineEdit()
+                    edit.setMaxLength(32)
+                    edit.setPlaceholderText('输入 Boss 名称')
+                    layout.addWidget(edit)
+                    buttons = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
+                    buttons.accepted.connect(dialog.accept)
+                    buttons.rejected.connect(dialog.reject)
+                    layout.addWidget(buttons)
+                    if not dialog.exec():
+                        return
+                    key = add_entry(mode, edit.text().strip(), samples[rows.currentIndex()])
+                    self.reload()
+                    self.combo.setCurrentIndex(self.combo.findData(key))
+                except Exception as exc:
+                    QMessageBox.warning(self, '补录失败', str(exc))
+
+        return _BoundPicker(form.config)
+
+    return _factory

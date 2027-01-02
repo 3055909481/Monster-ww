@@ -27,10 +27,13 @@ from Mon.ui.qt.kit.theme import theme
 from Mon.ui.qt.tasks.config_form import ConfigForm
 
 from src.task.routine.FlowSteps import (
-    DEFAULT_FLOW_NAME, ENTRIES, ENTRIES_BY_ID, FLOW_BACKUP_CRYSTAL_KEY,
+    BOSS_PORTRAIT_KEY, BOSS_SERIAL_KEY, DEFAULT_FLOW_NAME, ENTRIES,
+    ENTRIES_BY_ID, FLOW_BACKUP_CRYSTAL_KEY,
     FLOW_BACKUP_CRYSTAL_MAX_KEY, FLOW_EXIT_AFTER_KEY, FLOW_SELECTOR,
     FLOW_STAMINA_GAP_KEY, FLOW_STAMINA_POLICY_OPTIONS,
-    FLOW_WAIT_STAMINA_KEY, FlowItemConfig, FlowStepStore,
+    FLOW_WAIT_STAMINA_KEY, NIGHTMARE_NEST_TARGETS_KEY,
+    NIGHTMARE_TARGETS_KEY, TACET_SERIAL_KEY, WEEKLY_PORTRAIT_KEY,
+    WEEKLY_SERIAL_KEY, FlowItemConfig, FlowStepStore,
     STAMINA_POLICY_FOLLOW, STAMINA_POLICY_OFF, STAMINA_POLICY_ON,
     default_flow_settings, default_items, describe_params, new_item,
     normalize_items, visible_param_keys,
@@ -543,7 +546,16 @@ class CustomFlowDialog(Dialog):
                 self._update_summary(widget_item)
 
             config = FlowItemConfig(params, entry.default_config, on_change)
-            config_type = self.task.config_type_for(step_id)
+            config_type = deepcopy(self.task.config_type_for(step_id))
+            try:
+                from src.gui.RoutinePlanDialog import _attach_target_pickers
+                _attach_target_pickers(
+                    config_type, NIGHTMARE_TARGETS_KEY, NIGHTMARE_NEST_TARGETS_KEY,
+                    TACET_SERIAL_KEY, BOSS_SERIAL_KEY, BOSS_PORTRAIT_KEY,
+                    WEEKLY_SERIAL_KEY, WEEKLY_PORTRAIT_KEY,
+                )
+            except Exception:
+                pass
             stub = _FlowItemStub(entry, config_type)
             self._form = ConfigForm(stub, config, entry.default_config,
                                     entry.config_description, config_type, self.form_scroll)

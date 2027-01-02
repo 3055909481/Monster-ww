@@ -43,6 +43,37 @@ NIGHTMARE_MODE_ALL = '全部'
 NIGHTMARE_MODE_CAPTURE = '仅补日常声骸'
 NIGHTMARE_MODES = (NIGHTMARE_MODE_ALL, NIGHTMARE_MODE_CAPTURE)
 NIGHTMARE_TARGETS = ('Nightmare Purification', 'Tacet Discord Nest')
+NIGHTMARE_NEST_TARGETS_KEY = '指定聚落'
+NIGHTMARE_NEST_LIMITS = {'Tacet Discord Nest': 6, 'Nightmare Purification': 5}
+
+TACET_SERIAL_KEY = '无音区编号'
+FORGERY_SERIAL_KEY = '副本编号'
+BOSS_SERIAL_KEY = '强敌编号'
+BOSS_PORTRAIT_KEY = '强敌图鉴'
+WEEKLY_SERIAL_KEY = '周本编号'
+WEEKLY_PORTRAIT_KEY = '周本图鉴'
+
+FARM_ECHO_COMBAT_WAIT_KEY = '战前等待(秒)'
+FARM_ECHO_PICKUP_KEY = '声骸拾取方式'
+FARM_ECHO_LIBERATION_KEY = '使用大招'
+FARM_ECHO_HEALER_KEY = '战斗前后切换治疗'
+FARM_ECHO_SKIP_ABSORB_KEY = '跳过吸收声骸'
+FARM_ECHO_CLOUD_RESTARTS_KEY = '云游戏异常重启次数'
+
+ENDGAME_SHOTS_KEY = '存过程截图'
+
+MERGE_STANDARD_FUSION_KEY = '数据坞常规融合'
+
+CULTIVATION_ASCENSION_KEY = '共鸣者突破材料'
+CULTIVATION_SKILL_KEY = '技能升级材料'
+CULTIVATION_TACET_KEY = '声骸套装无音区'
+CULTIVATION_NIGHTMARE_KEY = '声骸套装梦魇巢穴'
+
+MAIN_QUEST_SKIP_DIALOG_KEY = '自动跳过对话'
+MAIN_QUEST_AUTO_COMBAT_KEY = '自动战斗'
+MAIN_QUEST_FAST_TRAVEL_KEY = '自动快速旅行'
+MAIN_QUEST_STUCK_TIMEOUT_KEY = '大世界卡住超时(秒)'
+MAIN_QUEST_NON_WORLD_TIMEOUT_KEY = '非大世界卡住超时(秒)'
 
 # claim_daily 步骤的开关：活跃度不足时先用声骸箱补齐再领取。
 USE_ECHO_BOX_KEY = '活跃度不足时使用声骸箱'
@@ -148,6 +179,70 @@ def format_option_value(value):
     return OPTION_DISPLAY_LABELS.get(text, text)
 
 
+def visible_param_keys(entry, params):
+    """Return parameter keys visible for ``entry`` under current ``params``."""
+    values = params if isinstance(params, dict) else {}
+    rules = {}
+    controlled = set()
+    for parent_key, cfg_type in entry.config_type.items():
+        if isinstance(cfg_type, dict) and isinstance(cfg_type.get('sub_configs'), dict):
+            sub_map = cfg_type['sub_configs']
+            rules[parent_key] = sub_map
+            for sub_keys in sub_map.values():
+                controlled.update(sub_keys or ())
+
+    def _is_hidden(key):
+        spec = entry.config_type.get(key)
+        return isinstance(spec, dict) and bool(spec.get('hidden', False))
+
+    def _is_visible(key, visiting):
+        if key in visiting or _is_hidden(key):
+            return False
+        checking = visiting | {key}
+        for parent_key, sub_map in rules.items():
+            if not any(key in (sub_keys or ()) for sub_keys in sub_map.values()):
+                continue
+            if not _is_visible(parent_key, checking):
+                return False
+            parent_val = values.get(parent_key, entry.default_config.get(parent_key))
+            allowed = sub_map.get(parent_val, []) if not isinstance(parent_val, list) else []
+            if key not in allowed:
+                return False
+        return True
+
+    if not rules:
+        return [key for key in entry.default_config if not _is_hidden(key)]
+
+    ordered = []
+    seen = set()
+
+    def _collect(key):
+        if key in seen or key not in entry.default_config or not _is_visible(key, set()):
+            return
+        seen.add(key)
+        ordered.append(key)
+        if key in rules:
+            val = values.get(key, entry.default_config.get(key))
+            for sub_key in (rules[key].get(val, []) if not isinstance(val, list) else []):
+                _collect(sub_key)
+
+    for key in entry.default_config:
+        if key not in controlled:
+            _collect(key)
+    return ordered
+
+
+def format_nest_targets_summary(raw_targets):
+    if not isinstance(raw_targets, dict) or not raw_targets:
+        return ''
+    parts = []
+    for group in ('Tacet Discord Nest', 'Nightmare Purification'):
+        nums = raw_targets.get(group)
+        if isinstance(nums, (list, tuple)) and nums:
+            parts.append(f'{format_option_value(group)} {len(nums)} 项')
+    return '、'.join(parts)
+
+
 def describe_params(entry, params):
     """Readable ``key value`` pairs for a step's current settings.
 
@@ -157,7 +252,8 @@ def describe_params(entry, params):
     """
     pairs = []
     values = params if isinstance(params, dict) else {}
-    for key, default in entry.default_config.items():
+    for key in visible_param_keys(entry, values):
+        default = entry.default_config[key]
         value = values.get(key, default)
         if key == REDEEM_CODES_KEY:
             codes = parse_redeem_codes(value)
@@ -166,15 +262,27 @@ def describe_params(entry, params):
             text = f'{len(codes)} 个'
         elif isinstance(value, bool):
             text = _TRUE_TEXT if value else _FALSE_TEXT
+        elif isinstance(value, dict):
+            if not value:
+                continue
+            text = ', '.join(f'{k}:{v}' for k, v in value.items())
         elif isinstance(value, (list, tuple)):
             text = '、'.join(format_option_value(item) for item in value if str(item))
             if not text:
                 continue
-        elif value is None or value == '' or value == catalog.BOSS_LEVEL_FOLLOW_OPTION:
+        elif (
+            value is None
+            or value == ''
+            or value == catalog.BOSS_LEVEL_FOLLOW_OPTION
+            or value == catalog.FARM_ECHO_FOLLOW_OPTION
+        ):
             continue
         else:
             text = format_option_value(value)
         pairs.append(f'{key} {text}')
+    nest_summary = format_nest_targets_summary(values.get(NIGHTMARE_NEST_TARGETS_KEY))
+    if nest_summary and NIGHTMARE_NEST_TARGETS_KEY in entry.default_config:
+        pairs.append(f'{NIGHTMARE_NEST_TARGETS_KEY} {nest_summary}')
     return pairs
 
 
@@ -209,12 +317,68 @@ def nightmare_nest_runtime_config(params):
     mode = values.get('模式', NIGHTMARE_MODE_ALL)
     if mode not in NIGHTMARE_MODES:
         mode = NIGHTMARE_MODE_ALL
-    return {'Which to Farm': targets}, mode
+    cfg = {'Which to Farm': targets}
+    raw_nested = values.get(NIGHTMARE_NEST_TARGETS_KEY)
+    if isinstance(raw_nested, dict) and raw_nested:
+        filtered = {}
+        for group in targets:
+            nums = raw_nested.get(group)
+            if not isinstance(nums, (list, tuple)):
+                continue
+            limit = NIGHTMARE_NEST_LIMITS.get(group, 99)
+            valid = sorted({int(n) for n in nums if isinstance(n, int) and 1 <= int(n) <= limit})
+            if valid:
+                filtered[group] = valid
+        if filtered:
+            cfg['_nest_targets'] = filtered
+    return cfg, mode
+
+
+def _farm_echo_advanced_schema():
+    return (
+        {
+            FARM_ECHO_COMBAT_WAIT_KEY: 0,
+            FARM_ECHO_PICKUP_KEY: catalog.FARM_ECHO_FOLLOW_OPTION,
+            FARM_ECHO_LIBERATION_KEY: True,
+            FARM_ECHO_HEALER_KEY: True,
+            FARM_ECHO_SKIP_ABSORB_KEY: False,
+            FARM_ECHO_CLOUD_RESTARTS_KEY: catalog.FARM_ECHO_FOLLOW_OPTION,
+        },
+        {
+            FARM_ECHO_COMBAT_WAIT_KEY: '每次开战前等待秒数（0 表示跟随 BOSS 模板）。',
+            FARM_ECHO_PICKUP_KEY: '击败 BOSS 后拾取声骸的方式；选「跟随任务」则沿用「刷取声骸」任务设置。',
+            FARM_ECHO_LIBERATION_KEY: '关闭可节省部分简单 BOSS 的技能动画时间。',
+            FARM_ECHO_HEALER_KEY: '战斗前后切治疗角色以提升生存能力。',
+            FARM_ECHO_SKIP_ABSORB_KEY: '击败 BOSS 后跳过自动吸收声骸。',
+            FARM_ECHO_CLOUD_RESTARTS_KEY: '仅云鸣潮生效：异常时允许自动重启浏览器重跑次数；选「跟随任务」沿用任务设置。',
+        },
+        {
+            FARM_ECHO_COMBAT_WAIT_KEY: {'min': 0, 'max': 30},
+            FARM_ECHO_PICKUP_KEY: {
+                'type': 'drop_down',
+                'options': list(catalog.FARM_ECHO_PICKUP_OPTIONS),
+                'option_labels': {opt: format_option_value(opt) for opt in catalog.FARM_ECHO_PICKUP_OPTIONS},
+            },
+            FARM_ECHO_LIBERATION_KEY: {},
+            FARM_ECHO_HEALER_KEY: {},
+            FARM_ECHO_SKIP_ABSORB_KEY: {},
+            FARM_ECHO_CLOUD_RESTARTS_KEY: {
+                'type': 'drop_down',
+                'options': list(catalog.FARM_ECHO_CLOUD_RESTART_OPTIONS),
+            },
+        },
+    )
 
 
 def _build_entries():
     count_default, count_desc, count_type = _count_schema()
     days_default, days_desc, days_type = _run_days_schema()
+    echo_adv_default, echo_adv_desc, echo_adv_type = _farm_echo_advanced_schema()
+    forgery_regions = catalog.forgery_region_names()
+    forgery_total = len(forgery_regions) * len(catalog.forgery_weapon_types())
+    tacet_zones = catalog.tacet_zones()
+    boss_names = catalog.boss_challenges()
+    weekly_names = catalog.weekly_display_names()
     weekly_days_desc = {
         RUN_DAYS_KEY: '从所选星期开始执行；本周后续日期若仍有剩余次数/未完成会自动继续刷取，直到刷完或周一 04:00 重置；选「不限制」则每天可跑。',
     }
@@ -264,16 +428,23 @@ def _build_entries():
                      description='在模拟领域消耗体力，换取共鸣者经验、武器经验或贝币。',
                      icon='bolt', stamina=40),
         RoutineEntry('forgery', '凝素领域', '清体力',
-                     {'地区': catalog.forgery_region_names()[0],
+                     {'地区': forgery_regions[0],
+                      FORGERY_SERIAL_KEY: 1,
                       '武器类型': catalog.forgery_weapon_types()[0],
                       AUTO_LATEST_STEP_KEY: False,
                       **count_default},
-                     {'地区': '自动 / 按地区选择；一次 40 体力。',
+                     {'地区': '按编号 / 自动 / 按地区选择；一次 40 体力。',
+                      FORGERY_SERIAL_KEY: 'F2 列表中第几个凝素领域（从 1 开始）。',
                       '武器类型': '长刃 / 迅刃 / 佩枪 / 臂铠 / 音感仪。',
                       AUTO_LATEST_STEP_KEY: '即使未将地区设为「自动」，开启后也会自动选择对应武器最新可直接挑战的副本（跳过未开图区域）。',
                       **count_desc},
                      {'地区': {'type': 'drop_down',
-                               'options': [catalog.AUTO_LATEST_OPTION, *catalog.forgery_region_names()]},
+                               'options': [catalog.BY_SERIAL_OPTION, catalog.AUTO_LATEST_OPTION, *forgery_regions],
+                               'sub_configs': {
+                                   catalog.BY_SERIAL_OPTION: [FORGERY_SERIAL_KEY],
+                                   **{opt: [] for opt in (catalog.AUTO_LATEST_OPTION, *forgery_regions)},
+                               }},
+                      FORGERY_SERIAL_KEY: {'min': 1, 'max': max(1, forgery_total)},
                       '武器类型': {'type': 'drop_down',
                                  'options': catalog.forgery_weapon_types(),
                                  'option_icons': catalog.forgery_weapon_icons()},
@@ -282,15 +453,22 @@ def _build_entries():
                      description='凝素领域产出武器与技能素材，按地区与武器类型选择副本。',
                      icon='layers', stamina=40),
         RoutineEntry('tacet', '无音清剿', '清体力',
-                     {'无音区': catalog.tacet_zones()[0],
+                     {'无音区': tacet_zones[0],
+                      TACET_SERIAL_KEY: 1,
                       AUTO_LATEST_STEP_KEY: False,
                       **count_default},
-                     {'无音区': '自动 / 从 F2 手册从上往下选择；一次 60 体力。',
+                     {'无音区': '按编号 / 自动 / 从 F2 手册从上往下选择；一次 60 体力。',
+                      TACET_SERIAL_KEY: 'F2 列表中第几个无音区（简中 16:9 支持头像与名称核对）。',
                       AUTO_LATEST_STEP_KEY: '即使未将无音区设为「自动」，开启后也会从上往下选择最新可直接挑战的无音区（跳过未开图区域）。',
                       **count_desc},
                      {'无音区': {'type': 'drop_down',
-                                'options': [catalog.AUTO_LATEST_OPTION, *catalog.tacet_zones()],
-                                'option_icons': catalog.tacet_zone_icons()},
+                                'options': [catalog.BY_SERIAL_OPTION, catalog.AUTO_LATEST_OPTION, *tacet_zones],
+                                'option_icons': catalog.tacet_zone_icons(),
+                                'sub_configs': {
+                                    catalog.BY_SERIAL_OPTION: [TACET_SERIAL_KEY],
+                                    **{opt: [] for opt in (catalog.AUTO_LATEST_OPTION, *tacet_zones)},
+                                }},
+                      TACET_SERIAL_KEY: {'min': 1, 'max': max(1, len(tacet_zones))},
                       AUTO_LATEST_STEP_KEY: {},
                       **count_type},
                      description='无音清剿产出声骸与调谐素材，无音区按 F2 手册顺序选择。',
@@ -298,65 +476,99 @@ def _build_entries():
         RoutineEntry('nightmare_nest', '梦魇巢穴', '声骸',
                      {'模式': NIGHTMARE_MODE_ALL,
                       '刷取目标': list(NIGHTMARE_TARGETS),
+                      NIGHTMARE_NEST_TARGETS_KEY: {},
                       **days_default},
                      {'模式': '全部刷取所有可用巢穴；仅补日常声骸则拿到 1 个声骸即停。',
-                      '刷取目标': '梦魇拔除 / 残象探寻；可多选，至少保留一项。', **days_desc},
+                      '刷取目标': '梦魇拔除 / 残象探寻；可多选，至少保留一项（简中 16:9 支持细分聚落目标）。',
+                      NIGHTMARE_NEST_TARGETS_KEY: '细分的聚落编号映射（由聚落目标选择器维护）。',
+                      **days_desc},
                      {'模式': {'type': 'drop_down', 'options': list(NIGHTMARE_MODES)},
                       '刷取目标': {'type': 'multi_selection', 'options': list(NIGHTMARE_TARGETS)},
+                      NIGHTMARE_NEST_TARGETS_KEY: {'hidden': True},
                       **days_type},
                      description='自动清梦魇巢穴或仅补一个日常声骸，不消耗体力。',
                      icon='bug', stamina=0),
         RoutineEntry('farm_4c_echo', '刷4C声骸', '声骸',
                      {'BOSS': catalog.echo_4c_bosses()[0],
                       BOSS_LEVEL_KEY: catalog.BOSS_LEVEL_FOLLOW_OPTION,
-                      '次数': 1},
+                      '次数': 1,
+                      **deepcopy(echo_adv_default)},
                      {'BOSS': '选择讨伐强敌或战歌重奏副本 BOSS，只刷 4C 声骸，不领取体力奖励。',
                       BOSS_LEVEL_KEY: '副本等级；选「跟随任务」则沿用「刷取声骸」任务中的 Boss Level 设置。',
-                      '次数': '刷取 4C 声骸次数；填 0 表示持续刷取（不限次数）。'},
+                      '次数': '刷取 4C 声骸次数；填 0 表示持续刷取（不限次数）。',
+                      **deepcopy(echo_adv_desc)},
                      {'BOSS': {'type': 'drop_down',
                                'options': catalog.echo_4c_bosses(),
                                'option_icons': catalog.echo_4c_boss_icons(),
                                'option_labels': catalog.echo_4c_boss_labels()},
                       BOSS_LEVEL_KEY: {'type': 'drop_down',
                                        'options': list(catalog.BOSS_LEVEL_OPTIONS)},
-                      '次数': {'min': 0, 'max': 9999}},
+                      '次数': {'min': 0, 'max': 9999},
+                      **deepcopy(echo_adv_type)},
                      description='击败所选讨伐强敌或战歌重奏 BOSS 仅拾取 4C 声骸，不领取副本奖励、不消耗体力。',
                      icon='refresh', stamina=0),
         RoutineEntry('boss_challenge', '讨伐强敌', '清体力',
-                     {'BOSS': catalog.boss_challenges()[0],
+                     {'BOSS': boss_names[0],
+                      BOSS_SERIAL_KEY: 1,
+                      BOSS_PORTRAIT_KEY: 0,
                       BOSS_LEVEL_KEY: catalog.BOSS_LEVEL_FOLLOW_OPTION,
-                      '次数': 1},
-                     {'BOSS': '获取共鸣者突破材料（领取奖励，一次 60 体力）。',
+                      '次数': 1,
+                      **deepcopy(echo_adv_default)},
+                     {'BOSS': '按编号 / 指定强敌获取共鸣者突破材料（领取奖励，一次 60 体力）。',
+                      BOSS_SERIAL_KEY: 'F2 列表中第几个讨伐强敌（简中 16:9 支持头像与名称核对及补录）。',
+                      BOSS_PORTRAIT_KEY: '图鉴头像编号（由强敌选择器维护）。',
                       BOSS_LEVEL_KEY: '副本等级；选「跟随任务」则沿用「刷取声骸」任务中的 Boss Level 设置。',
-                      '次数': '重复挑战并领奖次数；填 0 表示刷到体力耗尽。'},
+                      '次数': '重复挑战并领奖次数；填 0 表示刷到体力耗尽。',
+                      **deepcopy(echo_adv_desc)},
                      {'BOSS': {'type': 'drop_down',
-                               'options': catalog.boss_challenges(),
+                               'options': [catalog.BY_SERIAL_OPTION, *boss_names],
                                'option_icons': catalog.boss_challenge_icons(),
-                               'option_labels': catalog.boss_challenge_labels()},
+                               'option_labels': catalog.boss_challenge_labels(),
+                               'sub_configs': {
+                                   catalog.BY_SERIAL_OPTION: [BOSS_SERIAL_KEY],
+                                   **{opt: [] for opt in boss_names},
+                               }},
+                      BOSS_SERIAL_KEY: {'min': 1, 'max': max(1, len(boss_names))},
+                      BOSS_PORTRAIT_KEY: {'hidden': True},
                       BOSS_LEVEL_KEY: {'type': 'drop_down',
                                        'options': list(catalog.BOSS_LEVEL_OPTIONS)},
-                      '次数': count_type['次数']},
+                      '次数': count_type['次数'],
+                      **deepcopy(echo_adv_type)},
                      description='反复讨伐强敌并领取奖励（计入体力消耗），获取共鸣者突破材料。',
                      icon='scan', stamina=60),
         RoutineEntry('weekly_boss', '战歌重奏', '周常',
-                     {'周本': catalog.weekly_display_names()[0],
+                     {'周本': weekly_names[0],
+                      WEEKLY_SERIAL_KEY: 1,
+                      WEEKLY_PORTRAIT_KEY: 0,
                       AUTO_LATEST_STEP_KEY: False,
                       BOSS_LEVEL_KEY: catalog.BOSS_LEVEL_FOLLOW_OPTION,
                       '次数': 3,
+                      **deepcopy(echo_adv_default),
                       **days_default},
-                     {'周本': '自动 / 按 BOSS 名称展示，实际按副本名称查找；一次 60 体力。',
+                     {'周本': '按编号 / 自动 / 按 BOSS 名称展示，实际按副本名称查找；一次 60 体力。',
+                      WEEKLY_SERIAL_KEY: 'F2 列表中第几个战歌重奏（简中 16:9 支持头像与名称核对及补录）。',
+                      WEEKLY_PORTRAIT_KEY: '图鉴头像编号（由周本选择器维护）。',
                       AUTO_LATEST_STEP_KEY: '即使未将周本设为「自动」，开启后也会从上往下选择最新可直接挑战的战歌重奏副本（跳过未开图区域）。',
                       BOSS_LEVEL_KEY: '副本等级；选「跟随任务」则沿用「刷取声骸」任务中的 Boss Level 设置。',
                       '次数': '单日最多刷取次数（每周上限 3 次）；例如填 1 可每天打 1 次直到本周 0/3 清完；填 0 表示按周上限与体力刷取。',
+                      **deepcopy(echo_adv_desc),
                       **weekly_days_desc},
                      {'周本': {'type': 'drop_down',
-                               'options': [catalog.AUTO_LATEST_OPTION, *catalog.weekly_display_names()],
+                               'options': [catalog.BY_SERIAL_OPTION, catalog.AUTO_LATEST_OPTION, *weekly_names],
                                'option_icons': catalog.weekly_boss_icons(),
-                               'option_labels': catalog.weekly_boss_labels()},
+                               'option_labels': catalog.weekly_boss_labels(),
+                               'sub_configs': {
+                                   catalog.BY_SERIAL_OPTION: [WEEKLY_SERIAL_KEY],
+                                   **{opt: [] for opt in (catalog.AUTO_LATEST_OPTION, *weekly_names)},
+                               }},
+                      WEEKLY_SERIAL_KEY: {'min': 1, 'max': max(1, len(weekly_names))},
+                      WEEKLY_PORTRAIT_KEY: {'hidden': True},
                       AUTO_LATEST_STEP_KEY: {},
                       BOSS_LEVEL_KEY: {'type': 'drop_down',
                                        'options': list(catalog.BOSS_LEVEL_OPTIONS)},
-                      '次数': {'min': 0, 'max': 3}, **days_type},
+                      '次数': {'min': 0, 'max': 3},
+                      **deepcopy(echo_adv_type),
+                      **days_type},
                      description='战歌重奏为周常副本，领取奖励计入体力消耗，每周最多三次；设定的运行日起若本周仍有剩余次数会自动继续刷取直到清完。',
                      icon='history', stamina=60),
         RoutineEntry('training_guide', '培养目标自动补齐', '清体力',
@@ -388,17 +600,20 @@ def _build_entries():
                      description='停止 AK 加速与计时并退出 AK 客户端；可放在计划末尾，失败只记日志。',
                      icon='stop'),
         RoutineEntry('endgame_tower', '自动深塔', '周期活动',
-                     {**days_default, '失败重试次数': 1, '只编队不开打': False, '满印记的层也打': False, '只打这些层': ''},
+                     {**days_default, '失败重试次数': 1, '只编队不开打': False, '满印记的层也打': False, '只打这些层': '',
+                      ENDGAME_SHOTS_KEY: False},
                      {**days_desc,
                       '失败重试次数': '一层打输了再打几次，用完跳过这层。',
                       '只编队不开打': '只进塔编好队就退回，不点开启挑战。',
                       '满印记的层也打': '三个印记都拿了的层默认跳过；开启则重打。',
-                      '只打这些层': '留空表示配队里的层都打；例如填「深境3, 残响4」。'},
+                      '只打这些层': '留空表示配队里的层都打；例如填「深境3, 残响4」。',
+                      ENDGAME_SHOTS_KEY: '每层保存调试过程截图（用于排查识别问题）。'},
                      {**days_type,
                       '失败重试次数': {'min': 0, 'max': 5},
                       '只编队不开打': {},
                       '满印记的层也打': {},
-                      '只打这些层': {'type': 'line_edit'}},
+                      '只打这些层': {'type': 'line_edit'},
+                      ENDGAME_SHOTS_KEY: {}},
                      description='按「自动打本」页的配队自动挑战逆境深塔，满印记自动跳过。',
                      icon='layers'),
         RoutineEntry('endgame_matrix', '自动矩阵', '周期活动',
@@ -411,7 +626,8 @@ def _build_entries():
                       '只编队不开打': False,
                       '低于几级算没练': 90,
                       '没练的角色': '用模板角色',
-                      '这些角色也用模板': ''},
+                      '这些角色也用模板': '',
+                      ENDGAME_SHOTS_KEY: False},
                      {**days_desc,
                       '打哪个': '选择要挑战的终焉矩阵子模式。',
                       '增幅回路选第几个': '配队表未单独选增幅时按从左到右位置选择 (1~4)。',
@@ -421,7 +637,8 @@ def _build_entries():
                       '只编队不开打': '只编好队、选好增幅就退回，不点前往。',
                       '低于几级算没练': '编队时读卡上自己练到几级，低于此值视为未练。',
                       '没练的角色': '未练角色从「模板角色」里选（90级），或不上场。',
-                      '这些角色也用模板': '额外点名使用模板角色的名字，如：秧秧, 桃祈。'},
+                      '这些角色也用模板': '额外点名使用模板角色的名字，如：秧秧, 桃祈。',
+                      ENDGAME_SHOTS_KEY: '每队保存调试过程截图（用于排查识别问题）。'},
                      {**days_type,
                       '打哪个': {'type': 'drop_down', 'options': ['奇点扩张', '稳态协议']},
                       '增幅回路选第几个': {'min': 1, 'max': 4},
@@ -431,19 +648,23 @@ def _build_entries():
                       '只编队不开打': {},
                       '低于几级算没练': {'min': 1, 'max': 120},
                       '没练的角色': {'type': 'drop_down', 'options': ['用模板角色', '不上场']},
-                      '这些角色也用模板': {'type': 'line_edit'}},
+                      '这些角色也用模板': {'type': 'line_edit'},
+                      ENDGAME_SHOTS_KEY: {}},
                      description='按「自动打本」页的配队自动挑战终焉矩阵。',
                      icon='grid'),
         RoutineEntry('endgame_wastes', '自动海墟', '周期活动',
-                     {**days_default, '只编队不开打': False, '满分的层跳过': True, '自动换信物': True},
+                     {**days_default, '只编队不开打': False, '满分的层跳过': True, '自动换信物': True,
+                      ENDGAME_SHOTS_KEY: False},
                      {**days_desc,
                       '只编队不开打': '只编好每层两队与信物就退回，不点开始挑战。',
                       '满分的层跳过': '总分已达 S 的层自动跳过。',
-                      '自动换信物': '按配队表自动切换信物；关闭则保留当前所带信物。'},
+                      '自动换信物': '按配队表自动切换信物；关闭则保留当前所带信物。',
+                      ENDGAME_SHOTS_KEY: '每层保存调试过程截图（用于排查识别问题）。'},
                      {**days_type,
                       '只编队不开打': {},
                       '满分的层跳过': {},
-                      '自动换信物': {}},
+                      '自动换信物': {},
+                      ENDGAME_SHOTS_KEY: {}},
                      description='按「自动打本」页的配队自动挑战冥歌海墟。',
                      icon='pulse'),
         RoutineEntry('scan_roster', '扫描角色库', '周期活动',
@@ -456,6 +677,53 @@ def _build_entries():
                       '覆盖未拥有状态': {}},
                      description='打开游戏共鸣者界面自动识别已拥有角色与共鸣链，保存到当前账号角色库。',
                      icon='users'),
+        RoutineEntry('merge_echo', '合成弃置声骸', '声骸',
+                     {**days_default, MERGE_STANDARD_FUSION_KEY: False},
+                     {**days_desc,
+                      MERGE_STANDARD_FUSION_KEY: '开启后使用数据坞常规融合（仅简中；请提前锁定所有需要保留的声骸）。'},
+                     {**days_type, MERGE_STANDARD_FUSION_KEY: {}},
+                     description='自动合成背包中已弃置的声骸，默认需满 1000 个按 100 个/批处理。',
+                     icon='refresh'),
+        RoutineEntry('cultivation', '刷共鸣者材料', '清体力',
+                     {CULTIVATION_ASCENSION_KEY: True,
+                      CULTIVATION_SKILL_KEY: True,
+                      CULTIVATION_TACET_KEY: True,
+                      CULTIVATION_NIGHTMARE_KEY: True},
+                     {CULTIVATION_ASCENSION_KEY: '按当前培养目标刷取共鸣者突破材料。',
+                      CULTIVATION_SKILL_KEY: '按当前培养目标刷取技能升级材料（周本）。',
+                      CULTIVATION_TACET_KEY: '材料刷满后用剩余体力刷对应声骸套装的无音区。',
+                      CULTIVATION_NIGHTMARE_KEY: '清理对应声骸套装的梦魇巢穴（不消耗体力）。'},
+                     {CULTIVATION_ASCENSION_KEY: {},
+                      CULTIVATION_SKILL_KEY: {},
+                      CULTIVATION_TACET_KEY: {},
+                      CULTIVATION_NIGHTMARE_KEY: {}},
+                     description='按索拉指南培养目标自动刷取突破材料、技能材料、套装无音区与梦魇巢穴（简中 16:9）。',
+                     icon='layers', stamina=60),
+        RoutineEntry('main_quest', '自动主线任务', '探索',
+                     {**days_default,
+                      MAIN_QUEST_SKIP_DIALOG_KEY: True,
+                      MAIN_QUEST_AUTO_COMBAT_KEY: True,
+                      MAIN_QUEST_FAST_TRAVEL_KEY: True,
+                      MAIN_QUEST_STUCK_TIMEOUT_KEY: 20,
+                      MAIN_QUEST_NON_WORLD_TIMEOUT_KEY: 30},
+                     {**days_desc,
+                      MAIN_QUEST_SKIP_DIALOG_KEY: '自动跳过或推进主线对话、选项与飞讯消息。',
+                      MAIN_QUEST_AUTO_COMBAT_KEY: '自动处理主线任务中的战斗。',
+                      MAIN_QUEST_FAST_TRAVEL_KEY: '目标较远时自动传送至附近信标。',
+                      MAIN_QUEST_STUCK_TIMEOUT_KEY: '大世界导航无进度多少秒后请求协助。',
+                      MAIN_QUEST_NON_WORLD_TIMEOUT_KEY: '非大世界界面无进度多少秒后请求协助。'},
+                     {**days_type,
+                      MAIN_QUEST_SKIP_DIALOG_KEY: {},
+                      MAIN_QUEST_AUTO_COMBAT_KEY: {},
+                      MAIN_QUEST_FAST_TRAVEL_KEY: {},
+                      MAIN_QUEST_STUCK_TIMEOUT_KEY: {'min': 5, 'max': 300},
+                      MAIN_QUEST_NON_WORLD_TIMEOUT_KEY: {'min': 5, 'max': 300}},
+                     description='自动推进主线潮汐任务，含对话、战斗、跑图与交互。',
+                     icon='globe'),
+        RoutineEntry('tacet_elimination', '无音区清理', '周期活动',
+                     deepcopy(days_default), deepcopy(days_desc), deepcopy(days_type),
+                     description='自动游玩限时无音区清理（消消乐）活动关卡直到回合结束。',
+                     icon='gamepad'),
     ]
     return entries
 
@@ -518,6 +786,8 @@ def normalize_items(items):
                            if key in entry.default_config})
         if RUN_DAYS_KEY in params:
             params[RUN_DAYS_KEY] = _normalize_run_days(params[RUN_DAYS_KEY])
+        if task_id == 'tacet' and '无音区' in params:
+            params['无音区'] = catalog.normalize_tacet_zone(params['无音区'])
         uid = item.get('uid')
         if not isinstance(uid, str) or not uid:
             uid = uuid.uuid4().hex

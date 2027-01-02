@@ -16,6 +16,41 @@ AUTO_LATEST_OPTION = '自动'
 BY_SERIAL_OPTION = '按编号'
 BOSS_LEVEL_FOLLOW_OPTION = '跟随任务'
 BOSS_LEVEL_OPTIONS = (BOSS_LEVEL_FOLLOW_OPTION, '50', '60', '70', '80', '90')
+FARM_ECHO_FOLLOW_OPTION = '跟随任务'
+FARM_ECHO_PICKUP_OPTIONS = (FARM_ECHO_FOLLOW_OPTION, 'Walk', 'Yolo', 'Run in Circle')
+FARM_ECHO_CLOUD_RESTART_OPTIONS = (FARM_ECHO_FOLLOW_OPTION, '0', '1', '3', '5')
+
+_TACET_ZONE_ALIASES = {
+    '加拉尔冠无音区': '加拉尔冠阶无音区',
+}
+
+
+def normalize_tacet_zone(zone_name):
+    text = str(zone_name or '').strip()
+    return _TACET_ZONE_ALIASES.get(text, text)
+
+
+def apply_farm_echo_advanced_config(cfg, params):
+    """Overlay optional FarmEchoTask combat/pickup/cloud options from step params."""
+    values = params if isinstance(params, dict) else {}
+    if '战前等待(秒)' in values:
+        try:
+            cfg['Combat Wait Time'] = max(0, int(values.get('战前等待(秒)') or 0))
+        except (TypeError, ValueError):
+            pass
+    pickup = values.get('声骸拾取方式')
+    if pickup in ('Walk', 'Yolo', 'Run in Circle'):
+        cfg['Echo Pickup Method'] = pickup
+    if '使用大招' in values:
+        cfg['Use Liberation'] = bool(values.get('使用大招', True))
+    if '战斗前后切换治疗' in values:
+        cfg['Switch to Healer before and after Combat'] = bool(values.get('战斗前后切换治疗', True))
+    if '跳过吸收声骸' in values:
+        cfg['Skip Echo Absorb'] = bool(values.get('跳过吸收声骸', False))
+    cloud_restarts = values.get('云游戏异常重启次数')
+    if cloud_restarts is not None and str(cloud_restarts).strip() in ('0', '1', '3', '5'):
+        cfg['Cloud Error Restarts'] = str(cloud_restarts).strip()
+    return cfg
 
 
 def _resolve_icon_paths(rel_icons):
@@ -206,6 +241,7 @@ def tacet_region_groups():
 
 def tacet_serial(zone_name):
     zones = tacet_zones()
+    zone_name = normalize_tacet_zone(zone_name)
     return zones.index(zone_name) + 1 if zone_name in zones else 1
 
 
@@ -306,9 +342,34 @@ def echo_4c_runtime_config(boss_selection, repeat_count=1, boss_level=None):
     cfg = {
         'Teleport to Boss': mode,
         serial_key: serial,
+        '_weekly_portrait': 0,
+        '_field_portrait': 0,
         'Boss': profile,
         'Repeat Farm Count': 10000 if count <= 0 else count,
     }
+    level = str(boss_level or '').strip()
+    if level and level != BOSS_LEVEL_FOLLOW_OPTION:
+        cfg['Boss Level'] = level
+    return cfg
+
+
+def boss_challenge_runtime_config(boss=None, boss_level=None, serial=None, portrait_id=0):
+    """Build FarmEchoTask boss challenge config dict for routine plans and custom flows."""
+    selected_boss = boss or boss_challenges()[0]
+    if selected_boss == BY_SERIAL_OPTION:
+        cfg = {
+            'Teleport to Boss': 'Boss Challenge',
+            'Which Boss Challenge to Teleport': max(1, int(serial or 1)),
+            '_field_portrait': max(0, int(portrait_id or 0)),
+            'Boss': 'Other',
+        }
+    else:
+        cfg = {
+            'Teleport to Boss': 'Boss Challenge',
+            'Which Boss Challenge to Teleport': boss_challenge_serial(selected_boss),
+            '_field_portrait': 0,
+            'Boss': boss_challenge_profile(selected_boss),
+        }
     level = str(boss_level or '').strip()
     if level and level != BOSS_LEVEL_FOLLOW_OPTION:
         cfg['Boss Level'] = level
@@ -326,10 +387,17 @@ def simulation_runtime_config(region=None, material='Shell Credit', auto_latest=
     }
 
 
-def forgery_runtime_config(region=None, weapon=None, auto_latest=False):
+def forgery_runtime_config(region=None, weapon=None, auto_latest=False, serial=None):
     """Build ForgeryTask config dict for routine plans and custom flows."""
     selected_region = region or forgery_region_names()[0]
     selected_weapon = weapon or forgery_weapon_types()[0]
+    if selected_region == BY_SERIAL_OPTION:
+        return {
+            'Region Selection': BY_SERIAL_OPTION,
+            'Weapon Type': selected_weapon,
+            'Which Forgery Challenge to Farm': max(1, int(serial or 1)),
+            'Auto Select Latest Domain': bool(auto_latest),
+        }
     auto = is_auto_latest(selected_region) or bool(auto_latest)
     serial_region = forgery_region_names()[0] if is_auto_latest(selected_region) else selected_region
     return {
@@ -340,31 +408,50 @@ def forgery_runtime_config(region=None, weapon=None, auto_latest=False):
     }
 
 
-def tacet_runtime_config(zone=None, auto_latest=False):
+def tacet_runtime_config(zone=None, auto_latest=False, serial=None):
     """Build TacetTask config dict for routine plans and custom flows."""
     selected_zone = zone or tacet_zones()[0]
+    if selected_zone == BY_SERIAL_OPTION:
+        return {
+            'Tacet Suppression Selection': BY_SERIAL_OPTION,
+            'Which Tacet Suppression to Farm': max(1, int(serial or 1)),
+            'Auto Select Latest Domain': bool(auto_latest),
+        }
+    selected_zone = normalize_tacet_zone(selected_zone)
     auto = is_auto_latest(selected_zone) or bool(auto_latest)
-    serial = 1 if is_auto_latest(selected_zone) else tacet_serial(selected_zone)
+    resolved_serial = 1 if is_auto_latest(selected_zone) else tacet_serial(selected_zone)
     return {
         'Tacet Suppression Selection': selected_zone,
-        'Which Tacet Suppression to Farm': serial,
+        'Which Tacet Suppression to Farm': resolved_serial,
         'Auto Select Latest Domain': auto,
     }
 
 
-def weekly_runtime_config(boss=None, auto_latest=False, boss_level=None):
+def weekly_runtime_config(boss=None, auto_latest=False, boss_level=None, serial=None, portrait_id=0):
     """Build FarmEchoTask weekly challenge config dict for routine plans and custom flows."""
     selected_boss = boss or weekly_display_names()[0]
-    auto = is_auto_latest(selected_boss) or bool(auto_latest)
-    serial = 1 if is_auto_latest(selected_boss) else weekly_serial(selected_boss)
-    cfg = {
-        'Teleport to Boss': 'Weekly Challenge',
-        'Weekly Boss Selection': selected_boss,
-        'Auto Select Latest Weekly Boss': bool(auto_latest),
-        'Auto Select Latest Domain': auto,
-        'Which Weekly Boss to Teleport': serial,
-        'Boss': 'Other' if auto else weekly_profile(selected_boss),
-    }
+    if selected_boss == BY_SERIAL_OPTION:
+        cfg = {
+            'Teleport to Boss': 'Weekly Challenge',
+            'Weekly Boss Selection': BY_SERIAL_OPTION,
+            'Auto Select Latest Weekly Boss': bool(auto_latest),
+            'Auto Select Latest Domain': bool(auto_latest),
+            'Which Weekly Boss to Teleport': max(1, int(serial or 1)),
+            '_weekly_portrait': max(0, int(portrait_id or 0)),
+            'Boss': 'Other',
+        }
+    else:
+        auto = is_auto_latest(selected_boss) or bool(auto_latest)
+        resolved_serial = 1 if is_auto_latest(selected_boss) else weekly_serial(selected_boss)
+        cfg = {
+            'Teleport to Boss': 'Weekly Challenge',
+            'Weekly Boss Selection': selected_boss,
+            'Auto Select Latest Weekly Boss': bool(auto_latest),
+            'Auto Select Latest Domain': auto,
+            'Which Weekly Boss to Teleport': resolved_serial,
+            '_weekly_portrait': 0,
+            'Boss': 'Other' if auto else weekly_profile(selected_boss),
+        }
     level = str(boss_level or '').strip()
     if level and level != BOSS_LEVEL_FOLLOW_OPTION:
         cfg['Boss Level'] = level
