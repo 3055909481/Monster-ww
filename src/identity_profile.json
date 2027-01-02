@@ -1,12 +1,12 @@
 {
   "schema": 1,
-  "generated_at": "2027-01-02T02:36:37+00:00",
-  "run_id": "53234335097",
-  "commit": "8283bbcf21e90693ac7356ee61eea82360346791",
-  "build_tag": "v1.1.180",
-  "app_slug": "umber-reed",
-  "app_title": "Umber-Reed",
-  "log_basename": "Umber-Reed-runtime",
-  "notifier_app_user_model_id": "Umber-Reed.Shell",
-  "mutex_marker_prefix": "umber-reed-script-"
+  "generated_at": "2027-01-02T06:35:07+00:00",
+  "run_id": "53257959002",
+  "commit": "2cdebcdc805bc61150f2797a18dfaa52c2df9624",
+  "build_tag": "v1.1.182",
+  "app_slug": "juniper-pebble",
+  "app_title": "Juniper-Pebble",
+  "log_basename": "Juniper-Pebble-runtime",
+  "notifier_app_user_model_id": "Juniper-Pebble.Shell",
+  "mutex_marker_prefix": "juniper-pebble-script-"
 }
