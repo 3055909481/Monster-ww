@@ -1,12 +1,12 @@
 {
   "schema": 1,
-  "generated_at": "2027-01-01T15:49:12+00:00",
-  "run_id": "53158413127",
-  "commit": "5982033ed88177d322290fb0d0f2be29680688b0",
-  "build_tag": "v1.1.179",
-  "app_slug": "reed-jasper",
-  "app_title": "Reed-Jasper",
-  "log_basename": "Reed-Jasper-runtime",
-  "notifier_app_user_model_id": "Reed-Jasper.Shell",
-  "mutex_marker_prefix": "reed-jasper-script-"
+  "generated_at": "2027-01-02T02:36:37+00:00",
+  "run_id": "53234335097",
+  "commit": "8283bbcf21e90693ac7356ee61eea82360346791",
+  "build_tag": "v1.1.180",
+  "app_slug": "umber-reed",
+  "app_title": "Umber-Reed",
+  "log_basename": "Umber-Reed-runtime",
+  "notifier_app_user_model_id": "Umber-Reed.Shell",
+  "mutex_marker_prefix": "umber-reed-script-"
 }
