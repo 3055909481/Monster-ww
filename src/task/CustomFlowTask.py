@@ -44,7 +44,7 @@ from src.task.routine.FlowSteps import (
     DEVICE_KEEP, DEVICE_KEY, DEVICE_PC, DOMAIN_REGION_KEY,
     ECHO_4C_BOSS_KEY, ECHO_4C_COUNT_KEY, ECHO_4C_TASK_NAME, ECHO_STEP_PICKUP_KEY,
     EDIT_FLOWS, ENDGAME_REHEARSAL_KEY, ENDGAME_SHOTS_KEY, ENTRIES_BY_ID,
-    FARM_ECHO_BOSS_PROFILE_KEY, FARM_ECHO_CLOUD_RESTARTS_KEY, FARM_ECHO_COMBAT_WAIT_KEY,
+    FARM_ECHO_BOSS_PROFILE_KEY, FARM_ECHO_COMBAT_WAIT_KEY,
     FARM_ECHO_HEALER_KEY, FARM_ECHO_LEVEL_KEY, FARM_ECHO_LIBERATION_KEY,
     FARM_ECHO_PICKUP_KEY, FARM_ECHO_REPEAT_KEY, FARM_ECHO_SERIAL_KEY,
     FARM_ECHO_SKIP_ABSORB_KEY,
@@ -63,9 +63,9 @@ from src.task.routine.FlowSteps import (
     ROUTINE_PLAN_KEY, ROUTINE_TASK_NAME,
     SCAN_READ_CHAINS_KEY, SCAN_REPLACE_OWNED_KEY,
     SERVER_CN, SERVER_FOLLOW, SERVER_GLOBAL,
-    SIMULATION_MATERIAL_KEY, SIMULATION_TASK_NAME, STAMINA_COUNT_KEY,
+    SIMULATION_MATERIAL_KEY, SIMULATION_REGION_KEY, SIMULATION_TASK_NAME, STAMINA_COUNT_KEY,
     SWITCH_BACK_DEVICE_KEY,
-    TACET_ELIMINATION_TASK_NAME, TACET_SERIAL_KEY, TACET_TASK_NAME, TACET_ZONE_KEY,
+    TACET_SERIAL_KEY, TACET_TASK_NAME, TACET_ZONE_KEY,
     TOWER_FULL_KEY, TOWER_ONLY_KEY, TOWER_RETRY_KEY,
     TRAINING_GUIDE_TASK_NAME,
     WASTES_SKIP_MAXED_KEY, WASTES_TOKENS_KEY,
@@ -526,6 +526,7 @@ class CustomFlowTask(WWOneTimeTask, BaseCombatTask):
         """Make ``configured_client_path`` resolve to the requested server."""
         from config import set_server_override
         if server == SERVER_FOLLOW:
+            set_server_override(None)
             return
         set_server_override(server)
         self.current_server = server
@@ -576,6 +577,10 @@ class CustomFlowTask(WWOneTimeTask, BaseCombatTask):
         matched = next((d for d in devices if d.get('device') == desired), None)
         if matched is None and desired == 'windows' and callable(getattr(device_manager, 'update_pc_device', None)):
             device_manager.update_pc_device()
+            devices = list((getattr(device_manager, 'device_dict', None) or {}).values())
+            matched = next((d for d in devices if d.get('device') == desired), None)
+        elif matched is None and desired == 'browser' and callable(getattr(device_manager, 'update_browser_device', None)):
+            device_manager.update_browser_device()
             devices = list((getattr(device_manager, 'device_dict', None) or {}).values())
             matched = next((d for d in devices if d.get('device') == desired), None)
         if matched is None:
@@ -980,9 +985,24 @@ class CustomFlowTask(WWOneTimeTask, BaseCombatTask):
             device_manager.config['preferred'] = matched['imei']
         if target == 'pc' and callable(getattr(device_manager, 'do_start', None)):
             device_manager.do_start()
+        elif target == 'browser':
+            cm = getattr(device_manager, 'capture_method', None)
+            if cm is not None and type(cm).__name__ != 'BrowserCaptureMethod':
+                try:
+                    cm.close()
+                except Exception:
+                    pass
+                device_manager.capture_method = None
+                device_manager.interaction = None
+        try:
+            from Mon import communicate
+            communicate.adb_devices.emit(True)
+        except Exception:
+            pass
         self.log_info(self.tr('Switched preferred device back to {device}').format(device=target))
 
     def _stop_client(self, return_device=None):
+        from config import set_server_override
         from Mon import og
         from src.bootstrap import suppress_auto_exit
         from src.schedule_runtime import set_current_account
@@ -995,8 +1015,12 @@ class CustomFlowTask(WWOneTimeTask, BaseCombatTask):
             self.set_flow_detail('正在关闭云鸣潮浏览器...')
             with suppress_auto_exit():
                 close_cloud_browser(device_manager)
+            browser_cfg = getattr(device_manager, 'browser_config', None)
+            if isinstance(browser_cfg, dict) and 'user_data_dir' in browser_cfg:
+                browser_cfg.pop('user_data_dir', None)
             self.logged_in = False
             self.current_server = None
+            set_server_override(None)
             self._flow_account_key = None
             set_current_account(None)
             self._apply_return_device(device_manager, return_device)
@@ -1004,18 +1028,22 @@ class CustomFlowTask(WWOneTimeTask, BaseCombatTask):
         hwnd_window = getattr(device_manager, 'hwnd_window', None)
         if not hwnd_window:
             self.log_info(self.tr('No running client to exit.'))
+            self.current_server = None
+            set_server_override(None)
             self._apply_return_device(device_manager, return_device)
             return
         self.log_info(self.tr('Exiting current client'))
         self.set_flow_detail('正在关闭客户端...')
         with suppress_auto_exit():
             device_manager.stop_hwnd()
-            for attr, val in (('hwnd', 0), ('top_hwnd', 0), ('exists', False)):
+            for attr, val in (('hwnd', 0), ('top_hwnd', 0), ('exists', False), ('exe_full_path', None)):
                 if hasattr(hwnd_window, attr):
                     try:
                         setattr(hwnd_window, attr, val)
                     except Exception:
                         pass
+            if isinstance(getattr(device_manager, 'config', None), dict):
+                device_manager.config['selected_hwnd'] = 0
             interaction = getattr(device_manager, 'interaction', None)
             if interaction is not None:
                 for attr, val in (('_dynamic_target_hwnd', 0), ('_activated_hwnds', ())):
@@ -1028,6 +1056,7 @@ class CustomFlowTask(WWOneTimeTask, BaseCombatTask):
             device_manager.do_refresh(True)
         self.logged_in = False
         self.current_server = None
+        set_server_override(None)
         self._flow_account_key = None
         set_current_account(None)
         self._apply_return_device(device_manager, return_device)
@@ -1041,6 +1070,17 @@ class CustomFlowTask(WWOneTimeTask, BaseCombatTask):
         # 每次任务流启动先清空上次残留的账号与设备上下文，避免无 login 步骤的流被旧账号拦截
         self._flow_account_key = None
         self._flow_device_override = None
+        self.current_server = None
+        _saved_browser_dir = None
+        _has_saved_browser_dir = False
+        try:
+            from Mon import og
+            _bcfg = getattr(getattr(og, 'device_manager', None), 'browser_config', None)
+            if isinstance(_bcfg, dict):
+                _has_saved_browser_dir = 'user_data_dir' in _bcfg
+                _saved_browser_dir = _bcfg.get('user_data_dir')
+        except Exception:
+            pass
         store = FlowStepStore(self.executor.config_folder)
         flows = store.load()
         # 只认本次由 -t 自动启动的任务携带的 --routine-plan；同一进程后续
@@ -1219,6 +1259,17 @@ class CustomFlowTask(WWOneTimeTask, BaseCombatTask):
             self._flow_account_key = None
             self._flow_device_override = None
             self._active_flow_settings = None
+            self.current_server = None
+            try:
+                from Mon import og
+                _bcfg = getattr(getattr(og, 'device_manager', None), 'browser_config', None)
+                if isinstance(_bcfg, dict):
+                    if _has_saved_browser_dir:
+                        _bcfg['user_data_dir'] = _saved_browser_dir
+                    else:
+                        _bcfg.pop('user_data_dir', None)
+            except Exception:
+                pass
             try:
                 from src.schedule_runtime import set_current_account
                 set_current_account(None)
@@ -1761,8 +1812,9 @@ class CustomFlowTask(WWOneTimeTask, BaseCombatTask):
     @contextmanager
     def _with_stamina_overrides(self, target_task, step_params, max_runs):
         from src.schedule_runtime import scheduled_stamina_overrides
+        # Only RoutineTask steps own step-level stamina policy fields; do not read stale hidden keys.
         overrides = resolve_routine_stamina_overrides(
-            step_params=step_params,
+            step_params=None,
             flow_settings=getattr(self, '_active_flow_settings', None),
             schedule_overrides=scheduled_stamina_overrides(),
         )
@@ -1886,8 +1938,9 @@ class CustomFlowTask(WWOneTimeTask, BaseCombatTask):
             elif task_name == SIMULATION_TASK_NAME and class_name == 'SimulationTask':
                 from src.task.routine import RoutineCatalog as catalog
                 max_runs = int(params.get(STAMINA_COUNT_KEY, 0) or 0)
+                region = params.get(SIMULATION_REGION_KEY) or params.get(DOMAIN_REGION_KEY)
                 cfg = catalog.simulation_runtime_config(
-                    params.get(DOMAIN_REGION_KEY),
+                    region,
                     params.get(SIMULATION_MATERIAL_KEY),
                     auto_latest=bool(params.get(AUTO_LATEST_STEP_KEY, False)),
                 )
@@ -1972,10 +2025,12 @@ class CustomFlowTask(WWOneTimeTask, BaseCombatTask):
                     'Use Liberation': bool(params.get(FARM_ECHO_LIBERATION_KEY, True)),
                     'Switch to Healer before and after Combat': bool(params.get(FARM_ECHO_HEALER_KEY, True)),
                     'Skip Echo Absorb': bool(params.get(FARM_ECHO_SKIP_ABSORB_KEY, False)),
+                    'Weekly Boss Selection': '按编号',
+                    'Auto Select Latest Weekly Boss': False,
+                    'Auto Select Latest Domain': False,
+                    '_weekly_portrait': 0,
+                    '_field_portrait': 0,
                 }
-                cloud_restarts = str(params.get(FARM_ECHO_CLOUD_RESTARTS_KEY, '') or '').strip()
-                if cloud_restarts in ('0', '1', '3', '5'):
-                    echo_config['Cloud Error Restarts'] = cloud_restarts
                 if teleport_mode != 'No':
                     echo_config['Boss Level'] = str(params.get(FARM_ECHO_LEVEL_KEY, '80'))
                 if teleport_mode == 'Boss Challenge':
@@ -2036,9 +2091,17 @@ class CustomFlowTask(WWOneTimeTask, BaseCombatTask):
                     self.run_task_by_class(task_class)
             elif task_name == MERGE_ECHO_TASK_NAME and class_name == 'MergeEchoTask':
                 from src.task.MergeEchoTask import MANUAL_STANDARD_FUSION
+                old_notify = getattr(task, 'notify_if_not_enough', True)
+                old_allow = getattr(task, '_allow_standard_fusion', True)
                 cfg = {MANUAL_STANDARD_FUSION: bool(params.get(MERGE_STANDARD_FUSION_KEY, False))}
-                with account_task_config(task, cfg):
-                    self.run_task_by_class(task_class)
+                try:
+                    task.notify_if_not_enough = False
+                    task._allow_standard_fusion = True
+                    with account_task_config(task, cfg):
+                        self.run_task_by_class(task_class)
+                finally:
+                    task.notify_if_not_enough = old_notify
+                    task._allow_standard_fusion = old_allow
             elif task_name == CULTIVATION_TASK_NAME and class_name == 'CultivationTask':
                 cfg = {
                     'Ascension Materials': bool(params.get(CULTIVATION_ASCENSION_KEY, True)),
@@ -2049,6 +2112,7 @@ class CustomFlowTask(WWOneTimeTask, BaseCombatTask):
                 with account_task_config(task, cfg), self._with_stamina_overrides(task, params, 0):
                     self.run_task_by_class(task_class)
             elif task_name == MAIN_QUEST_TASK_NAME and class_name == 'MainQuestTask':
+                old_abort = getattr(task, '_abort_on_stuck', False)
                 cfg = {
                     'Skip Dialog': bool(params.get(MAIN_QUEST_SKIP_DIALOG_KEY, True)),
                     'Auto Combat': bool(params.get(MAIN_QUEST_AUTO_COMBAT_KEY, True)),
@@ -2056,10 +2120,12 @@ class CustomFlowTask(WWOneTimeTask, BaseCombatTask):
                     'Stuck Timeout (s)': max(5, int(params.get(MAIN_QUEST_STUCK_TIMEOUT_KEY, 20) or 20)),
                     'Non-World Stuck Timeout (s)': max(5, int(params.get(MAIN_QUEST_NON_WORLD_TIMEOUT_KEY, 30) or 30)),
                 }
-                with account_task_config(task, cfg):
-                    self.run_task_by_class(task_class)
-            elif task_name == TACET_ELIMINATION_TASK_NAME and class_name == 'TacetEliminationTask':
-                self.run_task_by_class(task_class)
+                try:
+                    task._abort_on_stuck = True
+                    with account_task_config(task, cfg):
+                        self.run_task_by_class(task_class)
+                finally:
+                    task._abort_on_stuck = old_abort
             else:
                 self.run_task_by_class(task_class)
         if not getattr(self, 'enabled', True):

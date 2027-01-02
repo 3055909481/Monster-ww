@@ -376,7 +376,6 @@
       {
         "name": "伪作的神王",
         "region": "黎那汐塔",
-        "profile": "Fallacy of No Return",
         "icons": [
           "boss/T_IconMonsterHead_34017_UI.png"
         ],
@@ -429,6 +428,7 @@
       {
         "name": "无归的谬误",
         "region": "黑海岸",
+        "profile": "Fallacy of No Return",
         "icons": [
           "boss/T_IconMonsterHead_350_UI.png"
         ],

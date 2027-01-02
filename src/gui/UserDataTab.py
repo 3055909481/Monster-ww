@@ -197,7 +197,7 @@ class UserDataTab(CustomTab):
             except Exception as error:
                 logger.error('user data export failed', error)
                 try:
-                    self._export_done.emit(False, 'error', self.tr('Export failed: {error}').format(error=error))
+                    self._export_done.emit(False, 'danger', self.tr('Export failed: {error}').format(error=error))
                 except RuntimeError:
                     pass
 
@@ -246,7 +246,7 @@ class UserDataTab(CustomTab):
             except Exception as error:
                 logger.error('user data import failed', error)
                 try:
-                    self._import_done.emit(False, 'error', self.tr('Import failed: {error}').format(error=error))
+                    self._import_done.emit(False, 'danger', self.tr('Import failed: {error}').format(error=error))
                 except RuntimeError:
                     pass
 

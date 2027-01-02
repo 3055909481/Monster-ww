@@ -24,9 +24,10 @@ NAMES = {
             '飞廉之猩', '哀声鸷', '无常凶鹭', '辉萤军势', '聚械机偶')
 }
 DISPLAY = {'虚妄诞生之种': '达妮娅 · 虚妄诞生之种'}
-PROFILES = {'芬莱克': 'Fenrico', '无铭探索者': 'Nameless Explorer', '海维夏': 'Hyvatia',
-            '荣耀狮像': 'Lioness of Glory', '罗蕾莱': 'Lorelei', '异构武装': 'Sentry Construct',
-            '无归的谬误': 'Fallacy of No Return'}
+PROFILES = {'海之女': 'Lady of the Sea', '芬莱克': 'Fenrico', '无铭探索者': 'Nameless Explorer',
+            '海维夏': 'Hyvatia', '荣耀狮像': 'Lioness of Glory', '罗蕾莱': 'Lorelei',
+            '异构武装': 'Sentry Construct', '无归的谬误': 'Fallacy of No Return'}
+_ICON_PNG_CACHE = {}
 
 
 @lru_cache(maxsize=3)
@@ -245,7 +246,17 @@ def add_entry(mode, name, sample):
     encoded = cv2.imencode('.png', sample)[1].tobytes()
     with path.open('xb') as f:
         f.write(encoded)
+    _ICON_PNG_CACHE.clear()
     return key
+
+
+def _cached_icon_png(mode, code, label, image):
+    cache_key = (mode, code, label)
+    data = _ICON_PNG_CACHE.get(cache_key)
+    if data is None:
+        data = cv2.imencode('.png', portrait_icon(image, label))[1].tobytes()
+        _ICON_PNG_CACHE[cache_key] = data
+    return data
 
 
 def portrait_icon(row, label):
@@ -286,7 +297,7 @@ def install_ui(task):
         return QIcon(pixmap)
 
     class Picker(ConfigEditor):
-        def __init__(self, config, key, mode):
+        def __init__(self, config, key, mode, config_desc=None):
             holder = QWidget()
             layout = QHBoxLayout(holder)
             layout.setContentsMargins(0,0,0,0)
@@ -305,7 +316,7 @@ def install_ui(task):
             add = Button('补录', size='small')
             add.setToolTip('从 F2 完整截图补录新 Boss')
             layout.addWidget(add)
-            super().__init__({},config,key,holder,control_width=324)
+            super().__init__(config_desc if config_desc is not None else {}, config, key, holder, control_width=324)
             self.title_label.setText(LABELS[mode]+'目标')
             self.mode = mode
             self.combo = combo
@@ -323,7 +334,9 @@ def install_ui(task):
                 self.combo.clear()
                 self.combo.addItem('按序号 / By number', 0)
                 for code,(label,image) in catalog(self.mode).items():
-                    self.combo.addItem(icon(portrait_icon(image, label)), DISPLAY.get(label,label), code)
+                    pixmap = QPixmap()
+                    pixmap.loadFromData(_cached_icon_png(self.mode, code, label, image))
+                    self.combo.addItem(QIcon(pixmap), DISPLAY.get(label,label), code)
             self.update_value()
 
         def update_value(self):
@@ -347,6 +360,7 @@ def install_ui(task):
                                                  '截图 (*.png *.jpg *.jpeg)')
             if not path:
                 return
+            dialog = None
             try:
                 samples = import_rows(path)
                 if not samples:
@@ -377,6 +391,9 @@ def install_ui(task):
                 self.combo.setCurrentIndex(self.combo.findData(key))
             except Exception as exc:
                 QMessageBox.warning(self,'补录失败',str(exc))
+            finally:
+                if dialog is not None:
+                    dialog.deleteLater()
 
     def bind(form):
         widgets = form.config_widget_by_key
@@ -405,7 +422,7 @@ def install_ui(task):
 
     def make(form, key, value):
         mode = WEEKLY if key == KEYS[WEEKLY] else FIELD
-        return Picker(form.config, key, mode)
+        return Picker(form.config, key, mode, config_desc=form.config_description)
 
     for mode, key in KEYS.items():
         install_editor(task, key, LABELS[mode] + ' · 头像或序号', make, (key, IDS[mode]))
@@ -463,7 +480,9 @@ def make_picker_factory(mode, serial_key=None, portrait_key=None):
                     self.combo.clear()
                     self.combo.addItem('按序号 / By number', 0)
                     for code, (label, image) in catalog(mode).items():
-                        self.combo.addItem(icon(portrait_icon(image, label)), DISPLAY.get(label, label), code)
+                        pixmap = QPixmap()
+                        pixmap.loadFromData(_cached_icon_png(mode, code, label, image))
+                        self.combo.addItem(QIcon(pixmap), DISPLAY.get(label, label), code)
                 self.update_value()
 
             def update_value(self):
@@ -487,6 +506,7 @@ def make_picker_factory(mode, serial_key=None, portrait_key=None):
                     self, '选择' + LABELS[mode] + '完整截图', '', '截图 (*.png *.jpg *.jpeg)')
                 if not path:
                     return
+                dialog = None
                 try:
                     samples = import_rows(path)
                     if not samples:
@@ -517,6 +537,9 @@ def make_picker_factory(mode, serial_key=None, portrait_key=None):
                     self.combo.setCurrentIndex(self.combo.findData(key))
                 except Exception as exc:
                     QMessageBox.warning(self, '补录失败', str(exc))
+                finally:
+                    if dialog is not None:
+                        dialog.deleteLater()
 
         return _BoundPicker(form.config)
 

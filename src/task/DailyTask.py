@@ -535,8 +535,10 @@ class DailyTask(EchoBoxMixin, WWOneTimeTask, BaseCombatTask):
         self.log_info(self.tr('check discarded echo'))
         merge_echo_task = self.get_task_by_class(MergeEchoTask)
         old_notify_if_not_enough = merge_echo_task.notify_if_not_enough
+        old_allow_standard_fusion = getattr(merge_echo_task, '_allow_standard_fusion', True)
         try:
             merge_echo_task.notify_if_not_enough = False
+            merge_echo_task._allow_standard_fusion = False
             self.run_task_by_class(MergeEchoTask)
         except TaskDisabledException:
             raise
@@ -546,6 +548,7 @@ class DailyTask(EchoBoxMixin, WWOneTimeTask, BaseCombatTask):
             self.ensure_main(time_out=180)
         finally:
             merge_echo_task.notify_if_not_enough = old_notify_if_not_enough
+            merge_echo_task._allow_standard_fusion = old_allow_standard_fusion
 
     def battle_pass_open(self):
         # A number alone can also appear over the world HUD.

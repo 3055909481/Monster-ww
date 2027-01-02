@@ -124,10 +124,11 @@ class TestAccountAndTaskResolution(unittest.TestCase):
         from src.task.routine.FlowSteps import (
             BATTLE_PASS_TASK_NAME, BOSS_LEVEL_OVERRIDE_KEY, CULTIVATION_TASK_NAME,
             ECHO_4C_BOSS_KEY, ECHO_4C_COUNT_KEY, ECHO_4C_TASK_NAME, ECHO_STEP_PICKUP_KEY,
-            ENDGAME_SHOTS_KEY, FARM_ECHO_CLOUD_RESTARTS_KEY, FARM_ECHO_COMBAT_WAIT_KEY,
+            ENDGAME_SHOTS_KEY, FARM_ECHO_COMBAT_WAIT_KEY,
             FARM_ECHO_HEALER_KEY, FARM_ECHO_LIBERATION_KEY, FARM_ECHO_SKIP_ABSORB_KEY,
             MAIN_QUEST_TASK_NAME, MATRIX_TASK_NAME, MERGE_ECHO_TASK_NAME,
-            TACET_ELIMINATION_TASK_NAME, TOWER_TASK_NAME, WASTES_TASK_NAME,
+            SIMULATION_REGION_KEY, SIMULATION_TASK_NAME,
+            TOWER_TASK_NAME, WASTES_TASK_NAME,
         )
         entry = ENTRIES_BY_ID['run_task']
         sub = entry.config_type['任务']['sub_configs']
@@ -136,12 +137,15 @@ class TestAccountAndTaskResolution(unittest.TestCase):
             ECHO_4C_BOSS_KEY, BOSS_LEVEL_OVERRIDE_KEY, ECHO_4C_COUNT_KEY,
             FARM_ECHO_COMBAT_WAIT_KEY, ECHO_STEP_PICKUP_KEY,
             FARM_ECHO_LIBERATION_KEY, FARM_ECHO_HEALER_KEY,
-            FARM_ECHO_SKIP_ABSORB_KEY, FARM_ECHO_CLOUD_RESTARTS_KEY,
+            FARM_ECHO_SKIP_ABSORB_KEY,
         ])
+        self.assertIn(SIMULATION_REGION_KEY, sub[SIMULATION_TASK_NAME])
+        self.assertNotIn('按编号', entry.config_type[SIMULATION_REGION_KEY]['options'])
         for name in (BATTLE_PASS_TASK_NAME, MERGE_ECHO_TASK_NAME, CULTIVATION_TASK_NAME,
-                     MAIN_QUEST_TASK_NAME, TACET_ELIMINATION_TASK_NAME):
+                     MAIN_QUEST_TASK_NAME):
             self.assertIsNotNone(task_reference(name))
             self.assertIn(name, sub)
+        self.assertIsNone(task_reference('无音区清理'))
         for name in (TOWER_TASK_NAME, MATRIX_TASK_NAME, WASTES_TASK_NAME):
             self.assertIn(ENDGAME_SHOTS_KEY, sub[name])
 
@@ -575,7 +579,7 @@ class TestRunTaskPerTaskConfig(unittest.TestCase):
         })
         self.assertEqual(
             pairs,
-            ['任务 梦魇巢穴', '模式 仅补日常声骸', '刷取目标 梦魇拔除'],
+            ['任务 梦魇巢穴', '模式 仅补日常声骸', '刷取目标 梦魇聚落'],
         )
         nest_pairs = describe_params(entry, {
             '任务': NIGHTMARE_TASK_NAME,
@@ -584,7 +588,7 @@ class TestRunTaskPerTaskConfig(unittest.TestCase):
         })
         self.assertEqual(
             nest_pairs,
-            ['任务 梦魇巢穴', '模式 全部', '刷取目标 梦魇拔除、残像聚落'],
+            ['任务 梦魇巢穴', '模式 全部', '刷取目标 梦魇聚落、残象聚落'],
         )
         sim_pairs = describe_params(entry, {
             '任务': '模拟领域',

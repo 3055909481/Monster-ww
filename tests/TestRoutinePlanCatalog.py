@@ -142,12 +142,12 @@ class NightmareNestStepTest(unittest.TestCase):
             '模式': NIGHTMARE_MODE_CAPTURE,
             '刷取目标': [NIGHTMARE_TARGETS[1]],
         })
-        self.assertEqual(config, {'Which to Farm': [NIGHTMARE_TARGETS[1]]})
+        self.assertEqual(config, {'Which to Farm': [NIGHTMARE_TARGETS[1]], '_nest_targets': {}})
         self.assertEqual(mode, NIGHTMARE_MODE_CAPTURE)
 
     def test_runtime_config_falls_back_to_all_for_unknown_mode(self):
         config, mode = nightmare_nest_runtime_config({'模式': 'unknown'})
-        self.assertEqual(config, {'Which to Farm': list(NIGHTMARE_TARGETS)})
+        self.assertEqual(config, {'Which to Farm': list(NIGHTMARE_TARGETS), '_nest_targets': {}})
         self.assertEqual(mode, NIGHTMARE_MODE_ALL)
 
     def test_runtime_config_rejects_empty_targets(self):
@@ -220,7 +220,7 @@ class RedeemCodeStepTest(unittest.TestCase):
                 '刷取目标': ['Nightmare Purification', 'Tacet Discord Nest'],
                 '运行日': '不限制',
             }),
-            ['模式 全部', '刷取目标 梦魇拔除、残像聚落', '运行日 不限制'],
+            ['模式 全部', '刷取目标 梦魇聚落、残象聚落', '运行日 不限制'],
         )
         sim_entry = ENTRIES_BY_ID['simulation']
         for raw, label in (('Shell Credit', '贝币'), ('Resonator EXP', '共鸣者经验'), ('Weapon EXP', '武器经验')):
@@ -416,7 +416,7 @@ class OrchestrationFullSyncTest(unittest.TestCase):
         summary = describe_params(ENTRIES_BY_ID['nightmare_nest'], {
             NIGHTMARE_NEST_TARGETS_KEY: {'Tacet Discord Nest': [1, 3]},
         })
-        self.assertIn(f'{NIGHTMARE_NEST_TARGETS_KEY} 残像聚落 2 项', summary)
+        self.assertIn(f'{NIGHTMARE_NEST_TARGETS_KEY} 残象聚落 2 项', summary)
 
     def test_by_serial_and_portrait_runtime_configs(self):
         from src.task.routine import RoutineCatalog as catalog
@@ -443,6 +443,14 @@ class OrchestrationFullSyncTest(unittest.TestCase):
         self.assertEqual(weekly_cfg['_weekly_portrait'], 7)
         self.assertEqual(weekly_cfg['Boss Level'], '90')
 
+    def test_boss_profiles_fixed(self):
+        from src.task.routine import RoutineCatalog as catalog
+        from src.task import boss_picker
+
+        self.assertEqual(catalog.boss_challenge_profile('无归的谬误'), 'Fallacy of No Return')
+        self.assertEqual(catalog.boss_challenge_profile('伪作的神王'), 'Other')
+        self.assertEqual(boss_picker.PROFILES.get('海之女'), 'Lady of the Sea')
+
     def test_advanced_farm_echo_config_and_new_entries(self):
         from src.task.routine import RoutineCatalog as catalog
         from src.task.routine.RoutinePlans import (
@@ -467,8 +475,9 @@ class OrchestrationFullSyncTest(unittest.TestCase):
             'Cloud Error Restarts': '3',
         })
 
-        for new_id in ('merge_echo', 'cultivation', 'main_quest', 'tacet_elimination'):
+        for new_id in ('merge_echo', 'cultivation', 'main_quest'):
             self.assertIn(new_id, ENTRIES_BY_ID)
+        self.assertNotIn('tacet_elimination', ENTRIES_BY_ID)
         for endgame_id in ('endgame_tower', 'endgame_matrix', 'endgame_wastes'):
             self.assertIn(ENDGAME_SHOTS_KEY, ENTRIES_BY_ID[endgame_id].default_config)
 

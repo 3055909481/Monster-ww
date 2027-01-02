@@ -97,6 +97,16 @@ def _set_preferred_device(self, imei=None, index=-1):
     """无参自动调用时使用全局默认设备（默认 PC），不沿用上次窗口；显式指定保持框架行为。"""
     auto = imei is None and index == -1
     if auto:
+        # 若用户原本在 PC 上，只是因为重启客户端导致 pc_<old_hwnd> 失效，
+        # 优先保留在 PC 上，不要在「默认设备=云鸣潮」时被强行拉起云游戏。
+        saved_pref = str(self.config.get('preferred') or '') if isinstance(getattr(self, 'config', None), dict) else ''
+        if saved_pref.startswith('pc'):
+            pc_match = next((d for d in self.device_dict.values()
+                             if d.get('device') == 'windows'), None)
+            if pc_match is not None:
+                imei = pc_match['imei']
+                logger.info(f'keeping stale PC preferred device {saved_pref!r} on PC: {imei}')
+                return _original_set_preferred(self, imei, index)
         try:
             from src.schedule_runtime import scheduled_device
             sched_dev = scheduled_device()
@@ -353,12 +363,14 @@ def _update_pc_device(self, *args, **kwargs):
             logger.info('task client window selected: %s hwnd=%s', server, hwnd)
     except Exception as error:
         logger.debug('task client window preselect failed: %s', error)
+    prev_pc_full_path = self.config.get('pc_full_path', '') if isinstance(getattr(self, 'config', None), dict) else ''
     result = _original_update_pc_device(self, *args, **kwargs)
     try:
         if server and not hwnd:
             from config import configured_client_path
             target = configured_client_path(server)
-            pc_dev = getattr(self, 'pc_device', None)
+            device_dict = getattr(self, 'device_dict', None)
+            pc_dev = device_dict.get(result) if isinstance(device_dict, dict) and result else None
             if target and isinstance(pc_dev, dict) and pc_dev.get('connected'):
                 attached_path = pc_dev.get('full_path') or ''
                 if attached_path and not _client_dir_matches_target(attached_path, target):
@@ -367,10 +379,11 @@ def _update_pc_device(self, *args, **kwargs):
                         server, attached_path, target,
                     )
                     pc_dev['connected'] = False
-                    pc_dev['hwnd'] = 0
+                    pc_dev['real_hwnd'] = 0
                     pc_dev['full_path'] = ''
                     if isinstance(getattr(self, 'config', None), dict):
                         self.config['selected_hwnd'] = 0
+                        self.config['pc_full_path'] = prev_pc_full_path
     except Exception as error:
         logger.debug('wrong-server attachment guard failed: %s', error)
     return result
@@ -628,8 +641,9 @@ def _task_desired_device(task):
 
 
 def _prepare_task_device(task):
-    """If ``task`` explicitly targets PC, drop any stale Cloud browser lock before do_refresh."""
-    if _task_desired_device(task) != 'pc':
+    """Switch preferred device before do_refresh when ``task`` explicitly targets PC or browser."""
+    desired = _task_desired_device(task)
+    if desired not in ('pc', 'browser'):
         return
     try:
         from Mon import og
@@ -646,6 +660,23 @@ def _prepare_task_device(task):
         or hasattr(cm, 'cdp')
         or getattr(cm, 'page', None) is not None
     )
+    if desired == 'browser':
+        if pref_kind == 'browser':
+            return
+        devices = getattr(dm, 'device_dict', None) or {}
+        browser_dev = next((d for d in devices.values() if isinstance(d, dict) and d.get('device') == 'browser'), None)
+        if browser_dev is None and callable(getattr(dm, 'update_browser_device', None)):
+            try:
+                dm.update_browser_device()
+            except Exception as error:
+                logger.debug('pre-task update_browser_device failed: %s', error)
+            devices = getattr(dm, 'device_dict', None) or {}
+            browser_dev = next((d for d in devices.values() if isinstance(d, dict) and d.get('device') == 'browser'), None)
+        if browser_dev is not None and isinstance(getattr(dm, 'config', None), dict):
+            dm.config['preferred'] = browser_dev['imei']
+            logger.info('pre-switched preferred device to browser (%s) for task %s',
+                        browser_dev['imei'], type(task).__name__)
+        return
     if pref_kind != 'browser' and not is_browser_cm:
         return
     try:

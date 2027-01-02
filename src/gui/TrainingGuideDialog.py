@@ -22,7 +22,7 @@ class TrainingGuideDialog(Dialog):
         intro = QLabel(task.tr(
             '在任务卡片上设置「总体力预算」和要补齐的类别开关。'
             '任务会自动打开「素材获取 → 培养目标」，逐行读取缺口，'
-            '只对显示「直接挑战」且确有缺口（拥有 &lt; 需要）的行进行补齐；'
+            '只对显示「直接挑战」且确有缺口（拥有 < 需要）的行进行补齐；'
             '显示「前往」的行会自动跳过。'
         ), root)
         intro.setWordWrap(True)
@@ -41,8 +41,6 @@ class TrainingGuideDialog(Dialog):
 
         note = QLabel(task.tr(
             '说明：点「直接挑战」后进入哪个具体副本由游戏决定，脚本无需选择。'
-            '若在你的分辨率下识别失败，请调整 src/task/TrainingGuideTask.py '
-            '中 Config 类的参数后重新打包。'
         ), root)
         note.setWordWrap(True)
         layout.addWidget(note)

@@ -182,6 +182,8 @@ class MainQuestTask(SoloFormCombat, WWOneTimeTask, SkipBaseTask, BaseCombatTask)
         return super()._story_skip() or letterbox_choice_skip(self)
 
     def _wait_for_player(self, reason, distance=None):
+        if getattr(self, '_abort_on_stuck', False):
+            raise WaitFailedException(f'主线任务卡住（{reason}），无人值守模式中止本步骤')
         if self._manual_wait is None:
             self._corridor_entry = corridor_offset(self, self._last_objective, getattr(self, '_quest_frame', None))
         super()._wait_for_player(reason, distance)

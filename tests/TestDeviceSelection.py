@@ -517,6 +517,9 @@ class TestCustomFlowPreSwitchFromBrowser(unittest.TestCase):
     def test_before_start_hook_switches_browser_to_pc(self):
         import tempfile
         from types import SimpleNamespace
+        # Pre-import config/numpy before patch.dict('sys.modules', ...), otherwise
+        # patch.dict deletes newly-loaded C-extension modules on exit.
+        import config  # noqa: F401
         with tempfile.TemporaryDirectory() as folder:
             task = self._make_flow_task(folder, [
                 {'id': 'start_game', 'enabled': True, 'params': {'服务器': '国服', '运行设备': 'PC 客户端'}},

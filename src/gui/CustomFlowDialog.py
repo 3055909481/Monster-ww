@@ -35,8 +35,8 @@ from src.task.routine.FlowSteps import (
     NIGHTMARE_TARGETS_KEY, TACET_SERIAL_KEY, WEEKLY_PORTRAIT_KEY,
     WEEKLY_SERIAL_KEY, FlowItemConfig, FlowStepStore,
     STAMINA_POLICY_FOLLOW, STAMINA_POLICY_OFF, STAMINA_POLICY_ON,
-    default_flow_settings, default_items, describe_params, new_item,
-    normalize_items, visible_param_keys,
+    default_flow_settings, default_items, describe_params, format_option_value,
+    new_item, normalize_items, visible_param_keys,
 )
 
 ID_ROLE = Qt.UserRole
@@ -477,6 +477,30 @@ class CustomFlowDialog(Dialog):
     def _current_items(self):
         return self.flows.get(self.active_name, default_items())
 
+    def _fill_global_info(self):
+        self._clear_layout(self.info_layout)
+        defaults, descs, types = self._global_spec()
+        cfg = self.flow_settings.get(self.active_name, default_flow_settings())
+        values = {
+            FLOW_WAIT_STAMINA_KEY: cfg.get(FLOW_WAIT_STAMINA_KEY, STAMINA_POLICY_FOLLOW),
+            FLOW_STAMINA_GAP_KEY: int(cfg.get(FLOW_STAMINA_GAP_KEY, 10) or 0),
+            FLOW_BACKUP_CRYSTAL_KEY: cfg.get(FLOW_BACKUP_CRYSTAL_KEY, STAMINA_POLICY_FOLLOW),
+            FLOW_BACKUP_CRYSTAL_MAX_KEY: int(cfg.get(FLOW_BACKUP_CRYSTAL_MAX_KEY, 5) or 0),
+        }
+        if self._has_exit_after:
+            values[FLOW_EXIT_AFTER_KEY] = bool(cfg.get(FLOW_EXIT_AFTER_KEY, False))
+        from src.task.routine.FlowSteps import FlowEntry
+        pseudo = FlowEntry(
+            task_id='_global',
+            name=self.task.tr('整体设置'),
+            icon='gear',
+            description=self.task.tr('当前任务流「{name}」的整体运行策略。').format(name=self.active_name),
+            default_config=defaults,
+            config_description=descs,
+            config_type=types,
+        )
+        self._fill_info(pseudo, values)
+
     def _load_steps(self):
         self.step_list.blockSignals(True)
         self.step_list.clear()
@@ -490,6 +514,12 @@ class CustomFlowDialog(Dialog):
             widget_item.setData(PARAMS_ROLE, deepcopy(item['params']))
             widget_item.setToolTip(entry.description or entry.name)
             self.step_list.addItem(widget_item)
+        if getattr(self, '_showing_global', False):
+            self.step_list.setCurrentRow(-1)
+            self.step_list.clearSelection()
+            self.step_list.blockSignals(False)
+            self._render_global_settings()
+            return
         self.step_list.blockSignals(False)
         self.step_list.setCurrentRow(0 if self.step_list.count() else -1)
         self._render_detail(self.step_list.item(0) if self.step_list.count() else None)
@@ -590,12 +620,12 @@ class CustomFlowDialog(Dialog):
             if isinstance(current, bool):
                 shown = '已开启' if current else '未开启'
             elif isinstance(current, (list, tuple)):
-                joined = ', '.join(str(v) for v in current if str(v))
+                joined = '、'.join(format_option_value(v) for v in current if str(v))
                 shown = joined if joined else self.task.tr('未设置')
             elif current in ('', None):
                 shown = self.task.tr('未设置')
             else:
-                shown = str(current)
+                shown = format_option_value(current)
             settings.append((key, hint, shown))
         if not settings:
             settings.append((self.task.tr('无需设置'), self.task.tr('该步骤没有可配置的参数。'), ''))
@@ -615,7 +645,7 @@ class CustomFlowDialog(Dialog):
         info = key == 'info'
         if info:
             if getattr(self, '_showing_global', False):
-                self._show_global_settings()
+                self._fill_global_info()
             else:
                 current = self.step_list.currentItem()
                 if current is not None:

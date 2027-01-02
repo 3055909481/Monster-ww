@@ -342,6 +342,9 @@ def echo_4c_runtime_config(boss_selection, repeat_count=1, boss_level=None):
     cfg = {
         'Teleport to Boss': mode,
         serial_key: serial,
+        'Weekly Boss Selection': BY_SERIAL_OPTION,
+        'Auto Select Latest Weekly Boss': False,
+        'Auto Select Latest Domain': False,
         '_weekly_portrait': 0,
         '_field_portrait': 0,
         'Boss': profile,

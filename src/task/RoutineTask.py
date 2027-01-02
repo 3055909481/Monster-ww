@@ -29,7 +29,6 @@ from src.task.MatrixTask import MatrixTask
 from src.task.MergeEchoTask import MANUAL_STANDARD_FUSION, MergeEchoTask
 from src.task.ScanRosterTask import ScanRosterTask
 from src.task.SimulationTask import SimulationTask
-from src.task.TacetEliminationTask import TacetEliminationTask
 from src.task.TacetTask import TacetTask
 from src.task.TowerTask import TowerTask
 from src.task.WastesTask import WastesTask
@@ -1069,9 +1068,17 @@ class RoutineTask(WWOneTimeTask, BaseCombatTask):
                 task.run()
         elif entry_id == 'merge_echo':
             task = self.get_task_by_class(MergeEchoTask)
+            old_notify = getattr(task, 'notify_if_not_enough', True)
+            old_allow = getattr(task, '_allow_standard_fusion', True)
             cfg = {MANUAL_STANDARD_FUSION: bool(params.get(MERGE_STANDARD_FUSION_KEY, False))}
-            with account_task_config(task, cfg):
-                task.run()
+            try:
+                task.notify_if_not_enough = False
+                task._allow_standard_fusion = True
+                with account_task_config(task, cfg):
+                    task.run()
+            finally:
+                task.notify_if_not_enough = old_notify
+                task._allow_standard_fusion = old_allow
         elif entry_id == 'cultivation':
             task = self.get_task_by_class(CultivationTask)
             prev_wait = self._configure_stamina_wait(task, 0)
@@ -1088,6 +1095,7 @@ class RoutineTask(WWOneTimeTask, BaseCombatTask):
                 self._restore_stamina_wait(task, prev_wait)
         elif entry_id == 'main_quest':
             task = self.get_task_by_class(MainQuestTask)
+            old_abort = getattr(task, '_abort_on_stuck', False)
             cfg = {
                 'Skip Dialog': bool(params.get(MAIN_QUEST_SKIP_DIALOG_KEY, True)),
                 'Auto Combat': bool(params.get(MAIN_QUEST_AUTO_COMBAT_KEY, True)),
@@ -1095,10 +1103,12 @@ class RoutineTask(WWOneTimeTask, BaseCombatTask):
                 'Stuck Timeout (s)': max(5, int(params.get(MAIN_QUEST_STUCK_TIMEOUT_KEY, 20) or 20)),
                 'Non-World Stuck Timeout (s)': max(5, int(params.get(MAIN_QUEST_NON_WORLD_TIMEOUT_KEY, 30) or 30)),
             }
-            with account_task_config(task, cfg):
-                task.run()
-        elif entry_id == 'tacet_elimination':
-            self.get_task_by_class(TacetEliminationTask).run()
+            try:
+                task._abort_on_stuck = True
+                with account_task_config(task, cfg):
+                    task.run()
+            finally:
+                task._abort_on_stuck = old_abort
         else:
             raise ValueError(self.tr('未知流水线步骤：{id}').format(id=entry_id))
         self.ensure_main()

@@ -1461,4 +1461,4 @@ class DailyReportTab(CustomTab):
                     ])
             show_toast(self, self.tr('导出每日统计成功'), tone='success')
         except OSError as exc:
-            show_toast(self, f"{self.tr('导出失败')}: {exc}", tone='error')
+            show_toast(self, f"{self.tr('导出失败')}: {exc}", tone='danger')

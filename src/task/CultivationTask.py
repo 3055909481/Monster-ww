@@ -744,13 +744,30 @@ class CultivationTask(DomainTask):
         # TacetTask is reused here as a sub-task: suppress its own reporting so
         # the whole spend is attributed once to CultivationTask.
         previous_suppressed = getattr(tacet, '_daily_report_suppressed', False)
+        _stamina_attrs = (
+            '_routine_wait_stamina', '_routine_stamina_gap',
+            '_routine_stamina_single_run', '_routine_use_backup_crystal',
+            '_routine_backup_crystal_max',
+        )
+        previous_stamina = {a: getattr(tacet, a, None) for a in _stamina_attrs}
         tacet._daily_report_suppressed = True
+        for a in _stamina_attrs:
+            if hasattr(self, a):
+                setattr(tacet, a, getattr(self, a))
         try:
             spent = tacet.farm_tacet(daily=daily, used_stamina=used_stamina, config=tacet.config,
                                      open_entry=self.open_cultivation,
                                      enter_tacet=lambda: self.enter_echo_row('tacet'))
         finally:
             tacet._daily_report_suppressed = previous_suppressed
+            for a, val in previous_stamina.items():
+                if val is None and hasattr(tacet, a):
+                    try:
+                        delattr(tacet, a)
+                    except AttributeError:
+                        pass
+                elif val is not None:
+                    setattr(tacet, a, val)
         self.info_incr('used stamina', spent)
         self.report_stamina_used(spent)
         self.info_set(self.tr('Stop Reason'), self.tr('Waveplates used on echo set Tacet Suppression'))

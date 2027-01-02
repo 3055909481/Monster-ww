@@ -31,8 +31,8 @@ from src.task.routine.RoutinePlans import (
     ENTRIES_BY_ID, NIGHTMARE_NEST_TARGETS_KEY, PLAN_SELECTOR,
     TACET_SERIAL_KEY, WEEKLY_PORTRAIT_KEY, WEEKLY_SERIAL_KEY,
     PlanItemConfig, RoutinePlanStore, default_items, default_plan_settings,
-    describe_params, new_item, normalize_items, stamina_text,
-    visible_param_keys,
+    describe_params, format_option_value, new_item, normalize_items,
+    stamina_text, visible_param_keys,
 )
 
 ID_ROLE = Qt.UserRole
@@ -510,6 +510,24 @@ class RoutinePlanDialog(Dialog):
         self._fill_info(pseudo, values)
         self._show_tab(self.tabs.current_key() or 'settings')
 
+    def _fill_global_info(self):
+        self._clear_layout(self.info_layout)
+        defaults, descs, types = self._global_spec()
+        current_plan_cfg = self.plan_settings.setdefault(self.active_name, default_plan_settings())
+        values = {k: deepcopy(current_plan_cfg.get(k, v)) for k, v in defaults.items()}
+        desc = self.task.tr(
+            '当前计划「{name}」的整体运行选项（仅对本计划生效；优先级低于计划任务与自定义任务流）。'
+        ).format(name=self.active_name)
+        from types import SimpleNamespace
+        pseudo = SimpleNamespace(
+            description=desc,
+            default_config=defaults,
+            config_description=descs,
+            config_type=types,
+            stamina=0,
+        )
+        self._fill_info(pseudo, values)
+
     def _load_steps(self):
         self.step_list.blockSignals(True)
         self.step_list.clear()
@@ -523,6 +541,12 @@ class RoutinePlanDialog(Dialog):
             widget_item.setData(PARAMS_ROLE, deepcopy(item['params']))
             widget_item.setToolTip(entry.description or entry.name)
             self.step_list.addItem(widget_item)
+        if getattr(self, '_showing_global', False):
+            self.step_list.setCurrentRow(-1)
+            self.step_list.clearSelection()
+            self.step_list.blockSignals(False)
+            self._render_global_settings()
+            return
         self.step_list.blockSignals(False)
         self.step_list.setCurrentRow(0 if self.step_list.count() else -1)
         self._render_detail(self.step_list.item(0) if self.step_list.count() else None)
@@ -577,6 +601,8 @@ class RoutinePlanDialog(Dialog):
         if entry.default_config:
             def on_change(new_values):
                 widget_item.setData(PARAMS_ROLE, deepcopy(new_values))
+                pairs = describe_params(entry, new_values)
+                widget_item.setToolTip(' · '.join(pairs) if pairs else (entry.description or entry.name))
 
             config_type = deepcopy(entry.config_type)
             _attach_target_pickers(config_type, '刷取目标', NIGHTMARE_NEST_TARGETS_KEY,
@@ -622,10 +648,13 @@ class RoutinePlanDialog(Dialog):
             hint = description.split('。')[0].split('；')[0] if description else ''
             if isinstance(current, bool):
                 shown = '已开启' if current else '未开启'
+            elif isinstance(current, (list, tuple)):
+                joined = '、'.join(format_option_value(v) for v in current if str(v))
+                shown = joined if joined else self.task.tr('未设置')
             elif current in ('', None):
                 shown = self.task.tr('未设置')
             else:
-                shown = str(current)
+                shown = format_option_value(current)
             settings.append((key, hint, shown))
         if not settings:
             settings.append((self.task.tr('无需设置'), self.task.tr('该步骤没有可配置的参数。'), ''))
@@ -645,6 +674,16 @@ class RoutinePlanDialog(Dialog):
 
     def _show_tab(self, key):
         info = key == 'info'
+        if info:
+            if getattr(self, '_showing_global', False):
+                self._fill_global_info()
+            else:
+                current = self.step_list.currentItem()
+                if current is not None:
+                    entry = ENTRIES_BY_ID.get(current.data(ID_ROLE))
+                    if entry is not None:
+                        self._clear_layout(self.info_layout)
+                        self._fill_info(entry, current.data(PARAMS_ROLE) or entry.default_config)
         self.info_scroll.setVisible(info)
         self.form_scroll.setVisible(not info)
 

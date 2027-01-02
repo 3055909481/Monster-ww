@@ -220,7 +220,12 @@ class MultiAccountConfigTask(MultiAccountDailyTask):
         if not target_path or device_manager is None:
             return
         hwnd_window = getattr(device_manager, 'hwnd_window', None)
-        running_path = getattr(hwnd_window, 'exe_full_path', None) if hwnd_window else None
+        running_alive = bool(
+            hwnd_window
+            and getattr(hwnd_window, 'exists', False)
+            and (getattr(hwnd_window, 'hwnd', 0) or 0) > 0
+        )
+        running_path = getattr(hwnd_window, 'exe_full_path', None) if running_alive else None
         if running_path and _client_dir_matches_target(running_path, target_path):
             return
         try:

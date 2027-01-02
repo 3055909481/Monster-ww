@@ -288,6 +288,20 @@ def blur_area(width, height):
 basic_config_option = create_basic_options(enable_blur=True)
 add_key_bar_settings(basic_config_option)
 
+def _adb_support_enabled():
+    """Read 'Enable ADB Emulator Support' from Basic Options.json (default False)."""
+    import json
+    try:
+        path = Path(CONFIG_FOLDER) / 'Basic Options.json'
+        if path.is_file():
+            data = json.loads(path.read_text(encoding='utf-8'))
+            if isinstance(data, dict):
+                return bool(data.get('Enable ADB Emulator Support', False))
+    except (OSError, ValueError):
+        pass
+    return False
+
+
 # 自适应触发间隔的五个键并入 Basic Options，和 Trigger Interval 同处 Tasks 分组。
 # key 保持英文以兼容已有配置存储；界面显示由 i18n/zh_CN 提供中文翻译。
 _ADAPTIVE_KEYS = {
@@ -301,6 +315,10 @@ basic_config_option.default_config.update(_ADAPTIVE_KEYS)
 _basic_type = basic_config_option.config_type or {}
 for _k in _ADAPTIVE_KEYS:
     _basic_type[_k] = {'group': 'Tasks', **({'min': 0} if '(ms)' in _k else {})}
+_basic_type['Enable Adaptive Interval']['sub_configs'] = {
+    True: [k for k in _ADAPTIVE_KEYS if k != 'Enable Adaptive Interval'],
+    False: [],
+}
 basic_config_option.config_type = _basic_type
 _basic_desc = basic_config_option.config_description
 _basic_desc.update({
@@ -317,8 +335,11 @@ _CLICK_JITTER_KEYS = {
     'Click Jitter Radius (px)': 2,
 }
 basic_config_option.default_config.update(_CLICK_JITTER_KEYS)
-for _k in _CLICK_JITTER_KEYS:
-    _basic_type[_k] = {'group': 'Tasks', 'min': 0}
+_basic_type['Enable Click Jitter'] = {
+    'group': 'Tasks',
+    'sub_configs': {True: ['Click Jitter Radius (px)'], False: []},
+}
+_basic_type['Click Jitter Radius (px)'] = {'group': 'Tasks', 'min': 0, 'max': 8}
 _basic_desc.update({
     'Enable Click Jitter': '开启后点击坐标在极小范围内抖动，提升按钮命中率；关闭则恢复固定坐标',
     'Click Jitter Radius (px)': '抖动半径（像素），默认 2，最大 8；中心仍是原坐标，不会系统性偏移',
@@ -343,7 +364,10 @@ _KEY_PRESS_KEYS = {
     'Key Press Duration Jitter (ms)': 10,
 }
 basic_config_option.default_config.update(_KEY_PRESS_KEYS)
-_basic_type['Enable Custom Key Press Duration'] = {'group': 'Tasks'}
+_basic_type['Enable Custom Key Press Duration'] = {
+    'group': 'Tasks',
+    'sub_configs': {True: ['Base Key Press Duration (ms)', 'Key Press Duration Jitter (ms)'], False: []},
+}
 _basic_type['Base Key Press Duration (ms)'] = {'group': 'Tasks', 'min': 10, 'max': 150}
 _basic_type['Key Press Duration Jitter (ms)'] = {'group': 'Tasks', 'min': 0, 'max': 50}
 _basic_desc.update({
@@ -399,6 +423,11 @@ basic_config_option.default_config.update({DEFAULT_DEVICE_KEY: DEFAULT_DEVICE_PC
 _basic_type[DEFAULT_DEVICE_KEY] = {
     'group': 'Game', 'type': 'drop_down', 'options': list(DEFAULT_DEVICE_OPTIONS),
 }
+basic_config_option.default_config['Enable ADB Emulator Support'] = False
+_basic_type['Enable ADB Emulator Support'] = {'group': 'Game'}
+_basic_desc['Enable ADB Emulator Support'] = (
+    '开启后才注册安卓模拟器/ADB 设备探测与 ADB 诊断任务；默认关闭，纯 PC 或云鸣潮用户不会扫描模拟器或启动 adb.exe。修改后需重启应用生效。'
+)
 _basic_type[SERVER_KEY] = {'group': 'Game', 'type': 'drop_down', 'options': list(SERVER_OPTIONS)}
 for _path_key in SERVER_PATH_KEYS.values():
     _basic_type[_path_key] = {'group': 'Game', 'type': 'file_selector', 'selector_type': 'file'}
@@ -422,6 +451,13 @@ _EXTRA_CLIENT_OPTION_KEYS = {
 basic_config_option.default_config.update(_EXTRA_CLIENT_OPTION_KEYS)
 for _k in _EXTRA_CLIENT_OPTION_KEYS:
     _basic_type[_k] = {'group': 'Game'}
+_basic_type['Close Extra Wuthering Waves Clients'] = {
+    'group': 'Game',
+    'sub_configs': {
+        True: ['Extra Client Graceful Close Timeout (s)', 'Force Kill Extra Clients If Graceful Fails'],
+        False: [],
+    },
+}
 _basic_type['Extra Client Graceful Close Timeout (s)'] = {
     'group': 'Game', 'min': 3, 'max': 120,
 }
@@ -440,7 +476,13 @@ _HOURLY_BACKOFF_OPTION_KEYS = {
     'Hourly Backoff After Minutes': 5,
 }
 basic_config_option.default_config.update(_HOURLY_BACKOFF_OPTION_KEYS)
-_basic_type['Hourly Backoff Enabled'] = {'group': 'Game'}
+_basic_type['Hourly Backoff Enabled'] = {
+    'group': 'Game',
+    'sub_configs': {
+        True: ['Hourly Backoff Server', 'Hourly Backoff Before Minutes', 'Hourly Backoff After Minutes'],
+        False: [],
+    },
+}
 _basic_type['Hourly Backoff Server'] = {
     'group': 'Game',
     'type': 'drop_down',
@@ -462,9 +504,11 @@ _AK_ACCEL_OPTION_KEYS = {
     'AK Accelerator Path': '',
 }
 basic_config_option.default_config.update(_AK_ACCEL_OPTION_KEYS)
-for _k in _AK_ACCEL_OPTION_KEYS:
-    _basic_type[_k] = {'group': 'Game', 'type': 'file_selector', 'selector_type': 'file'} \
-        if _k == 'AK Accelerator Path' else {'group': 'Game'}
+_basic_type['Auto Accelerate Global Server with AK'] = {
+    'group': 'Game',
+    'sub_configs': {True: ['AK Accelerator Path'], False: []},
+}
+_basic_type['AK Accelerator Path'] = {'group': 'Game', 'type': 'file_selector', 'selector_type': 'file'}
 _basic_desc.update({
     'Auto Accelerate Global Server with AK': '开启后，运行国际服任务时自动用 AK 加速器一键加速鸣潮国际服（gameid 4642），任务结束后停止加速、停止计时并退出 AK；失败只记日志不影响任务。默认关闭',
     'AK Accelerator Path': 'AK 加速器 AK.exe 完整路径；留空则使用默认安装位置 D:\\Program Files\\AKPlatform\\AK.exe',
@@ -682,7 +726,7 @@ config = {
     # this section exists. Default to the generic (slow) screencap channel;
     # MuMu12 users can switch to the small-case "ipc" value in the device
     # connection dialog for a much faster capture path.
-    'adb': adb_config(),
+    **({'adb': adb_config()} if _adb_support_enabled() else {}),
     # 云游戏（需要 Win11 并安装 Chrome 或 Edge）。
     # 注册为可选设备，默认不会自动选中：device_selection_patch 把默认设备锁定
     # 为 PC，只有用户在连接面板手动选择才会切到云游戏。设备顺序由该 patch
@@ -768,7 +812,7 @@ config = {
         ["src.task.WastesTask", "WastesTask"],
         ["src.task.ScanRosterTask", "ScanRosterTask"],
         # ADB / Android-emulator technical validation (capture + OCR + tap only).
-        ["src.task.AdbDiagnosisTask", "AdbDiagnosisTask"],
+        *([["src.task.AdbDiagnosisTask", "AdbDiagnosisTask"]] if _adb_support_enabled() else []),
         # ["src.task.DiagnosisTask", "DiagnosisTask"],
     ], 'trigger_tasks': [
         ["src.task.AutoCombatTask", "AutoCombatTask"],

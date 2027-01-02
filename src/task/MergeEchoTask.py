@@ -23,6 +23,7 @@ class MergeEchoTask(BaseWWTask):
             "Merge discarded Echoes in full batches of 100."
         )
         self.notify_if_not_enough = True
+        self._allow_standard_fusion = True
         self.default_config[MANUAL_STANDARD_FUSION] = False
         self.config_description[MANUAL_STANDARD_FUSION] = (
             "Manual runs only. Fuse in the Data Bank until fewer than 5 materials remain. "
@@ -33,7 +34,8 @@ class MergeEchoTask(BaseWWTask):
 
     def run(self):
         # DailyTask suppresses this notification and keeps its existing bag threshold.
-        if self.notify_if_not_enough and self.config.get(MANUAL_STANDARD_FUSION, False):
+        allow_fusion = getattr(self, '_allow_standard_fusion', self.notify_if_not_enough)
+        if allow_fusion and self.config.get(MANUAL_STANDARD_FUSION, False):
             if self.game_lang != 'zh_CN':
                 raise RuntimeError('Standard fusion requires a Simplified Chinese game client')
             return StandardFusion.run(self)

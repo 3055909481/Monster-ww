@@ -5,6 +5,17 @@ import cv2
 from src.task.guide_targets import (DAILY_PICKER, FARM, LABELS, NAMES, NEST, NIGHT, TACET,
                                     TARGETS, catalog, label)
 
+_ICON_PNG_CACHE = {}
+
+
+def _cached_icon_png(group, number):
+    key = (group, number)
+    data = _ICON_PNG_CACHE.get(key)
+    if data is None:
+        data = cv2.imencode('.png', catalog(group)[number - 1][0])[1].tobytes()
+        _ICON_PNG_CACHE[key] = data
+    return data
+
 
 def install_ui(task):
     from src.task.DailyTask import ADDITIONAL_TASKS, DailyTask
@@ -218,7 +229,7 @@ def make_tacet_picker(serial_key=TACET):
 
     def icon(number):
         pixmap = QPixmap()
-        pixmap.loadFromData(cv2.imencode('.png', catalog(TACET)[number - 1][0])[1].tobytes())
+        pixmap.loadFromData(_cached_icon_png(TACET, number))
         return QIcon(pixmap)
 
     class _TacetPicker(ConfigEditor):
@@ -261,7 +272,7 @@ def make_nest_picker(categories_key=FARM, targets_key=TARGETS):
 
     def icon(group, number):
         pixmap = QPixmap()
-        pixmap.loadFromData(cv2.imencode('.png', catalog(group)[number - 1][0])[1].tobytes())
+        pixmap.loadFromData(_cached_icon_png(group, number))
         return QIcon(pixmap)
 
     class _Selection(QDialog):
