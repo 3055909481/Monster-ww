@@ -97,16 +97,6 @@ def _set_preferred_device(self, imei=None, index=-1):
     """无参自动调用时使用全局默认设备（默认 PC），不沿用上次窗口；显式指定保持框架行为。"""
     auto = imei is None and index == -1
     if auto:
-        # 若用户原本在 PC 上，只是因为重启客户端导致 pc_<old_hwnd> 失效，
-        # 优先保留在 PC 上，不要在「默认设备=云鸣潮」时被强行拉起云游戏。
-        saved_pref = str(self.config.get('preferred') or '') if isinstance(getattr(self, 'config', None), dict) else ''
-        if saved_pref.startswith('pc'):
-            pc_match = next((d for d in self.device_dict.values()
-                             if d.get('device') == 'windows'), None)
-            if pc_match is not None:
-                imei = pc_match['imei']
-                logger.info(f'keeping stale PC preferred device {saved_pref!r} on PC: {imei}')
-                return _original_set_preferred(self, imei, index)
         try:
             from src.schedule_runtime import scheduled_device
             sched_dev = scheduled_device()
@@ -119,6 +109,16 @@ def _set_preferred_device(self, imei=None, index=-1):
             if matched is not None:
                 imei = matched['imei']
                 logger.info(f'scheduled device override: {sched_dev} -> {imei}')
+                return _original_set_preferred(self, imei, index)
+        # 若用户原本在 PC 上，只是因为重启客户端导致 pc_<old_hwnd> 失效，
+        # 优先保留在 PC 上，不要在「默认设备=云鸣潮」时被强行拉起云游戏。
+        saved_pref = str(self.config.get('preferred') or '') if isinstance(getattr(self, 'config', None), dict) else ''
+        if saved_pref.startswith('pc'):
+            pc_match = next((d for d in self.device_dict.values()
+                             if d.get('device') == 'windows'), None)
+            if pc_match is not None:
+                imei = pc_match['imei']
+                logger.info(f'keeping stale PC preferred device {saved_pref!r} on PC: {imei}')
                 return _original_set_preferred(self, imei, index)
         try:
             from config import get_default_device

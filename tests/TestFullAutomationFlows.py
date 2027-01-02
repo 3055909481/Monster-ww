@@ -52,13 +52,17 @@ class TestAKAndClientLaunchFixes(unittest.TestCase):
         self.assertFalse(dsp._client_dir_matches_target(client, r'D:\Games\Other\Wuthering Waves Game\Wuthering Waves.exe'))
 
     def test_update_pc_device_rejects_wrong_server_attachment(self):
+        pc_dev = {
+            'connected': True,
+            'real_hwnd': 111,
+            'full_path': r'D:\CN\Wuthering Waves Game\Client\Binaries\Win64\Client-Win64-Shipping.exe',
+        }
         mgr = SimpleNamespace(
-            config={'selected_hwnd': 111},
-            pc_device={'connected': True, 'hwnd': 111,
-                       'full_path': r'D:\CN\Wuthering Waves Game\Client\Binaries\Win64\Client-Win64-Shipping.exe'},
+            config={'selected_hwnd': 111, 'pc_full_path': r'D:\Global\prev.exe'},
+            device_dict={'pc': pc_dev},
         )
         orig = dsp._original_update_pc_device
-        dsp._original_update_pc_device = lambda self, *a, **kw: None
+        dsp._original_update_pc_device = lambda self, *a, **kw: 'pc'
         try:
             with patch.object(dsp, '_desired_server', return_value='国际服'), \
                     patch.object(dsp, '_window_hwnd_for_server', return_value=None), \
@@ -66,9 +70,11 @@ class TestAKAndClientLaunchFixes(unittest.TestCase):
                 dsp._update_pc_device(mgr)
         finally:
             dsp._original_update_pc_device = orig
-        self.assertFalse(mgr.pc_device['connected'])
-        self.assertEqual(mgr.pc_device['hwnd'], 0)
+        self.assertFalse(pc_dev['connected'])
+        self.assertEqual(pc_dev['real_hwnd'], 0)
+        self.assertEqual(pc_dev['full_path'], '')
         self.assertEqual(mgr.config['selected_hwnd'], 0)
+        self.assertEqual(mgr.config['pc_full_path'], r'D:\Global\prev.exe')
 
     def test_ak_before_start_runs_for_global_task_before_device_launch(self):
         task = SimpleNamespace(log_info=Mock())

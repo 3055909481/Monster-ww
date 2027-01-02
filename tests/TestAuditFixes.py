@@ -128,20 +128,16 @@ class TestDeviceManagerFixes(unittest.TestCase):
         old_cm.close.assert_called_once()
         self.assertIsNone(dm.capture_method)
 
-    def test_do_start_resolves_preferred_synchronously_without_duplicate_async_start(self):
+    def test_do_start_resolves_preferred_via_set_preferred_without_hwnd_window(self):
         dm = self._make_dm()
+        del dm.hwnd_window
         dm.device_dict = {'pc': {'imei': 'pc', 'device': 'windows'}}
         dm.config['preferred'] = ''
         dm.start = MagicMock()
-        dm._leave_child_session = MagicMock()
-        dm.ensure_hwnd = MagicMock()
-        dm.use_windows_capture = MagicMock()
-        dm.win_interaction_class = MagicMock
         with patch('Mon.device.DeviceManager.communicate'):
             dm.do_start(notify=False)
         self.assertEqual(dm.config['preferred'], 'pc')
-        dm.start.assert_not_called()
-        dm.use_windows_capture.assert_called_once()
+        dm.start.assert_called_once()
 
 
 class TestHwndWindowAndConnectionPopover(unittest.TestCase):

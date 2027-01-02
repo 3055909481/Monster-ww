@@ -1,3 +1,4 @@
+import json
 import sys
 import tempfile
 import unittest
@@ -133,15 +134,24 @@ class TestGameServerPath(unittest.TestCase):
 class TestAdbValidationRegistration(unittest.TestCase):
 
     def test_adb_section_enables_device_discovery(self):
-        adb = config.config['adb']
+        self.assertNotIn('adb', config.config)
+        adb = config.adb_config()
         self.assertEqual(list(adb_probe.ADB_PACKAGES), adb['packages'])
         self.assertEqual('adb', adb['capture_method'])
 
     def test_validation_task_is_registered(self):
-        self.assertIn(
+        self.assertNotIn(
             ['src.task.AdbDiagnosisTask', 'AdbDiagnosisTask'],
             config.config['onetime_tasks'],
         )
+        with tempfile.TemporaryDirectory() as folder:
+            with patch.object(config, 'CONFIG_FOLDER', folder):
+                self.assertFalse(config._adb_support_enabled())
+                Path(folder, 'Basic Options.json').write_text(
+                    json.dumps({'Enable ADB Emulator Support': True}),
+                    encoding='utf-8',
+                )
+                self.assertTrue(config._adb_support_enabled())
 
 
 if __name__ == "__main__":
